@@ -7,6 +7,7 @@
 | 003 | [003-implement-snake-core-engine-and-unit-tests.md](003-implement-snake-core-engine-and-unit-tests.md) | Implement Snake Core Engine and Unit Tests | Closed — Implemented snake core engine with full test coverage |
 | 004 | [004-build-snake-tui-views-matching-v0-mockups.md](004-build-snake-tui-views-matching-v0-mockups.md) | Build Snake TUI Views Matching v0 Mockups | Closed — Built snake TUI views matching v0 ANSI mockups |
 | 005 | [005-integrate-game-loop-input-handling-and-end-to-end-playability.md](005-integrate-game-loop-input-handling-and-end-to-end-playability.md) | Integrate Game Loop, Input Handling, and End-to-End Playability | Closed — Integrated game loop, input handling, and end-to-end playability |
-| 006 | [006-snake-food-spawning-can-stop-at-higher-scores.md](006-snake-food-spawning-can-stop-at-higher-scores.md) | Snake food spawning can stop at higher scores | Open |
-| 007 | [007-snake-v0-movement-speed-differs-by-direction.md](007-snake-v0-movement-speed-differs-by-direction.md) | Snake v0 movement speed differs by direction | Open |
+| 006 | [006-snake-food-spawning-can-stop-at-higher-scores.md](006-snake-food-spawning-can-stop-at-higher-scores.md) | Snake food spawning can stop at higher scores | Closed |
+| 007 | [007-snake-v0-movement-speed-differs-by-direction.md](007-snake-v0-movement-speed-differs-by-direction.md) | Snake v0 movement speed differs by direction | Closed |
 | 008 | [008-use-connected-two-dot-braille-snake-rendering.md](008-use-connected-two-dot-braille-snake-rendering.md) | Use connected two-dot Braille snake rendering | Open |
+| 009 | [009-add-half-block-snake-rendering-mode.md](009-add-half-block-snake-rendering-mode.md) | Add half-block snake rendering mode | Open |

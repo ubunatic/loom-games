@@ -201,14 +201,16 @@ func (e *Engine) Tick() (changed bool, gameOver bool) {
 		if e.Score > e.HighScore {
 			e.HighScore = e.Score
 		}
+		e.Body = newBody
 		e.spawnFoodLocked()
 	} else {
 		newBody = append(newBody, e.Body[:len(e.Body)-1]...)
+		e.Body = newBody
 	}
-	e.Body = newBody
 
-	return true, false
+	return true, e.State == StateGameOver
 }
+
 
 // spawnFoodLocked places food on a randomly chosen unoccupied cell.
 func (e *Engine) spawnFoodLocked() {
@@ -228,7 +230,12 @@ func (e *Engine) spawnFoodLocked() {
 	}
 
 	if len(freeCells) == 0 {
-		return // Victory / filled board
+		e.Food = Point{X: -1, Y: -1}
+		e.State = StateGameOver // The snake filled the board.
+		if e.Score > e.HighScore {
+			e.HighScore = e.Score
+		}
+		return
 	}
 
 	idx := e.rng.Intn(len(freeCells))

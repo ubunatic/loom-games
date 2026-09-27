@@ -179,3 +179,63 @@ func TestEnginePauseResume(t *testing.T) {
 		t.Fatalf("expected StateRunning after unpausing, got %v", e.Snapshot().State)
 	}
 }
+
+func TestEngineFoodSpawningNeverOverlapsNewHead(t *testing.T) {
+	e, _ := newTestEngine()
+	e.Start(snake.DifficultyNormal)
+
+	snap := e.Snapshot()
+	head := snap.Body[0]
+
+	// Target food at next head position
+	e.Food = snake.Point{X: head.X + 1, Y: head.Y}
+
+	_, over := e.Tick()
+	if over {
+		t.Fatalf("unexpected game over")
+	}
+
+	newSnap := e.Snapshot()
+	newHead := newSnap.Body[0]
+
+	// The new food spawned must not be at the new head or anywhere in body
+	for i, pt := range newSnap.Body {
+		if pt == newSnap.Food {
+			t.Fatalf("spawned food at (%d, %d) overlaps body segment %d", newSnap.Food.X, newSnap.Food.Y, i)
+		}
+	}
+	if newSnap.Food == newHead {
+		t.Fatalf("spawned food overlaps newly moved head at (%d, %d)", newHead.X, newHead.Y)
+	}
+}
+
+func TestEngineFullBoardVictoryHandling(t *testing.T) {
+	s, _ := spec.LoadSnakeSpec()
+	s.Grid.Width = 2
+	s.Grid.Height = 2
+	e := snake.NewEngine(s, 0)
+	// Grid is 2x2 = 4 cells total.
+	e.Body = []snake.Point{
+		{X: 0, Y: 0},
+		{X: 0, Y: 1},
+		{X: 1, Y: 1},
+	}
+	e.Direction = snake.DirRight
+	e.NextDirection = snake.DirRight
+	e.Food = snake.Point{X: 1, Y: 0}
+	e.State = snake.StateRunning
+
+	// Snake eats the last free cell (1, 0) -> body length 4 filling all 4 cells.
+	_, over := e.Tick()
+	if !over {
+		t.Fatalf("expected game over when board is completely filled")
+	}
+	snap := e.Snapshot()
+	if snap.State != snake.StateGameOver {
+		t.Fatalf("expected StateGameOver on full board, got %v", snap.State)
+	}
+	if snap.Food.X != -1 || snap.Food.Y != -1 {
+		t.Fatalf("expected food to be (-1, -1) when board is filled, got %v", snap.Food)
+	}
+}
+

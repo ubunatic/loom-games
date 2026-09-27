@@ -117,6 +117,39 @@ func TestEngineWallCollision(t *testing.T) {
 	}
 }
 
+func TestEngineMidpointRemainsPlayableAfterSmallerPresentationBounds(t *testing.T) {
+	e, s := newTestEngine()
+	s.Grid.Width = 100
+	s.Grid.Height = 20
+	e = snake.NewEngine(s, 0)
+	e.SetRNG(rand.New(rand.NewSource(42)))
+	e.SetBounds(100, 20)
+	e.Start(snake.DifficultyNormal)
+
+	for e.Snapshot().Body[0].X <= 50 {
+		_, over := e.Tick()
+		if over {
+			t.Fatal("game over before the head crossed the 50-cell midpoint")
+		}
+	}
+
+	e.SetBounds(50, 20)
+	if got := e.Snapshot(); got.State != snake.StateRunning {
+		t.Fatalf("state after a half-width presentation layout change = %v, want StateRunning", got.State)
+	}
+
+	e.SetBounds(100, 20)
+	for e.Snapshot().Body[0].X < 99 {
+		_, over := e.Tick()
+		if over {
+			t.Fatal("game over while crossing the midpoint within the 100-cell logical grid")
+		}
+	}
+	if _, over := e.Tick(); !over {
+		t.Fatal("expected game over after crossing the actual logical right wall")
+	}
+}
+
 func TestEngineSelfCollision(t *testing.T) {
 	e, _ := newTestEngine()
 	e.Start(snake.DifficultyNormal)
@@ -251,17 +284,17 @@ func TestEngineFullBoardVictoryHandling(t *testing.T) {
 	}
 }
 
-func TestEngineSetBoundsKeepsEntitiesInsideEffectiveGrid(t *testing.T) {
+func TestEngineSetBoundsKeepsActiveLogicalGridStable(t *testing.T) {
 	e, _ := newTestEngine()
+	e.SetBounds(40, 12)
 	e.Start(snake.DifficultyNormal)
 
-	e.SetBounds(40, 12)
 	snap := e.Snapshot()
 	if snap.Width != 40 || snap.Height != 12 {
-		t.Fatalf("effective bounds = %dx%d, want 40x12", snap.Width, snap.Height)
+		t.Fatalf("initial logical bounds = %dx%d, want 40x12", snap.Width, snap.Height)
 	}
 	if snap.State != snake.StateRunning {
-		t.Fatalf("state after fitting resize = %v, want StateRunning", snap.State)
+		t.Fatalf("state after start = %v, want StateRunning", snap.State)
 	}
 	for i, p := range snap.Body {
 		if p.X < 0 || p.X >= snap.Width || p.Y < 0 || p.Y >= snap.Height {
@@ -277,15 +310,15 @@ func TestEngineSetBoundsKeepsEntitiesInsideEffectiveGrid(t *testing.T) {
 
 	e.SetBounds(34, 12)
 	snap = e.Snapshot()
-	if snap.State != snake.StateGameOver {
-		t.Fatalf("state after snake no longer fits = %v, want StateGameOver", snap.State)
+	if snap.State != snake.StateRunning {
+		t.Fatalf("state after presentation bounds shrink = %v, want StateRunning", snap.State)
 	}
-	if len(snap.Body) == 0 {
-		t.Fatal("expected visible snake segments to remain on the game-over screen")
+	if snap.Width != 40 || snap.Height != 12 {
+		t.Fatalf("active logical bounds changed to %dx%d, want 40x12", snap.Width, snap.Height)
 	}
 	for i, p := range snap.Body {
 		if p.X < 0 || p.X >= snap.Width || p.Y < 0 || p.Y >= snap.Height {
-			t.Errorf("game-over body segment %d at %+v is outside %dx%d grid", i, p, snap.Width, snap.Height)
+			t.Errorf("body segment %d at %+v is outside %dx%d grid", i, p, snap.Width, snap.Height)
 		}
 	}
 }

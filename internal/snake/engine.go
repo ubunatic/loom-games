@@ -64,7 +64,8 @@ func (e *Engine) SetRNG(r *rand.Rand) {
 	e.rng = r
 }
 
-// SetBounds updates the playable grid to the area currently available to the renderer.
+// SetBounds updates the logical grid while the game is not running.
+// Active games keep their logical bounds for the duration of the run.
 func (e *Engine) SetBounds(width, height int) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -78,6 +79,9 @@ func (e *Engine) SetBounds(width, height int) {
 	if e.Width == width && e.Height == height {
 		return
 	}
+	if e.State == StateRunning || e.State == StatePaused {
+		return
+	}
 	e.Width = width
 	e.Height = height
 
@@ -86,25 +90,6 @@ func (e *Engine) SetBounds(width, height int) {
 		if len(e.Body) > 0 {
 			e.spawnFoodLocked()
 		}
-		return
-	}
-	if e.State != StateRunning && e.State != StatePaused {
-		return
-	}
-
-	visibleBody := make([]Point, 0, len(e.Body))
-	for _, p := range e.Body {
-		if e.inBoundsLocked(p) {
-			visibleBody = append(visibleBody, p)
-		}
-	}
-	if len(visibleBody) != len(e.Body) {
-		e.Body = visibleBody
-		e.endForInvalidBoundsLocked()
-		return
-	}
-	if !e.inBoundsLocked(e.Food) || e.bodyContainsLocked(e.Food) {
-		e.spawnFoodLocked()
 	}
 }
 
@@ -205,14 +190,6 @@ func (e *Engine) bodyContainsLocked(p Point) bool {
 		}
 	}
 	return false
-}
-
-func (e *Engine) endForInvalidBoundsLocked() {
-	e.State = StateGameOver
-	e.Food = Point{X: -1, Y: -1}
-	if e.Score > e.HighScore {
-		e.HighScore = e.Score
-	}
 }
 
 // Pause toggles between StateRunning and StatePaused.

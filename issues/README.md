@@ -13,4 +13,4 @@
 | 009 | [009-add-half-block-snake-rendering-mode.md](009-add-half-block-snake-rendering-mode.md) | Add half-block snake rendering mode | Closed — Implemented selectable half-block mode; S-shape and renderer geometry tests pass |
 | 010 | [010-explore-sextant-snake-rendering-mode.md](010-explore-sextant-snake-rendering-mode.md) | Explore sextant snake rendering mode | Open |
 | 011 | [011-check-snake-entities-against-effective-gameplay-bounds.md](011-check-snake-entities-against-effective-gameplay-bounds.md) | Check snake entities against effective gameplay bounds | Open |
-| 012 | [012-investigate-unexpected-game-over-at-invisible-walls.md](012-investigate-unexpected-game-over-at-invisible-walls.md) | Investigate unexpected game over at invisible walls | Closed — Stopped active-run bounds changes from ending games; midpoint regression and quota suite pass |
+| 012 | [012-investigate-unexpected-game-over-at-invisible-walls.md](012-investigate-unexpected-game-over-at-invisible-walls.md) | Investigate unexpected game over at invisible walls | Open |

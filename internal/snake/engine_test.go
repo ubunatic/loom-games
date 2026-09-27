@@ -193,7 +193,7 @@ func TestEnginePauseResume(t *testing.T) {
 }
 
 func TestEngineFoodSpawningNeverOverlapsNewHead(t *testing.T) {
-	e, s := newTestEngine()
+	e, _ := newTestEngine()
 	e.Start(snake.DifficultyNormal)
 
 	snap := e.Snapshot()
@@ -218,12 +218,6 @@ func TestEngineFoodSpawningNeverOverlapsNewHead(t *testing.T) {
 	}
 	if newSnap.Food == newHead {
 		t.Fatalf("spawned food overlaps newly moved head at (%d, %d)", newHead.X, newHead.Y)
-	}
-	foodCell := snake.CanvasPoint(snake.RenderMode(s.Rendering.Mode), newSnap.Food)
-	for i, pt := range newSnap.Body {
-		if snake.CanvasPoint(snake.RenderMode(s.Rendering.Mode), pt) == foodCell {
-			t.Fatalf("spawned food shares rendered cell %v with body segment %d at %v", foodCell, i, pt)
-		}
 	}
 }
 

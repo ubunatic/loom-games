@@ -21,9 +21,7 @@ type gameplayLayout struct {
 }
 
 func (v *View) effectiveGridSize(cols, rows int) (int, int) {
-	mode := snake.RenderMode(v.spec.Rendering.Mode)
 	return snake.EffectiveGridSize(
-		mode,
 		v.spec.Grid.Width,
 		v.spec.Grid.Height,
 		max(0, cols-arenaBorderCells),

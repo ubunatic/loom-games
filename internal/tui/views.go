@@ -265,29 +265,45 @@ func (v *View) DrawGameOver(c *loom.Canvas, snap snake.Snapshot) {
 
 	v.drawSnake(c, snap)
 
-	// Center dialog box:
-	// Box at (17, 7, 38, 6)
-	// ┌────────────────────────────────────┐ (W=38, H=6)
-	// │              GAME OVER             │
-	// │        Score: 320   Best: 850      │
-	// │                                    │
-	// │     [R] Play Again      [Q] Quit   │
-	// └────────────────────────────────────┘
-	boxRect := loom.Rect{X: 17, Y: 7, W: 38, H: 6}
-	c.Fill(boxRect, loom.Cell{Text: " "})
-	c.DrawBorder(boxRect, loom.BoxBorderStyleSharp, StyleGameOverBorder)
+	boxWidth := min(38, max(0, layout.arena.W-2))
+	boxHeight := min(6, max(0, layout.arena.H-2))
+	if boxWidth >= 4 && boxHeight >= 3 {
+		boxRect := loom.Rect{
+			X: layout.arena.X + (layout.arena.W-boxWidth)/2,
+			Y: layout.arena.Y + (layout.arena.H-boxHeight)/2,
+			W: boxWidth,
+			H: boxHeight,
+		}
+		c.Fill(boxRect, loom.Cell{Text: " "})
+		c.DrawBorder(boxRect, loom.BoxBorderStyleSharp, StyleGameOverBorder)
 
-	// Box Line 1 (Y=8): "              GAME OVER               "
-	c.Write(31, 8, "GAME OVER", StyleGameOverTitle)
-
-	// Box Line 2 (Y=9): "        Score: 320   Best: 850        "
-	scoreLine := fmt.Sprintf("Score: %-5d   Best: %-5d", snap.Score, snap.HighScore)
-	scoreX := boxRect.X + (boxRect.W-len(scoreLine))/2
-	c.Write(scoreX, 9, scoreLine, StyleGameOverScore)
-
-	// Box Line 4 (Y=11): "     [R] Play Again      [Q] Quit     "
-	c.Write(22, 11, "[R] Play Again", StyleGameOverActionPlay)
-	c.Write(42, 11, "[Q] Quit", StyleGameOverActionQuit)
+		title := "GAME OVER"
+		if boxWidth < len(title)+2 && boxWidth >= len("OVER")+2 {
+			title = "OVER"
+		}
+		if boxWidth >= len(title)+2 {
+			c.Write(boxRect.X+(boxRect.W-len(title))/2, boxRect.Y+1, title, StyleGameOverTitle)
+		}
+		if boxHeight >= 4 {
+			scoreLine := fmt.Sprintf("Score: %d   Best: %d", snap.Score, snap.HighScore)
+			if len(scoreLine) > boxWidth-2 {
+				scoreLine = fmt.Sprintf("Score: %d", snap.Score)
+			}
+			if len(scoreLine) <= boxWidth-2 {
+				scoreX := boxRect.X + (boxRect.W-len(scoreLine))/2
+				c.Write(scoreX, boxRect.Y+2, scoreLine, StyleGameOverScore)
+			}
+		}
+		if boxHeight >= 5 {
+			actionY := boxRect.Y + boxRect.H - 2
+			if boxWidth >= 28 {
+				c.Write(boxRect.X+2, actionY, "[R] Play Again", StyleGameOverActionPlay)
+				c.Write(boxRect.X+boxRect.W-len("[Q] Quit")-2, actionY, "[Q] Quit", StyleGameOverActionQuit)
+			} else if boxWidth >= len("R: Play Q: Quit")+2 {
+				c.Write(boxRect.X+1, actionY, "R: Play Q: Quit", StyleGameOverActionPlay)
+			}
+		}
+	}
 
 	// Bottom bar
 	footer := v.spec.UI.KeysLegendGameOver

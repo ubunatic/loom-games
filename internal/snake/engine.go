@@ -1,6 +1,7 @@
 package snake
 
 import (
+	"fmt"
 	"math/rand"
 	"sync"
 	"time"
@@ -105,6 +106,42 @@ func (e *Engine) SetBounds(width, height int) {
 	if !e.inBoundsLocked(e.Food) || e.bodyContainsLocked(e.Food) {
 		e.spawnFoodLocked()
 	}
+}
+
+// CheckInvariants reports whether the engine's body and food fit its effective grid.
+func (e *Engine) CheckInvariants() error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.checkInvariantsLocked()
+}
+
+func (e *Engine) checkInvariantsLocked() error {
+	if e.Width < 0 || e.Height < 0 {
+		return fmt.Errorf("grid dimensions must be non-negative, got %dx%d", e.Width, e.Height)
+	}
+	seen := make(map[Point]bool, len(e.Body))
+	for i, p := range e.Body {
+		if !e.inBoundsLocked(p) {
+			return fmt.Errorf("body segment %d at %+v is outside %dx%d grid", i, p, e.Width, e.Height)
+		}
+		if seen[p] {
+			return fmt.Errorf("body segment %d duplicates position %+v", i, p)
+		}
+		seen[p] = true
+	}
+	if e.Food == (Point{X: -1, Y: -1}) {
+		if e.State != StateGameOver {
+			return fmt.Errorf("food is unset while game state is %v", e.State)
+		}
+		return nil
+	}
+	if !e.inBoundsLocked(e.Food) {
+		return fmt.Errorf("food at %+v is outside %dx%d grid", e.Food, e.Width, e.Height)
+	}
+	if seen[e.Food] {
+		return fmt.Errorf("food at %+v overlaps the snake body", e.Food)
+	}
+	return nil
 }
 
 // Reset resets the snake, score, and state back to a fresh game ready to start.
@@ -288,18 +325,15 @@ func (e *Engine) turnAlignedLocked() bool {
 // spawnFoodLocked places food on a randomly chosen unoccupied cell.
 func (e *Engine) spawnFoodLocked() {
 	occupied := make(map[Point]bool, len(e.Body))
-	renderedOccupied := make(map[Point]bool, len(e.Body))
-	mode := RenderMode(e.spec.Rendering.Mode)
 	for _, p := range e.Body {
 		occupied[p] = true
-		renderedOccupied[CanvasPoint(mode, p)] = true
 	}
 
 	var freeCells []Point
 	for y := 0; y < e.Height; y++ {
 		for x := 0; x < e.Width; x++ {
 			pt := Point{X: x, Y: y}
-			if !occupied[pt] && !renderedOccupied[CanvasPoint(mode, pt)] {
+			if !occupied[pt] {
 				freeCells = append(freeCells, pt)
 			}
 		}

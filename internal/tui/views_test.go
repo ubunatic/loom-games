@@ -57,9 +57,12 @@ func TestViewsRendering(t *testing.T) {
 	if !strings.Contains(goRow0, "[GAME OVER]") {
 		t.Errorf("gameover row 0 mismatch: %s", goRow0)
 	}
-	goRow8 := canvas.Row(8)
-	if !strings.Contains(goRow8, "GAME OVER") {
-		t.Errorf("gameover dialog mismatch: %s", goRow8)
+	gameOverVisible := false
+	for y := 0; y < canvas.Rows(); y++ {
+		gameOverVisible = gameOverVisible || strings.Contains(canvas.Row(y), "GAME OVER")
+	}
+	if !gameOverVisible {
+		t.Error("gameover dialog title was not visible")
 	}
 }
 
@@ -70,7 +73,6 @@ func TestGameplayBoundsFollowSpecAndPaneSize(t *testing.T) {
 	}
 	s.Grid.Width = 1000
 	s.Grid.Height = 1000
-	s.Rendering.Mode = string(snake.RenderModeHalfBlock)
 
 	engine := snake.NewEngine(s, 0)
 	view := tui.NewView(s, engine)
@@ -81,27 +83,20 @@ func TestGameplayBoundsFollowSpecAndPaneSize(t *testing.T) {
 	view.Draw(canvas, canvas.Bounds())
 
 	snap := engine.Snapshot()
-	if snap.Width != 40 || snap.Height != 16 {
-		t.Fatalf("effective grid = %dx%d, want 40x16 for 42x12 pane", snap.Width, snap.Height)
-	}
-	grid := snake.RenderSnake(snake.RenderModeHalfBlock, snap.Width, snap.Height, snap.Body)
-	if grid.Width > canvas.Cols()-2 || grid.Height > canvas.Rows()-4 {
-		t.Fatalf("rendered grid %dx%d exceeds pane interior %dx%d", grid.Width, grid.Height, canvas.Cols()-2, canvas.Rows()-4)
-	}
-	foodCell := snake.CanvasPoint(snake.RenderModeHalfBlock, snap.Food)
-	if foodCell.X < 0 || foodCell.X >= grid.Width || foodCell.Y < 0 || foodCell.Y >= grid.Height {
-		t.Fatalf("food at %+v maps outside rendered grid %dx%d", snap.Food, grid.Width, grid.Height)
+	if snap.Width != 40 || snap.Height != 8 {
+		t.Fatalf("effective grid = %dx%d, want 40x8 for 42x12 pane", snap.Width, snap.Height)
 	}
 	for i, p := range snap.Body {
-		if snake.CanvasPoint(snake.RenderModeHalfBlock, p) == foodCell {
-			t.Fatalf("food maps to rendered cell %v occupied by body segment %d at %v", foodCell, i, p)
+		if p.X < 0 || p.X >= snap.Width || p.Y < 0 || p.Y >= snap.Height {
+			t.Fatalf("body segment %d at %+v is outside effective grid %dx%d", i, p, snap.Width, snap.Height)
 		}
 	}
-	foodVisible := false
-	for y := 0; y < canvas.Rows(); y++ {
-		foodVisible = foodVisible || strings.Contains(canvas.Row(y), s.Symbols.Food)
+	if snap.Food.X < 0 || snap.Food.X >= snap.Width || snap.Food.Y < 0 || snap.Food.Y >= snap.Height {
+		t.Fatalf("food at %+v is outside effective grid %dx%d", snap.Food, snap.Width, snap.Height)
 	}
-	if !foodVisible {
-		t.Fatalf("food at %+v was not drawn in the effective pane", snap.Food)
+	for i, p := range snap.Body {
+		if p == snap.Food {
+			t.Fatalf("food at %+v overlaps body segment %d", snap.Food, i)
+		}
 	}
 }

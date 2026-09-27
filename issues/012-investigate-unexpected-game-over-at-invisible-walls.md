@@ -22,6 +22,8 @@ Investigate the engine's effective bounds and collision transitions against the 
 ### M2 — Trace midpoint game over through engine geometry
 **Pre-Work / Required Refinements**: Current trace calculated a 70×18 spec grid and 70×18 effective grid for a 72×22 canvas; this shows no explicit half-grid wall in that sizing path. The user still reports Game Over at screen midpoint. Identify which engine game-over path occurs there (bounds or self-collision) using logical game coordinates and current game setup. Add a regression through the actual layout-to-engine path. Derive geometry from configured game dimensions and available game area; do not branch on renderer mode/glyph mapping or test renderer cells. If the physical midpoint cannot be related to logical geometry within that scope, report the missing coordinate contract instead of inventing mode-specific rules.
 
+**M2 Findings / Pending Reproduction**: Current engine wall checks use the full logical bounds; with the examined 70×18 grid, wall coordinates are x=0/69 and y=0/17. There is no midpoint boundary check. The other ordinary collision path is self-collision, which can occur at any logical coordinate. The actual run's direction history or logical position is needed to distinguish them; the 72×22 sizing example is not a reproduction of the user's runtime.
+
 ## 3. Implementation & Verification Plan
 ### Goal
 Find and fix the cause of unexpected mid-game Game Over transitions, verify that they only occur on valid game-ending conditions, or stop and report if blocked on a user decision or denied permission.

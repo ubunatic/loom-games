@@ -107,6 +107,15 @@ func NewView(s spec.SnakeSpec, engine *snake.Engine) *View {
 
 // Draw renders the appropriate screen based on current engine state.
 func (v *View) Draw(c *loom.Canvas, r loom.Rect) {
+	cols, rows := c.Cols(), c.Rows()
+	if r.W > 0 {
+		cols = min(cols, r.W)
+	}
+	if r.H > 0 {
+		rows = min(rows, r.H)
+	}
+	width, height := v.effectiveGridSize(cols, rows)
+	v.engine.SetBounds(width, height)
 	snap := v.engine.Snapshot()
 
 	switch snap.State {
@@ -122,10 +131,6 @@ func (v *View) Draw(c *loom.Canvas, r loom.Rect) {
 // DrawTitle renders the Title screen matching docs/design/v0/snake-title.ansi.
 func (v *View) DrawTitle(c *loom.Canvas, snap snake.Snapshot) {
 	totalCols := c.Cols()
-	totalRows := c.Rows()
-	if totalCols < 72 || totalRows < 22 {
-		return
-	}
 
 	// Row 0: Top bar
 	// " Snake                                                      Loom Games  "
@@ -138,9 +143,8 @@ func (v *View) DrawTitle(c *loom.Canvas, snap snake.Snapshot) {
 	topBarText := titleLeft + strings.Repeat(" ", spaces) + titleRight
 	c.Write(0, 0, topBarText, StyleBarHeader)
 
-	// Arena Border at (0, 1, 72, 20)
-	arenaRect := loom.Rect{X: 0, Y: 1, W: 72, H: 20}
-	c.DrawBorder(arenaRect, loom.BoxBorderStyleSharp, StyleBorder)
+	layout := v.gameplayLayout(c.Cols(), c.Rows(), snap)
+	c.DrawBorder(layout.arena, loom.BoxBorderStyleSharp, StyleBorder)
 
 	// Inner content (arena starts at Y=1, inner Y=2 to 20)
 	// Row 3 (Y=3 in 0-index): "    S N A K E"
@@ -181,21 +185,17 @@ func (v *View) DrawTitle(c *loom.Canvas, snap snake.Snapshot) {
 	// Row 14 (Y=14): "    High Score: <N>"
 	c.Write(4, 14, fmt.Sprintf("High Score: %d", snap.HighScore), StyleHighScore)
 
-	// Row 21 (Y=21): Bottom key legend
+	// Bottom key legend follows the arena.
 	footer := v.spec.UI.KeysLegendTitle
 	if len(footer) < totalCols {
 		footer += strings.Repeat(" ", totalCols-len(footer))
 	}
-	c.Write(0, 21, footer, StyleBarFooter)
+	c.Write(0, layout.footerY, footer, StyleBarFooter)
 }
 
 // DrawGameplay renders the gameplay screen matching docs/design/v0/snake-gameplay.ansi.
 func (v *View) DrawGameplay(c *loom.Canvas, snap snake.Snapshot) {
 	totalCols := c.Cols()
-	totalRows := c.Rows()
-	if totalCols < 72 || totalRows < 22 {
-		return
-	}
 
 	// Top bar:
 	// " Snake                               Score: 140   High: 850   Speed: Normal  "
@@ -212,9 +212,8 @@ func (v *View) DrawGameplay(c *loom.Canvas, snap snake.Snapshot) {
 	topBarText := left + strings.Repeat(" ", spaces) + statusPart
 	c.Write(0, 0, topBarText, StyleBarHeader)
 
-	// Arena Border
-	arenaRect := loom.Rect{X: 0, Y: 1, W: 72, H: 20}
-	c.DrawBorder(arenaRect, loom.BoxBorderStyleSharp, StyleBorder)
+	layout := v.gameplayLayout(c.Cols(), c.Rows(), snap)
+	c.DrawBorder(layout.arena, loom.BoxBorderStyleSharp, StyleBorder)
 
 	v.drawSnake(c, snap)
 
@@ -223,26 +222,25 @@ func (v *View) DrawGameplay(c *loom.Canvas, snap snake.Snapshot) {
 	if len(footer) < totalCols {
 		footer += strings.Repeat(" ", totalCols-len(footer))
 	}
-	c.Write(0, 21, footer, StyleBarFooter)
+	c.Write(0, layout.footerY, footer, StyleBarFooter)
 }
 
-// drawSnake writes a renderer-specific terminal grid into the fixed arena.
-// The engine's logical dimensions are passed to the renderer; the canvas only
-// constrains where the resulting terminal cells may be displayed.
+// drawSnake writes a renderer-specific terminal grid into the playable arena.
 func (v *View) drawSnake(c *loom.Canvas, snap snake.Snapshot) {
 	mode := snake.RenderMode(v.spec.Rendering.Mode)
 	grid := snake.RenderSnake(mode, snap.Width, snap.Height, snap.Body)
-	for y := 0; y < grid.Height && y < 18; y++ {
-		for x := 0; x < grid.Width && x < 70; x++ {
+	layout := v.gameplayLayout(c.Cols(), c.Rows(), snap)
+	for y := 0; y < grid.Height && y < layout.innerHeight; y++ {
+		for x := 0; x < grid.Width && x < layout.innerWidth; x++ {
 			glyph := grid.CellAt(x, y)
-			if glyph != " " {
+			if glyph != " " && glyph != "⠀" {
 				c.Write(1+x, 2+y, glyph, StyleSnakeBody)
 			}
 		}
 	}
 
 	food := snake.CanvasPoint(mode, snap.Food)
-	if snap.Food.X >= 0 && food.X >= 0 && food.X < 70 && food.Y >= 0 && food.Y < 18 {
+	if snap.Food.X >= 0 && snap.Food.Y >= 0 && food.X >= 0 && food.Y >= 0 && food.X < layout.innerWidth && food.Y < layout.innerHeight {
 		c.Write(1+food.X, 2+food.Y, v.spec.Symbols.Food, StyleFood)
 	}
 }
@@ -250,10 +248,6 @@ func (v *View) drawSnake(c *loom.Canvas, snap snake.Snapshot) {
 // DrawGameOver renders the game over modal overlay matching docs/design/v0/snake-gameover.ansi.
 func (v *View) DrawGameOver(c *loom.Canvas, snap snake.Snapshot) {
 	totalCols := c.Cols()
-	totalRows := c.Rows()
-	if totalCols < 72 || totalRows < 22 {
-		return
-	}
 
 	// Top bar:
 	// " Snake                            Score: 320   High: 850   [GAME OVER]  "
@@ -266,9 +260,8 @@ func (v *View) DrawGameOver(c *loom.Canvas, snap snake.Snapshot) {
 	topBarText := left + strings.Repeat(" ", spaces) + statusPart
 	c.Write(0, 0, topBarText, StyleBarHeader)
 
-	// Arena Border
-	arenaRect := loom.Rect{X: 0, Y: 1, W: 72, H: 20}
-	c.DrawBorder(arenaRect, loom.BoxBorderStyleSharp, StyleBorder)
+	layout := v.gameplayLayout(c.Cols(), c.Rows(), snap)
+	c.DrawBorder(layout.arena, loom.BoxBorderStyleSharp, StyleBorder)
 
 	v.drawSnake(c, snap)
 
@@ -301,5 +294,5 @@ func (v *View) DrawGameOver(c *loom.Canvas, snap snake.Snapshot) {
 	if len(footer) < totalCols {
 		footer += strings.Repeat(" ", totalCols-len(footer))
 	}
-	c.Write(0, 21, footer, StyleBarFooter)
+	c.Write(0, layout.footerY, footer, StyleBarFooter)
 }

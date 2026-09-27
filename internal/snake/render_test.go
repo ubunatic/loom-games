@@ -8,24 +8,35 @@ import (
 )
 
 func TestBrailleRendererSShape(t *testing.T) {
-	body := append(horizontal(0, 12, 0), vertical(12, 1, 4)...)
-	body = append(body, horizontal(2, 12, 4)...)
-	body = append(body, vertical(2, 5, 8)...)
-	body = append(body, horizontal(2, 13, 8)...)
+	body := append(horizontal(2, 16, 2), vertical(16, 3, 8)...)
+	body = append(body, horizontal(2, 16, 8)...)
+	body = append(body, vertical(2, 9, 14)...)
+	body = append(body, horizontal(2, 16, 14)...)
 
-	grid := snake.RenderSnake(snake.RenderModeBraille, 14, 10, body)
-	if grid.Width != 7 || grid.Height != 3 {
-		t.Fatalf("Braille geometry = %dx%d, want 7x3", grid.Width, grid.Height)
+	grid := snake.RenderSnake(snake.RenderModeBraille, 20, 16, body)
+	if grid.Width != 10 || grid.Height != 4 {
+		t.Fatalf("Braille geometry = %dx%d, want 10x4", grid.Width, grid.Height)
 	}
 	want := []string{
-		"⠛⠛⠛⠛⠛⠛⣿",
-		" ⣿⠛⠛⠛⠛⠛",
-		" ⠛⠛⠛⠛⠛⠛",
+		"⠀⣤⣤⣤⣤⣤⣤⣤⣤⠀",
+		"⠀⠀⠀⠀⠀⠀⠀⠀⣿⠀",
+		"⠀⣿⠛⠛⠛⠛⠛⠛⠛⠀",
+		"⠀⣿⣤⣤⣤⣤⣤⣤⣤⠀",
 	}
 	for y, row := range want {
 		if got := grid.Row(y); got != row {
 			t.Errorf("S row %d = %q, want %q", y, got, row)
 		}
+	}
+}
+
+func TestBrailleHorizontalTrackDoesNotSplitAtCellRow(t *testing.T) {
+	grid := snake.RenderSnake(snake.RenderModeBraille, 8, 8, horizontal(0, 6, 1))
+	if got, want := grid.Row(0), "⠛⠛⠛⠛"; got != want {
+		t.Fatalf("odd-row horizontal track = %q, want aligned upper track %q", got, want)
+	}
+	if got := strings.Trim(grid.Row(1), " ⠀"); got != "" {
+		t.Fatalf("horizontal track split into next Braille row: %q", got)
 	}
 }
 
@@ -44,7 +55,8 @@ func TestBrailleRendererTailShrinksByDot(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			grid := snake.RenderSnake(snake.RenderModeBraille, 2, 8, vertical(0, 0, tt.end))
-			if got := strings.TrimSpace(grid.Row(0)) + strings.TrimSpace(grid.Row(1)); got != strings.TrimSpace(tt.want) {
+			got := strings.Trim(grid.Row(0)+grid.Row(1), " ⠀")
+			if got != tt.want {
 				t.Errorf("tail = %q, want %q", got, tt.want)
 			}
 		})

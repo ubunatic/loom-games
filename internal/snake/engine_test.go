@@ -58,19 +58,31 @@ func TestEngineStartAndMovement(t *testing.T) {
 func TestEngineDirectionChangeAndReverseRejection(t *testing.T) {
 	e, _ := newTestEngine()
 	e.Start(snake.DifficultyNormal)
+	e.Body[0].X--
+	e.Body[1].X--
+	e.Body[2].X--
+	e.Body[3].X--
 
 	// Currently moving Right. Reject DirLeft.
 	if e.ChangeDirection(snake.DirLeft) {
 		t.Errorf("expected 180-degree reversal Left while moving Right to be rejected")
 	}
 
-	// Accept DirDown.
+	// Accept DirDown, but wait for the next even dot position before turning.
 	if !e.ChangeDirection(snake.DirDown) {
 		t.Errorf("expected DirDown to be accepted")
 	}
 
 	e.Tick()
 	snap := e.Snapshot()
+	if snap.Direction != snake.DirRight || snap.Body[0].X%2 != 0 {
+		t.Fatalf("turn began off the 2-dot alignment: direction=%v head=%+v", snap.Direction, snap.Body[0])
+	}
+	if snap.Body[0].X != 36 || snap.Body[0].Y != 8 {
+		t.Fatalf("deferred turn did not advance one dot along the current track: head=%+v", snap.Body[0])
+	}
+	e.Tick()
+	snap = e.Snapshot()
 	if snap.Direction != snake.DirDown {
 		t.Errorf("expected direction to be DirDown, got %v", snap.Direction)
 	}
@@ -181,7 +193,7 @@ func TestEnginePauseResume(t *testing.T) {
 }
 
 func TestEngineFoodSpawningNeverOverlapsNewHead(t *testing.T) {
-	e, _ := newTestEngine()
+	e, s := newTestEngine()
 	e.Start(snake.DifficultyNormal)
 
 	snap := e.Snapshot()
@@ -206,6 +218,12 @@ func TestEngineFoodSpawningNeverOverlapsNewHead(t *testing.T) {
 	}
 	if newSnap.Food == newHead {
 		t.Fatalf("spawned food overlaps newly moved head at (%d, %d)", newHead.X, newHead.Y)
+	}
+	foodCell := snake.CanvasPoint(snake.RenderMode(s.Rendering.Mode), newSnap.Food)
+	for i, pt := range newSnap.Body {
+		if snake.CanvasPoint(snake.RenderMode(s.Rendering.Mode), pt) == foodCell {
+			t.Fatalf("spawned food shares rendered cell %v with body segment %d at %v", foodCell, i, pt)
+		}
 	}
 }
 
@@ -263,10 +281,13 @@ func TestEngineSetBoundsKeepsEntitiesInsideEffectiveGrid(t *testing.T) {
 		t.Fatalf("food at %+v is outside %dx%d grid", snap.Food, snap.Width, snap.Height)
 	}
 
-	e.SetBounds(30, 8)
+	e.SetBounds(34, 12)
 	snap = e.Snapshot()
 	if snap.State != snake.StateGameOver {
 		t.Fatalf("state after snake no longer fits = %v, want StateGameOver", snap.State)
+	}
+	if len(snap.Body) == 0 {
+		t.Fatal("expected visible snake segments to remain on the game-over screen")
 	}
 	for i, p := range snap.Body {
 		if p.X < 0 || p.X >= snap.Width || p.Y < 0 || p.Y >= snap.Height {

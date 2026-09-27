@@ -62,3 +62,46 @@ func TestViewsRendering(t *testing.T) {
 		t.Errorf("gameover dialog mismatch: %s", goRow8)
 	}
 }
+
+func TestGameplayBoundsFollowSpecAndPaneSize(t *testing.T) {
+	s, err := spec.LoadSnakeSpec()
+	if err != nil {
+		t.Fatalf("LoadSnakeSpec failed: %v", err)
+	}
+	s.Grid.Width = 1000
+	s.Grid.Height = 1000
+	s.Rendering.Mode = string(snake.RenderModeHalfBlock)
+
+	engine := snake.NewEngine(s, 0)
+	view := tui.NewView(s, engine)
+	canvas := loom.NewCanvas(42, 12)
+	view.Draw(canvas, canvas.Bounds())
+	engine.Start(snake.DifficultyNormal)
+	canvas.Clear()
+	view.Draw(canvas, canvas.Bounds())
+
+	snap := engine.Snapshot()
+	if snap.Width != 40 || snap.Height != 16 {
+		t.Fatalf("effective grid = %dx%d, want 40x16 for 42x12 pane", snap.Width, snap.Height)
+	}
+	grid := snake.RenderSnake(snake.RenderModeHalfBlock, snap.Width, snap.Height, snap.Body)
+	if grid.Width > canvas.Cols()-2 || grid.Height > canvas.Rows()-4 {
+		t.Fatalf("rendered grid %dx%d exceeds pane interior %dx%d", grid.Width, grid.Height, canvas.Cols()-2, canvas.Rows()-4)
+	}
+	foodCell := snake.CanvasPoint(snake.RenderModeHalfBlock, snap.Food)
+	if foodCell.X < 0 || foodCell.X >= grid.Width || foodCell.Y < 0 || foodCell.Y >= grid.Height {
+		t.Fatalf("food at %+v maps outside rendered grid %dx%d", snap.Food, grid.Width, grid.Height)
+	}
+	for i, p := range snap.Body {
+		if snake.CanvasPoint(snake.RenderModeHalfBlock, p) == foodCell {
+			t.Fatalf("food maps to rendered cell %v occupied by body segment %d at %v", foodCell, i, p)
+		}
+	}
+	foodVisible := false
+	for y := 0; y < canvas.Rows(); y++ {
+		foodVisible = foodVisible || strings.Contains(canvas.Row(y), s.Symbols.Food)
+	}
+	if !foodVisible {
+		t.Fatalf("food at %+v was not drawn in the effective pane", snap.Food)
+	}
+}

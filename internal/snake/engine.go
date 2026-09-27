@@ -91,12 +91,16 @@ func (e *Engine) SetBounds(width, height int) {
 		return
 	}
 
+	visibleBody := make([]Point, 0, len(e.Body))
 	for _, p := range e.Body {
-		if !e.inBoundsLocked(p) {
-			e.Body = nil
-			e.endForInvalidBoundsLocked()
-			return
+		if e.inBoundsLocked(p) {
+			visibleBody = append(visibleBody, p)
 		}
+	}
+	if len(visibleBody) != len(e.Body) {
+		e.Body = visibleBody
+		e.endForInvalidBoundsLocked()
+		return
 	}
 	if !e.inBoundsLocked(e.Food) || e.bodyContainsLocked(e.Food) {
 		e.spawnFoodLocked()
@@ -131,11 +135,8 @@ func (e *Engine) Start(diff Difficulty) {
 	if !e.initializeSnakeLocked() {
 		return
 	}
-	e.spawnFoodLocked()
-	if e.State == StateGameOver {
-		return
-	}
 	e.State = StateRunning
+	e.spawnFoodLocked()
 }
 
 func (e *Engine) initializeSnakeLocked() bool {
@@ -148,7 +149,7 @@ func (e *Engine) initializeSnakeLocked() bool {
 
 	length := min(4, e.Width)
 	headX := (e.Width + length - 1) / 2
-	midY := e.Height / 2
+	midY := (e.Height / 2) &^ 1
 	e.Body = make([]Point, length)
 	for i := range e.Body {
 		e.Body[i] = Point{X: headX - i, Y: midY}
@@ -222,7 +223,9 @@ func (e *Engine) Tick() (changed bool, gameOver bool) {
 		return false, false
 	}
 
-	e.Direction = e.NextDirection
+	if e.Direction == e.NextDirection || RenderMode(e.spec.Rendering.Mode) != RenderModeBraille || e.turnAlignedLocked() {
+		e.Direction = e.NextDirection
+	}
 	dx, dy := e.Direction.Delta()
 	head := e.Body[0]
 	newHead := Point{X: head.X + dx, Y: head.Y + dy}
@@ -277,19 +280,26 @@ func (e *Engine) Tick() (changed bool, gameOver bool) {
 	return true, e.State == StateGameOver
 }
 
+func (e *Engine) turnAlignedLocked() bool {
+	head := e.Body[0]
+	return head.X%2 == 0 && head.Y%2 == 0
+}
 
 // spawnFoodLocked places food on a randomly chosen unoccupied cell.
 func (e *Engine) spawnFoodLocked() {
 	occupied := make(map[Point]bool, len(e.Body))
+	renderedOccupied := make(map[Point]bool, len(e.Body))
+	mode := RenderMode(e.spec.Rendering.Mode)
 	for _, p := range e.Body {
 		occupied[p] = true
+		renderedOccupied[CanvasPoint(mode, p)] = true
 	}
 
 	var freeCells []Point
 	for y := 0; y < e.Height; y++ {
 		for x := 0; x < e.Width; x++ {
 			pt := Point{X: x, Y: y}
-			if !occupied[pt] {
+			if !occupied[pt] && !renderedOccupied[CanvasPoint(mode, pt)] {
 				freeCells = append(freeCells, pt)
 			}
 		}

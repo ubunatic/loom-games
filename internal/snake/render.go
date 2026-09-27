@@ -87,8 +87,16 @@ func renderHalfBlock(width, height int, body []Point) RenderedGrid {
 
 func renderBraille(width, height int, body []Point) RenderedGrid {
 	g := newRenderedGrid(ceilDiv(width, 2), ceilDiv(height, 4))
+	for y := range g.Cells {
+		for x := range g.Cells[y] {
+			g.Cells[y][x] = "⠀"
+		}
+	}
 	dots := make(map[Point]uint8, len(body))
-	for _, p := range body {
+	for i, p := range body {
+		if horizontalSegment(body, i) {
+			p.Y &^= 1
+		}
 		for dy := 0; dy < 2; dy++ {
 			for dx := 0; dx < 2; dx++ {
 				x, y := p.X+dx, p.Y+dy
@@ -104,6 +112,27 @@ func renderBraille(width, height int, body []Point) RenderedGrid {
 		g.Cells[cell.Y][cell.X] = string(rune(0x2800 + int(bits)))
 	}
 	return g
+}
+
+func horizontalSegment(body []Point, index int) bool {
+	p := body[index]
+	for _, neighborIndex := range []int{index - 1, index + 1} {
+		if neighborIndex < 0 || neighborIndex >= len(body) {
+			continue
+		}
+		neighbor := body[neighborIndex]
+		if neighbor.Y == p.Y && abs(neighbor.X-p.X) == 1 {
+			return true
+		}
+	}
+	return false
+}
+
+func abs(value int) int {
+	if value < 0 {
+		return -value
+	}
+	return value
 }
 
 func newRenderedGrid(width, height int) RenderedGrid {

@@ -8,3 +8,4 @@
 | 004 | [004-build-snake-tui-views-matching-v0-mockups.md](004-build-snake-tui-views-matching-v0-mockups.md) | Build Snake TUI Views Matching v0 Mockups | Closed — Built snake TUI views matching v0 ANSI mockups |
 | 005 | [005-integrate-game-loop-input-handling-and-end-to-end-playability.md](005-integrate-game-loop-input-handling-and-end-to-end-playability.md) | Integrate Game Loop, Input Handling, and End-to-End Playability | Closed — Integrated game loop, input handling, and end-to-end playability |
 | 006 | [006-snake-food-spawning-can-stop-at-higher-scores.md](006-snake-food-spawning-can-stop-at-higher-scores.md) | Snake food spawning can stop at higher scores | Open |
+| 007 | [007-snake-v0-movement-speed-differs-by-direction.md](007-snake-v0-movement-speed-differs-by-direction.md) | Snake v0 movement speed differs by direction | Open |

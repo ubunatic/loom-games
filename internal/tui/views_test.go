@@ -31,6 +31,12 @@ func TestViewsRendering(t *testing.T) {
 	if !strings.Contains(row3, "S N A K E") {
 		t.Errorf("title row 3 mismatch: %s", row3)
 	}
+	if row14 := canvas.Row(14); !strings.Contains(row14, "High Score:") {
+		t.Errorf("title high-score row was overwritten: %s", row14)
+	}
+	if footer := canvas.Row(21); !strings.Contains(footer, "[Space/Enter] Play") {
+		t.Errorf("title footer mismatch: %s", footer)
+	}
 
 	// Test Gameplay screen rendering
 	engine.Start(snake.DifficultyNormal)
@@ -48,7 +54,7 @@ func TestViewsRendering(t *testing.T) {
 	engine.Start(snake.DifficultyNormal)
 	engine.Score = 320
 	// move snake into wall
-	for i := 0; i < 50; i++ {
+	for i := 0; i < 150 && engine.Snapshot().State != snake.StateGameOver; i++ {
 		engine.Tick()
 	}
 	canvas.Clear()
@@ -83,8 +89,8 @@ func TestGameplayBoundsFollowSpecAndPaneSize(t *testing.T) {
 	view.Draw(canvas, canvas.Bounds())
 
 	snap := engine.Snapshot()
-	if snap.Width != 40 || snap.Height != 8 {
-		t.Fatalf("effective grid = %dx%d, want 40x8 for 42x12 pane", snap.Width, snap.Height)
+	if snap.Width != 40 || snap.Height != 16 {
+		t.Fatalf("effective grid = %dx%d, want 40x16 for the shared game grid in a 42x12 pane", snap.Width, snap.Height)
 	}
 	for i, p := range snap.Body {
 		if p.X < 0 || p.X >= snap.Width || p.Y < 0 || p.Y >= snap.Height {

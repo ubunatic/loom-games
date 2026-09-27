@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"codeberg.org/ubunatic/loom"
 	"loom-games/internal/snake"
@@ -97,6 +98,24 @@ type View struct {
 	engine *snake.Engine
 }
 
+type renderingMode struct {
+	spec.RenderingMode
+	geometry snake.RenderGeometry
+}
+
+func (v *View) renderingMode() renderingMode {
+	mode, _ := v.spec.RenderingMode(v.spec.Rendering.Mode)
+	return renderingMode{
+		RenderingMode: mode,
+		geometry: snake.RenderGeometry{
+			TerminalPointsWidth:  mode.TerminalCellPoints.Width,
+			TerminalPointsHeight: mode.TerminalCellPoints.Height,
+			LogicalCellWidth:     mode.LogicalCellPoints.Width,
+			LogicalCellHeight:    mode.LogicalCellPoints.Height,
+		},
+	}
+}
+
 // NewView creates a new View renderer.
 func NewView(s spec.SnakeSpec, engine *snake.Engine) *View {
 	return &View{
@@ -157,24 +176,27 @@ func (v *View) DrawTitle(c *loom.Canvas, snap snake.Snapshot) {
 
 	// Options
 	// Easy
+	easyMS := v.spec.SpeedDuration(v.spec.Rendering.Mode, snake.DifficultyEasy.String(), false) / time.Millisecond
 	if snap.Difficulty == snake.DifficultyEasy {
-		c.Write(4, 7, "▶ [1] Easy     (150ms)", StyleOptionActive)
+		c.Write(4, 7, fmt.Sprintf("▶ [1] Easy     (%dms)", easyMS), StyleOptionActive)
 	} else {
-		c.Write(6, 7, "[1] Easy     (150ms)", StyleOptionNormal)
+		c.Write(6, 7, fmt.Sprintf("[1] Easy     (%dms)", easyMS), StyleOptionNormal)
 	}
 
 	// Normal
+	normalMS := v.spec.SpeedDuration(v.spec.Rendering.Mode, snake.DifficultyNormal.String(), false) / time.Millisecond
 	if snap.Difficulty == snake.DifficultyNormal {
-		c.Write(4, 8, "▶ [2] Normal   (100ms)", StyleOptionActive)
+		c.Write(4, 8, fmt.Sprintf("▶ [2] Normal   (%dms)", normalMS), StyleOptionActive)
 	} else {
-		c.Write(6, 8, "[2] Normal   (100ms)", StyleOptionNormal)
+		c.Write(6, 8, fmt.Sprintf("[2] Normal   (%dms)", normalMS), StyleOptionNormal)
 	}
 
 	// Hard
+	hardMS := v.spec.SpeedDuration(v.spec.Rendering.Mode, snake.DifficultyHard.String(), false) / time.Millisecond
 	if snap.Difficulty == snake.DifficultyHard {
-		c.Write(4, 9, "▶ [3] Hard     (60ms)", StyleOptionActive)
+		c.Write(4, 9, fmt.Sprintf("▶ [3] Hard     (%dms)", hardMS), StyleOptionActive)
 	} else {
-		c.Write(6, 9, "[3] Hard     (60ms)", StyleOptionNormal)
+		c.Write(6, 9, fmt.Sprintf("[3] Hard     (%dms)", hardMS), StyleOptionNormal)
 	}
 
 	// Row 11 (Y=11): "    Press [Space] or [Enter] to Start"
@@ -227,21 +249,32 @@ func (v *View) DrawGameplay(c *loom.Canvas, snap snake.Snapshot) {
 
 // drawSnake writes a renderer-specific terminal grid into the playable arena.
 func (v *View) drawSnake(c *loom.Canvas, snap snake.Snapshot) {
-	mode := snake.RenderMode(v.spec.Rendering.Mode)
-	grid := snake.RenderSnake(mode, snap.Width, snap.Height, snap.Body)
+	mode := v.renderingMode()
+	grid := snake.RenderSnake(snake.RenderMode(mode.Name), mode.geometry, snap.Width, snap.Height, snap.Body)
 	layout := v.gameplayLayout(c.Cols(), c.Rows(), snap)
+	foodGrid := snake.RenderedGrid{}
+	food := snake.CanvasPoint(mode.geometry, snap.Food)
+	foodVisible := snap.Food.X >= 0 && snap.Food.Y >= 0 && food.X >= 0 && food.Y >= 0 && food.X < layout.innerWidth && food.Y < layout.innerHeight
+	if foodVisible {
+		foodGrid = snake.RenderSnake(snake.RenderMode(mode.Name), mode.geometry, snap.Width, snap.Height, []snake.Point{snap.Food})
+	}
 	for y := 0; y < grid.Height && y < layout.innerHeight; y++ {
 		for x := 0; x < grid.Width && x < layout.innerWidth; x++ {
 			glyph := grid.CellAt(x, y)
-			if glyph != " " && glyph != "⠀" {
-				c.Write(1+x, 2+y, glyph, StyleSnakeBody)
+			if grid.MaskAt(x, y) != 0 {
+				style := StyleSnakeBody
+				if foodGrid.MaskAt(x, y) != 0 {
+					// One terminal cell can use only one foreground color. Keep the
+					// snake green in the foreground and reveal the fruit as red behind it.
+					style.BG = StyleFood.FG
+				}
+				c.Write(1+x, 2+y, glyph, style)
+				continue
+			}
+			if foodGrid.MaskAt(x, y) != 0 {
+				c.Write(1+x, 2+y, foodGrid.CellAt(x, y), StyleFood)
 			}
 		}
-	}
-
-	food := snake.CanvasPoint(mode, snap.Food)
-	if snap.Food.X >= 0 && snap.Food.Y >= 0 && food.X >= 0 && food.Y >= 0 && food.X < layout.innerWidth && food.Y < layout.innerHeight {
-		c.Write(1+food.X, 2+food.Y, v.spec.Symbols.Food, StyleFood)
 	}
 }
 

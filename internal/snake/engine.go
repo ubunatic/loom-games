@@ -35,20 +35,11 @@ type Engine struct {
 
 // NewEngine creates an initialized Snake game engine with the given spec and high score.
 func NewEngine(s spec.SnakeSpec, highScore int) *Engine {
-	w := s.Grid.Width
-	if w <= 0 {
-		w = 70
-	}
-	h := s.Grid.Height
-	if h <= 0 {
-		h = 20
-	}
-
 	e := &Engine{
 		spec:       s,
 		rng:        rand.New(rand.NewSource(time.Now().UnixNano())),
-		Width:      w,
-		Height:     h,
+		Width:      s.Grid.Width,
+		Height:     s.Grid.Height,
 		State:      StateTitle,
 		Difficulty: DifficultyNormal,
 		HighScore:  highScore,
@@ -171,7 +162,7 @@ func (e *Engine) initializeSnakeLocked() bool {
 
 	length := min(4, e.Width)
 	headX := (e.Width + length - 1) / 2
-	midY := (e.Height / 2) &^ 1
+	midY := e.Height / 2
 	e.Body = make([]Point, length)
 	for i := range e.Body {
 		e.Body[i] = Point{X: headX - i, Y: midY}
@@ -237,9 +228,7 @@ func (e *Engine) Tick() (changed bool, gameOver bool) {
 		return false, false
 	}
 
-	if e.Direction == e.NextDirection || RenderMode(e.spec.Rendering.Mode) != RenderModeBraille || e.turnAlignedLocked() {
-		e.Direction = e.NextDirection
-	}
+	e.Direction = e.NextDirection
 	dx, dy := e.Direction.Delta()
 	head := e.Body[0]
 	newHead := Point{X: head.X + dx, Y: head.Y + dy}
@@ -292,11 +281,6 @@ func (e *Engine) Tick() (changed bool, gameOver bool) {
 	}
 
 	return true, e.State == StateGameOver
-}
-
-func (e *Engine) turnAlignedLocked() bool {
-	head := e.Body[0]
-	return head.X%2 == 0 && head.Y%2 == 0
 }
 
 // spawnFoodLocked places food on a randomly chosen unoccupied cell.

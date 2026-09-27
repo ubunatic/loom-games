@@ -45,13 +45,8 @@ func (gw *GameWidget) TickInterval() time.Duration {
 	if snap.State != snake.StateRunning {
 		return 0 // Stop ticking when in Title, Paused, or Game Over
 	}
-	interval := gw.spec.SpeedDuration(snap.Difficulty.String())
-	if snap.Direction == snake.DirUp || snap.Direction == snake.DirDown {
-		// Terminal cells are roughly twice as tall as they are wide, so vertical
-		// grid steps need twice the time to travel the same apparent distance.
-		return interval * 2
-	}
-	return interval
+	vertical := snap.Direction == snake.DirUp || snap.Direction == snake.DirDown
+	return gw.spec.SpeedDuration(gw.spec.Rendering.Mode, snap.Difficulty.String(), vertical)
 }
 
 // Tick is called periodically by loom Pane.
@@ -91,6 +86,10 @@ func (gw *GameWidget) HandleKey(e loom.KeyEvent) (quit bool) {
 		_ = storage.SaveIfHigher(snap.HighScore)
 		return true
 	}
+	if e.Is(gw.spec.Controls.ToggleRenderingMode...) {
+		gw.toggleRenderingMode()
+		return false
+	}
 
 	switch snap.State {
 	case snake.StateTitle:
@@ -104,6 +103,19 @@ func (gw *GameWidget) HandleKey(e loom.KeyEvent) (quit bool) {
 	}
 
 	return false
+}
+
+func (gw *GameWidget) toggleRenderingMode() {
+	mode, ok := gw.spec.NextRenderingMode(gw.spec.Rendering.Mode)
+	if !ok {
+		return
+	}
+
+	gw.spec.Rendering.Mode = mode.Name
+	gw.view = NewView(gw.spec, gw.engine)
+	if gw.invalidate != nil {
+		gw.invalidate()
+	}
 }
 
 func (gw *GameWidget) handleKeyTitle(e loom.KeyEvent) (quit bool) {

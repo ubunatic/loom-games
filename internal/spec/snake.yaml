@@ -1,15 +1,45 @@
 # yaml-language-server: $schema=schemas/snake.schema.json
 grid:
+  # The game world is shared by every renderer and fills a 70x18 arena.
   width: 70
-  height: 18
+  height: 36
 
 rendering:
   mode: "braille"
-
-speeds_ms:
-  easy: 150
-  normal: 100
-  hard: 60
+  modes:
+    - name: "braille"
+      terminal_cell_points:
+        width: 2
+        height: 4
+      # One game cell is drawn as a 2x2 Braille-dot block.
+      logical_cell_points:
+        width: 2
+        height: 2
+      speeds_ms:
+        horizontal:
+          easy: 150
+          normal: 100
+          hard: 60
+        vertical:
+          easy: 150
+          normal: 100
+          hard: 60
+    - name: "half-block"
+      terminal_cell_points:
+        width: 1
+        height: 2
+      logical_cell_points:
+        width: 1
+        height: 1
+      speeds_ms:
+        horizontal:
+          easy: 150
+          normal: 100
+          hard: 60
+        vertical:
+          easy: 150
+          normal: 100
+          hard: 60
 
 scores:
   points_per_food: 10
@@ -20,11 +50,13 @@ symbols:
   snake_head_left: "◄"
   snake_head_right: "▶"
   snake_body: "█"
-  food: "●"
 
 ui:
   title: "Snake"
   tagline: "Classic Terminal Arcade Game"
-  keys_legend_title: " [Space/Enter] Play            [1-3] Difficulty                 [Q] Quit  "
-  keys_legend_gameplay: " [WASD / ↑↓←→] Move     [Space] Pause     [R] Restart     [Q] Quit       "
-  keys_legend_gameover: " [R] Play Again                                                 [Q] Quit  "
+  keys_legend_title: " [Space/Enter] Play  [1-3] Difficulty  [M] Render Mode  [Q] Quit  "
+  keys_legend_gameplay: " [WASD / ↑↓←→] Move  [M] Render Mode  [Space] Pause  [R] Restart  [Q] Quit "
+  keys_legend_gameover: " [R] Play Again  [M] Render Mode                              [Q] Quit  "
+
+controls:
+  toggle_rendering_mode: ["m", "M"]

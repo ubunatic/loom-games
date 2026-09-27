@@ -2,32 +2,19 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Snake Game Specification Schema",
   "type": "object",
-  "required": ["grid", "rendering", "speeds_ms", "scores", "symbols", "ui"],
+  "required": ["grid", "rendering", "scores", "symbols", "ui", "controls"],
   "properties": {
-    "grid": {
-      "type": "object",
-      "required": ["width", "height"],
-      "properties": {
-        "width": { "type": "integer", "minimum": 10 },
-        "height": { "type": "integer", "minimum": 5 }
-      },
-      "additionalProperties": false
-    },
+    "grid": { "$ref": "#/definitions/grid" },
     "rendering": {
       "type": "object",
-      "required": ["mode"],
+      "required": ["mode", "modes"],
       "properties": {
-        "mode": { "type": "string", "enum": ["braille", "half-block"] }
-      },
-      "additionalProperties": false
-    },
-    "speeds_ms": {
-      "type": "object",
-      "required": ["easy", "normal", "hard"],
-      "properties": {
-        "easy": { "type": "integer", "minimum": 1 },
-        "normal": { "type": "integer", "minimum": 1 },
-        "hard": { "type": "integer", "minimum": 1 }
+        "mode": { "type": "string", "minLength": 1 },
+        "modes": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/definitions/rendering_mode" }
+        }
       },
       "additionalProperties": false
     },
@@ -41,14 +28,13 @@
     },
     "symbols": {
       "type": "object",
-      "required": ["snake_head_up", "snake_head_down", "snake_head_left", "snake_head_right", "snake_body", "food"],
+      "required": ["snake_head_up", "snake_head_down", "snake_head_left", "snake_head_right", "snake_body"],
       "properties": {
         "snake_head_up": { "type": "string" },
         "snake_head_down": { "type": "string" },
         "snake_head_left": { "type": "string" },
         "snake_head_right": { "type": "string" },
-        "snake_body": { "type": "string" },
-        "food": { "type": "string" }
+        "snake_body": { "type": "string" }
       },
       "additionalProperties": false
     },
@@ -63,7 +49,69 @@
         "keys_legend_gameover": { "type": "string" }
       },
       "additionalProperties": false
+    },
+    "controls": {
+      "type": "object",
+      "required": ["toggle_rendering_mode"],
+      "properties": {
+        "toggle_rendering_mode": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        }
+      },
+      "additionalProperties": false
     }
   },
-  "additionalProperties": false
+  "additionalProperties": false,
+  "definitions": {
+    "difficulty_speeds": {
+      "type": "object",
+      "required": ["easy", "normal", "hard"],
+      "properties": {
+        "easy": { "type": "integer", "minimum": 1 },
+        "normal": { "type": "integer", "minimum": 1 },
+        "hard": { "type": "integer", "minimum": 1 }
+      },
+      "additionalProperties": false
+    },
+    "directional_speeds": {
+      "type": "object",
+      "required": ["horizontal", "vertical"],
+      "properties": {
+        "horizontal": { "$ref": "#/definitions/difficulty_speeds" },
+        "vertical": { "$ref": "#/definitions/difficulty_speeds" }
+      },
+      "additionalProperties": false
+    },
+    "grid": {
+      "type": "object",
+      "required": ["width", "height"],
+      "properties": {
+        "width": { "type": "integer", "minimum": 10 },
+        "height": { "type": "integer", "minimum": 5 }
+      },
+      "additionalProperties": false
+    },
+    "positive_pair": {
+      "type": "object",
+      "required": ["width", "height"],
+      "properties": {
+        "width": { "type": "integer", "minimum": 1 },
+        "height": { "type": "integer", "minimum": 1 }
+      },
+      "additionalProperties": false
+    },
+    "rendering_mode": {
+      "type": "object",
+      "required": ["name", "terminal_cell_points", "logical_cell_points", "speeds_ms"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "terminal_cell_points": { "$ref": "#/definitions/positive_pair" },
+        "logical_cell_points": { "$ref": "#/definitions/positive_pair" },
+        "speeds_ms": { "$ref": "#/definitions/directional_speeds" }
+      },
+      "additionalProperties": false
+    }
+  }
 }

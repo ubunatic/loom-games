@@ -19,17 +19,23 @@ type gameplayLayout struct {
 }
 
 func (v *View) effectiveGridSize(cols, rows int) (int, int) {
+	mode := v.renderingMode()
+	logicalWidth, logicalHeight := snake.LogicalGridCapacity(
+		mode.geometry,
+		max(0, cols-arenaBorderCells),
+		max(0, rows-canvasHeaderRows-canvasFooterRows-arenaBorderCells),
+	)
 	return snake.EffectiveGridSize(
 		v.spec.Grid.Width,
 		v.spec.Grid.Height,
-		max(0, cols-arenaBorderCells),
-		max(0, rows-canvasHeaderRows-canvasFooterRows-arenaBorderCells),
+		logicalWidth,
+		logicalHeight,
 	)
 }
 
 func (v *View) gameplayLayout(cols, rows int, snap snake.Snapshot) gameplayLayout {
-	mode := snake.RenderMode(v.spec.Rendering.Mode)
-	grid := snake.RenderSnake(mode, snap.Width, snap.Height, nil)
+	mode := v.renderingMode()
+	grid := snake.RenderSnake(snake.RenderMode(mode.Name), mode.geometry, snap.Width, snap.Height, nil)
 	availableWidth := max(0, cols-arenaBorderCells)
 	availableHeight := max(0, rows-canvasHeaderRows-canvasFooterRows-arenaBorderCells)
 	innerWidth := min(availableWidth, max(0, grid.Width))

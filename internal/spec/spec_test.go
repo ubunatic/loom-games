@@ -2,6 +2,7 @@ package spec_test
 
 import (
 	"testing"
+	"time"
 
 	"loom-games/internal/spec"
 )
@@ -12,19 +13,35 @@ func TestLoadSnakeSpec(t *testing.T) {
 		t.Fatalf("LoadSnakeSpec failed: %v", err)
 	}
 
-	if s.Grid.Width != 70 || s.Grid.Height != 18 {
-		t.Errorf("expected 70x18 grid, got %dx%d", s.Grid.Width, s.Grid.Height)
+	braille, ok := s.RenderingMode("braille")
+	if !ok {
+		t.Fatal("Braille mode missing from spec")
+	}
+	if s.Grid.Width != 70 || s.Grid.Height != 36 {
+		t.Errorf("expected shared 70x36 game grid, got %dx%d", s.Grid.Width, s.Grid.Height)
+	}
+	if braille.TerminalCellPoints.Width != 2 || braille.TerminalCellPoints.Height != 4 || braille.LogicalCellPoints.Width != 2 || braille.LogicalCellPoints.Height != 2 {
+		t.Errorf("Braille geometry = terminal %+v, logical %+v; want 2x4 terminal and 2x2 logical", braille.TerminalCellPoints, braille.LogicalCellPoints)
+	}
+	if next, ok := s.NextRenderingMode("braille"); !ok || next.Name != "half-block" {
+		t.Errorf("next rendering mode = %+v, want half-block", next)
 	}
 
-	if s.SpeedsMS.Easy != 150 || s.SpeedsMS.Normal != 100 || s.SpeedsMS.Hard != 60 {
-		t.Errorf("unexpected speeds: %+v", s.SpeedsMS)
+	if got := s.SpeedDuration("braille", "Hard", false); got != 60*time.Millisecond {
+		t.Errorf("Braille horizontal hard speed = %v, want 60ms", got)
+	}
+	if got := s.SpeedDuration("braille", "Hard", true); got != 60*time.Millisecond {
+		t.Errorf("Braille vertical hard speed = %v, want 60ms", got)
+	}
+	if got := s.SpeedDuration("half-block", "Easy", true); got != 150*time.Millisecond {
+		t.Errorf("half-block vertical easy speed = %v, want 150ms", got)
 	}
 
 	if s.Scores.PointsPerFood != 10 {
 		t.Errorf("expected 10 points per food, got %d", s.Scores.PointsPerFood)
 	}
 
-	if s.Symbols.SnakeBody == "" || s.Symbols.Food == "" {
+	if s.Symbols.SnakeBody == "" {
 		t.Errorf("missing symbol configuration: %+v", s.Symbols)
 	}
 }

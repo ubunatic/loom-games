@@ -12,6 +12,14 @@ const (
 	RenderModeHalfBlock RenderMode = "half-block"
 )
 
+// RenderGeometry describes how a logical game cell maps to terminal-cell pixels.
+type RenderGeometry struct {
+	TerminalPointsWidth  int
+	TerminalPointsHeight int
+	LogicalCellWidth     int
+	LogicalCellHeight    int
+}
+
 // RenderedGrid is a terminal-cell grid produced from the logical game grid.
 // It deliberately contains no loom.Canvas dependency so render modes can have
 // different cell geometry without changing game simulation coordinates.
@@ -19,6 +27,25 @@ type RenderedGrid struct {
 	Width  int
 	Height int
 	Cells  [][]string
+	Masks  [][]uint8
+}
+
+// MaskAt returns the renderer-specific occupancy mask for a terminal cell.
+// Half-block uses one bit per vertical half; Braille uses one bit per dot.
+func (g RenderedGrid) MaskAt(x, y int) uint8 {
+	if x < 0 || x >= g.Width || y < 0 || y >= g.Height {
+		return 0
+	}
+	return g.Masks[y][x]
+}
+
+// LogicalGridCapacity returns the number of logical game points that fit in a
+// terminal-cell area for the configured rendering geometry.
+func LogicalGridCapacity(geometry RenderGeometry, width, height int) (int, int) {
+	width = max(0, width)
+	height = max(0, height)
+	return width * geometry.TerminalPointsWidth / geometry.LogicalCellWidth,
+		height * geometry.TerminalPointsHeight / geometry.LogicalCellHeight
 }
 
 // CellAt returns the glyph at a terminal-cell coordinate, or a blank for an
@@ -39,100 +66,85 @@ func (g RenderedGrid) Row(y int) string {
 }
 
 // RenderSnake maps a logical snake body onto terminal cells using mode.
-func RenderSnake(mode RenderMode, width, height int, body []Point) RenderedGrid {
+func RenderSnake(mode RenderMode, geometry RenderGeometry, width, height int, body []Point) RenderedGrid {
 	switch mode {
 	case RenderModeHalfBlock:
-		return renderHalfBlock(width, height, body)
+		return renderHalfBlock(geometry, width, height, body)
 	default:
-		return renderBraille(width, height, body)
+		return renderBraille(geometry, width, height, body)
 	}
 }
 
-// CanvasPoint maps one logical game point to its terminal cell for mode.
-func CanvasPoint(mode RenderMode, p Point) Point {
-	switch mode {
-	case RenderModeHalfBlock:
-		return Point{X: p.X, Y: p.Y / 2}
-	default:
-		return Point{X: p.X / 2, Y: p.Y / 4}
+// CanvasPoint maps one logical game point to its terminal cell for geometry.
+func CanvasPoint(geometry RenderGeometry, p Point) Point {
+	return Point{
+		X: p.X * geometry.LogicalCellWidth / geometry.TerminalPointsWidth,
+		Y: p.Y * geometry.LogicalCellHeight / geometry.TerminalPointsHeight,
 	}
 }
 
-func renderHalfBlock(width, height int, body []Point) RenderedGrid {
-	g := newRenderedGrid(width, ceilDiv(height, 2))
-	occupied := make(map[Point]uint8, len(body))
+func renderHalfBlock(geometry RenderGeometry, width, height int, body []Point) RenderedGrid {
+	g := newRenderedGrid(
+		ceilDiv(width*geometry.LogicalCellWidth, geometry.TerminalPointsWidth),
+		ceilDiv(height*geometry.LogicalCellHeight, geometry.TerminalPointsHeight),
+	)
 	for _, p := range body {
 		if p.X < 0 || p.X >= width || p.Y < 0 || p.Y >= height {
 			continue
 		}
 		bit := uint8(1)
-		if p.Y%2 == 1 {
+		if (p.Y*geometry.LogicalCellHeight)%geometry.TerminalPointsHeight == 1 {
 			bit = 2
 		}
-		cell := CanvasPoint(RenderModeHalfBlock, p)
-		occupied[cell] |= bit
+		cell := CanvasPoint(geometry, p)
+		g.Masks[cell.Y][cell.X] |= bit
 	}
-	for cell, bits := range occupied {
-		switch bits {
-		case 1:
-			g.Cells[cell.Y][cell.X] = "▀"
-		case 2:
-			g.Cells[cell.Y][cell.X] = "▄"
-		case 3:
-			g.Cells[cell.Y][cell.X] = "█"
+	for y := range g.Cells {
+		for x, bits := range g.Masks[y] {
+			switch bits {
+			case 1:
+				g.Cells[y][x] = "▀"
+			case 2:
+				g.Cells[y][x] = "▄"
+			case 3:
+				g.Cells[y][x] = "█"
+			}
 		}
 	}
 	return g
 }
 
-func renderBraille(width, height int, body []Point) RenderedGrid {
-	g := newRenderedGrid(ceilDiv(width, 2), ceilDiv(height, 4))
+func renderBraille(geometry RenderGeometry, width, height int, body []Point) RenderedGrid {
+	g := newRenderedGrid(
+		ceilDiv(width*geometry.LogicalCellWidth, geometry.TerminalPointsWidth),
+		ceilDiv(height*geometry.LogicalCellHeight, geometry.TerminalPointsHeight),
+	)
 	for y := range g.Cells {
 		for x := range g.Cells[y] {
 			g.Cells[y][x] = "⠀"
 		}
 	}
-	dots := make(map[Point]uint8, len(body))
-	for i, p := range body {
-		if horizontalSegment(body, i) {
-			p.Y &^= 1
-		}
-		for dy := 0; dy < 2; dy++ {
-			for dx := 0; dx < 2; dx++ {
-				x, y := p.X+dx, p.Y+dy
-				if x < 0 || x >= width || y < 0 || y >= height {
+	for _, p := range body {
+		for dy := 0; dy < geometry.LogicalCellHeight; dy++ {
+			for dx := 0; dx < geometry.LogicalCellWidth; dx++ {
+				x := p.X*geometry.LogicalCellWidth + dx
+				y := p.Y*geometry.LogicalCellHeight + dy
+				if x < 0 || x >= width*geometry.LogicalCellWidth || y < 0 || y >= height*geometry.LogicalCellHeight {
 					continue
 				}
-				cell := Point{X: x / 2, Y: y / 4}
-				dots[cell] |= brailleDot(x%2, y%4)
+				cell := Point{X: x / geometry.TerminalPointsWidth, Y: y / geometry.TerminalPointsHeight}
+				g.Masks[cell.Y][cell.X] |= brailleDot(x%geometry.TerminalPointsWidth, y%geometry.TerminalPointsHeight)
 			}
 		}
 	}
-	for cell, bits := range dots {
-		g.Cells[cell.Y][cell.X] = string(rune(0x2800 + int(bits)))
+	for y := range g.Cells {
+		for x, bits := range g.Masks[y] {
+			if bits != 0 {
+				g.Cells[y][x] = string(rune(0x2800 + int(bits)))
+			}
+		}
 	}
 	return g
-}
-
-func horizontalSegment(body []Point, index int) bool {
-	p := body[index]
-	for _, neighborIndex := range []int{index - 1, index + 1} {
-		if neighborIndex < 0 || neighborIndex >= len(body) {
-			continue
-		}
-		neighbor := body[neighborIndex]
-		if neighbor.Y == p.Y && abs(neighbor.X-p.X) == 1 {
-			return true
-		}
-	}
-	return false
-}
-
-func abs(value int) int {
-	if value < 0 {
-		return -value
-	}
-	return value
 }
 
 func newRenderedGrid(width, height int) RenderedGrid {
@@ -142,9 +154,10 @@ func newRenderedGrid(width, height int) RenderedGrid {
 	if height < 0 {
 		height = 0
 	}
-	g := RenderedGrid{Width: width, Height: height, Cells: make([][]string, height)}
+	g := RenderedGrid{Width: width, Height: height, Cells: make([][]string, height), Masks: make([][]uint8, height)}
 	for y := range g.Cells {
 		g.Cells[y] = make([]string, width)
+		g.Masks[y] = make([]uint8, width)
 		for x := range g.Cells[y] {
 			g.Cells[y][x] = " "
 		}

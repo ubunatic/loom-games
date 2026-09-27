@@ -45,11 +45,26 @@ func TestGameWidgetControls(t *testing.T) {
 		t.Errorf("expected 60ms tick interval on Hard, got %v", widget.TickInterval())
 	}
 
+	// Toggle to half-block mode while the game is running. Rendering changes,
+	// but the canonical game board and round state do not.
+	invalidated = false
+	widget.HandleKey(loom.KeyEvent{Text: "m"})
+	snap := engine.Snapshot()
+	if snap.State != snake.StateRunning || snap.Width != 70 || snap.Height != 36 {
+		t.Errorf("mode toggle state = %v on %dx%d grid, want running on 70x36", snap.State, snap.Width, snap.Height)
+	}
+	if widget.TickInterval() != 60*time.Millisecond {
+		t.Errorf("expected half-block Hard interval of 60ms, got %v", widget.TickInterval())
+	}
+	if !invalidated {
+		t.Error("expected mode toggle to invalidate the view")
+	}
+
 	// Direction controls
 	widget.HandleKey(loom.KeyEvent{Key: "down"})
 	widget.Tick(time.Now())
-	if widget.TickInterval() != 120*time.Millisecond {
-		t.Errorf("expected 120ms tick interval moving vertically on Hard, got %v", widget.TickInterval())
+	if widget.TickInterval() != 60*time.Millisecond {
+		t.Errorf("expected 60ms tick interval moving vertically on Hard, got %v", widget.TickInterval())
 	}
 	if !invalidated {
 		t.Errorf("expected invalidate to be called on tick")

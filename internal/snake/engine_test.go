@@ -68,21 +68,13 @@ func TestEngineDirectionChangeAndReverseRejection(t *testing.T) {
 		t.Errorf("expected 180-degree reversal Left while moving Right to be rejected")
 	}
 
-	// Accept DirDown, but wait for the next even dot position before turning.
+	// Accept the perpendicular turn immediately; rendering does not affect rules.
 	if !e.ChangeDirection(snake.DirDown) {
 		t.Errorf("expected DirDown to be accepted")
 	}
 
 	e.Tick()
 	snap := e.Snapshot()
-	if snap.Direction != snake.DirRight || snap.Body[0].X%2 != 0 {
-		t.Fatalf("turn began off the 2-dot alignment: direction=%v head=%+v", snap.Direction, snap.Body[0])
-	}
-	if snap.Body[0].X != 36 || snap.Body[0].Y != 8 {
-		t.Fatalf("deferred turn did not advance one dot along the current track: head=%+v", snap.Body[0])
-	}
-	e.Tick()
-	snap = e.Snapshot()
 	if snap.Direction != snake.DirDown {
 		t.Errorf("expected direction to be DirDown, got %v", snap.Direction)
 	}

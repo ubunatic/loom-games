@@ -1,6 +1,6 @@
 # 012 — Investigate unexpected game over at invisible walls
 
-**Status**: Open
+**Status**: Closed — Stopped active-run bounds changes from ending games; midpoint regression and quota suite pass
 **Priority**: P1 (High)
 **Severity**: Major
 **Category**: Bug

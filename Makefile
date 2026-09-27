@@ -14,13 +14,13 @@ preflight: ⚙️  # check toolchains and dependencies
 	@command -v go >/dev/null || (echo "❌ go is not installed" && exit 1)
 
 build: ⚙️  # build the binary
-	go build -o $(BINARY) .
+	go build -o $(BINARY) ./cmd/snake
 
 run: ⚙️ build  # run the application locally
 	./$(BINARY)
 
 install: ⚙️ build  # install to ~/go/bin (user)
-	go install .
+	go install ./cmd/snake
 
 uninstall: ⚙️  # remove installed binary from system and user paths
 	rm -f $(shell which $(BINARY) 2>/dev/null) $(PREFIX)/bin/$(BINARY)

@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Snake Game Specification Schema",
   "type": "object",
-  "required": ["grid", "speeds_ms", "scores", "symbols", "ui"],
+  "required": ["grid", "rendering", "speeds_ms", "scores", "symbols", "ui"],
   "properties": {
     "grid": {
       "type": "object",
@@ -10,6 +10,14 @@
       "properties": {
         "width": { "type": "integer", "minimum": 10 },
         "height": { "type": "integer", "minimum": 5 }
+      },
+      "additionalProperties": false
+    },
+    "rendering": {
+      "type": "object",
+      "required": ["mode"],
+      "properties": {
+        "mode": { "type": "string", "enum": ["braille", "half-block"] }
       },
       "additionalProperties": false
     },

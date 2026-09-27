@@ -216,38 +216,7 @@ func (v *View) DrawGameplay(c *loom.Canvas, snap snake.Snapshot) {
 	arenaRect := loom.Rect{X: 0, Y: 1, W: 72, H: 20}
 	c.DrawBorder(arenaRect, loom.BoxBorderStyleSharp, StyleBorder)
 
-	// Draw Food: arena inner starts at (1, 2)
-	foodX := 1 + snap.Food.X
-	foodY := 2 + snap.Food.Y
-	if foodX >= 1 && foodX < 71 && foodY >= 2 && foodY < 20 {
-		c.Write(foodX, foodY, v.spec.Symbols.Food, StyleFood)
-	}
-
-	// Draw Snake Body & Head
-	headGlyph := v.spec.Symbols.SnakeHeadRight
-	switch snap.Direction {
-	case snake.DirUp:
-		headGlyph = v.spec.Symbols.SnakeHeadUp
-	case snake.DirDown:
-		headGlyph = v.spec.Symbols.SnakeHeadDown
-	case snake.DirLeft:
-		headGlyph = v.spec.Symbols.SnakeHeadLeft
-	case snake.DirRight:
-		headGlyph = v.spec.Symbols.SnakeHeadRight
-	}
-
-	for i, pt := range snap.Body {
-		cellX := 1 + pt.X
-		cellY := 2 + pt.Y
-		if cellX < 1 || cellX >= 71 || cellY < 2 || cellY >= 20 {
-			continue
-		}
-		if i == 0 {
-			c.Write(cellX, cellY, headGlyph, StyleSnakeHead)
-		} else {
-			c.Write(cellX, cellY, v.spec.Symbols.SnakeBody, StyleSnakeBody)
-		}
-	}
+	v.drawSnake(c, snap)
 
 	// Bottom bar
 	footer := v.spec.UI.KeysLegendGameplay
@@ -255,6 +224,27 @@ func (v *View) DrawGameplay(c *loom.Canvas, snap snake.Snapshot) {
 		footer += strings.Repeat(" ", totalCols-len(footer))
 	}
 	c.Write(0, 21, footer, StyleBarFooter)
+}
+
+// drawSnake writes a renderer-specific terminal grid into the fixed arena.
+// The engine's logical dimensions are passed to the renderer; the canvas only
+// constrains where the resulting terminal cells may be displayed.
+func (v *View) drawSnake(c *loom.Canvas, snap snake.Snapshot) {
+	mode := snake.RenderMode(v.spec.Rendering.Mode)
+	grid := snake.RenderSnake(mode, snap.Width, snap.Height, snap.Body)
+	for y := 0; y < grid.Height && y < 18; y++ {
+		for x := 0; x < grid.Width && x < 70; x++ {
+			glyph := grid.CellAt(x, y)
+			if glyph != " " {
+				c.Write(1+x, 2+y, glyph, StyleSnakeBody)
+			}
+		}
+	}
+
+	food := snake.CanvasPoint(mode, snap.Food)
+	if snap.Food.X >= 0 && food.X >= 0 && food.X < 70 && food.Y >= 0 && food.Y < 18 {
+		c.Write(1+food.X, 2+food.Y, v.spec.Symbols.Food, StyleFood)
+	}
 }
 
 // DrawGameOver renders the game over modal overlay matching docs/design/v0/snake-gameover.ansi.
@@ -280,24 +270,7 @@ func (v *View) DrawGameOver(c *loom.Canvas, snap snake.Snapshot) {
 	arenaRect := loom.Rect{X: 0, Y: 1, W: 72, H: 20}
 	c.DrawBorder(arenaRect, loom.BoxBorderStyleSharp, StyleBorder)
 
-	// Draw background snake & food lightly / normally under overlay
-	foodX := 1 + snap.Food.X
-	foodY := 2 + snap.Food.Y
-	if foodX >= 1 && foodX < 71 && foodY >= 2 && foodY < 20 {
-		c.Write(foodX, foodY, v.spec.Symbols.Food, StyleFood)
-	}
-	for i, pt := range snap.Body {
-		cellX := 1 + pt.X
-		cellY := 2 + pt.Y
-		if cellX < 1 || cellX >= 71 || cellY < 2 || cellY >= 20 {
-			continue
-		}
-		if i == 0 {
-			c.Write(cellX, cellY, v.spec.Symbols.SnakeHeadRight, StyleSnakeHead)
-		} else {
-			c.Write(cellX, cellY, v.spec.Symbols.SnakeBody, StyleSnakeBody)
-		}
-	}
+	v.drawSnake(c, snap)
 
 	// Center dialog box:
 	// Box at (17, 7, 38, 6)

@@ -1,7 +1,10 @@
 # yaml-language-server: $schema=schemas/snake.schema.json
 grid:
   width: 70
-  height: 20
+  height: 18
+
+rendering:
+  mode: "braille"
 
 speeds_ms:
   easy: 150

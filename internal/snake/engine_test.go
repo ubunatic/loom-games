@@ -239,3 +239,38 @@ func TestEngineFullBoardVictoryHandling(t *testing.T) {
 	}
 }
 
+func TestEngineSetBoundsKeepsEntitiesInsideEffectiveGrid(t *testing.T) {
+	e, _ := newTestEngine()
+	e.Start(snake.DifficultyNormal)
+
+	e.SetBounds(40, 12)
+	snap := e.Snapshot()
+	if snap.Width != 40 || snap.Height != 12 {
+		t.Fatalf("effective bounds = %dx%d, want 40x12", snap.Width, snap.Height)
+	}
+	if snap.State != snake.StateRunning {
+		t.Fatalf("state after fitting resize = %v, want StateRunning", snap.State)
+	}
+	for i, p := range snap.Body {
+		if p.X < 0 || p.X >= snap.Width || p.Y < 0 || p.Y >= snap.Height {
+			t.Errorf("body segment %d at %+v is outside %dx%d grid", i, p, snap.Width, snap.Height)
+		}
+		if p == snap.Food {
+			t.Errorf("food at %+v overlaps body segment %d", snap.Food, i)
+		}
+	}
+	if snap.Food.X < 0 || snap.Food.X >= snap.Width || snap.Food.Y < 0 || snap.Food.Y >= snap.Height {
+		t.Fatalf("food at %+v is outside %dx%d grid", snap.Food, snap.Width, snap.Height)
+	}
+
+	e.SetBounds(30, 8)
+	snap = e.Snapshot()
+	if snap.State != snake.StateGameOver {
+		t.Fatalf("state after snake no longer fits = %v, want StateGameOver", snap.State)
+	}
+	for i, p := range snap.Body {
+		if p.X < 0 || p.X >= snap.Width || p.Y < 0 || p.Y >= snap.Height {
+			t.Errorf("game-over body segment %d at %+v is outside %dx%d grid", i, p, snap.Width, snap.Height)
+		}
+	}
+}

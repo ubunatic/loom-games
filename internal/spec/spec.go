@@ -17,6 +17,9 @@ type SnakeSpec struct {
 		Width  int `yaml:"width"`
 		Height int `yaml:"height"`
 	} `yaml:"grid"`
+	Rendering struct {
+		Mode string `yaml:"mode"`
+	} `yaml:"rendering"`
 	SpeedsMS struct {
 		Easy   int `yaml:"easy"`
 		Normal int `yaml:"normal"`

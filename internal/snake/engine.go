@@ -63,6 +63,46 @@ func (e *Engine) SetRNG(r *rand.Rand) {
 	e.rng = r
 }
 
+// SetBounds updates the playable grid to the area currently available to the renderer.
+func (e *Engine) SetBounds(width, height int) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	if width < 0 {
+		width = 0
+	}
+	if height < 0 {
+		height = 0
+	}
+	if e.Width == width && e.Height == height {
+		return
+	}
+	e.Width = width
+	e.Height = height
+
+	if e.State == StateTitle {
+		e.initializeSnakeLocked()
+		if len(e.Body) > 0 {
+			e.spawnFoodLocked()
+		}
+		return
+	}
+	if e.State != StateRunning && e.State != StatePaused {
+		return
+	}
+
+	for _, p := range e.Body {
+		if !e.inBoundsLocked(p) {
+			e.Body = nil
+			e.endForInvalidBoundsLocked()
+			return
+		}
+	}
+	if !e.inBoundsLocked(e.Food) || e.bodyContainsLocked(e.Food) {
+		e.spawnFoodLocked()
+	}
+}
+
 // Reset resets the snake, score, and state back to a fresh game ready to start.
 func (e *Engine) Reset() {
 	e.mu.Lock()
@@ -72,19 +112,10 @@ func (e *Engine) Reset() {
 	e.Direction = DirRight
 	e.NextDirection = DirRight
 
-	// Start snake horizontally in the middle
-	midY := e.Height / 2
-	midX := e.Width / 2
-
-	// Head at midX, tail to the left
-	e.Body = []Point{
-		{X: midX, Y: midY},
-		{X: midX - 1, Y: midY},
-		{X: midX - 2, Y: midY},
-		{X: midX - 3, Y: midY},
+	e.initializeSnakeLocked()
+	if len(e.Body) > 0 {
+		e.spawnFoodLocked()
 	}
-
-	e.spawnFoodLocked()
 }
 
 // Start transitions from Title or Game Over into Running state with selected difficulty.
@@ -97,18 +128,53 @@ func (e *Engine) Start(diff Difficulty) {
 	e.Direction = DirRight
 	e.NextDirection = DirRight
 
-	midY := e.Height / 2
-	midX := e.Width / 2
+	if !e.initializeSnakeLocked() {
+		return
+	}
+	e.spawnFoodLocked()
+	if e.State == StateGameOver {
+		return
+	}
+	e.State = StateRunning
+}
 
-	e.Body = []Point{
-		{X: midX, Y: midY},
-		{X: midX - 1, Y: midY},
-		{X: midX - 2, Y: midY},
-		{X: midX - 3, Y: midY},
+func (e *Engine) initializeSnakeLocked() bool {
+	if e.Width <= 0 || e.Height <= 0 {
+		e.Body = nil
+		e.Food = Point{X: -1, Y: -1}
+		e.State = StateGameOver
+		return false
 	}
 
-	e.spawnFoodLocked()
-	e.State = StateRunning
+	length := min(4, e.Width)
+	headX := (e.Width + length - 1) / 2
+	midY := e.Height / 2
+	e.Body = make([]Point, length)
+	for i := range e.Body {
+		e.Body[i] = Point{X: headX - i, Y: midY}
+	}
+	return true
+}
+
+func (e *Engine) inBoundsLocked(p Point) bool {
+	return p.X >= 0 && p.X < e.Width && p.Y >= 0 && p.Y < e.Height
+}
+
+func (e *Engine) bodyContainsLocked(p Point) bool {
+	for _, segment := range e.Body {
+		if segment == p {
+			return true
+		}
+	}
+	return false
+}
+
+func (e *Engine) endForInvalidBoundsLocked() {
+	e.State = StateGameOver
+	e.Food = Point{X: -1, Y: -1}
+	if e.Score > e.HighScore {
+		e.HighScore = e.Score
+	}
 }
 
 // Pause toggles between StateRunning and StatePaused.

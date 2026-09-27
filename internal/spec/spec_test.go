@@ -12,8 +12,8 @@ func TestLoadSnakeSpec(t *testing.T) {
 		t.Fatalf("LoadSnakeSpec failed: %v", err)
 	}
 
-	if s.Grid.Width != 70 || s.Grid.Height != 20 {
-		t.Errorf("expected 70x20 grid, got %dx%d", s.Grid.Width, s.Grid.Height)
+	if s.Grid.Width != 70 || s.Grid.Height != 18 {
+		t.Errorf("expected 70x18 grid, got %dx%d", s.Grid.Width, s.Grid.Height)
 	}
 
 	if s.SpeedsMS.Easy != 150 || s.SpeedsMS.Normal != 100 || s.SpeedsMS.Hard != 60 {

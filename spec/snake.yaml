@@ -5,7 +5,7 @@ grid:
   height: 36
 
 rendering:
-  mode: "braille"
+  mode: "half-block"
   modes:
     - name: "braille"
       terminal_cell_points:

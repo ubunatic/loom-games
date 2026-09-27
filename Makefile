@@ -13,8 +13,11 @@ help: 🤖  # show this help
 preflight: ⚙️  # check toolchains and dependencies
 	@command -v go >/dev/null || (echo "❌ go is not installed" && exit 1)
 
-build: ⚙️  # build the binary
+build: internal/spec/snake.yaml ⚙️  # build the binary
 	go build -o $(BINARY) ./cmd/snake
+
+internal/spec/snake.yaml: spec/snake.yaml
+	cp $< $@
 
 run: ⚙️ build  # run the application locally
 	./$(BINARY)

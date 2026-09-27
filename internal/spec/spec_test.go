@@ -20,6 +20,9 @@ func TestLoadSnakeSpec(t *testing.T) {
 	if s.Grid.Width != 70 || s.Grid.Height != 36 {
 		t.Errorf("expected shared 70x36 game grid, got %dx%d", s.Grid.Width, s.Grid.Height)
 	}
+	if s.Rendering.Mode != "half-block" {
+		t.Errorf("default rendering mode = %q, want half-block", s.Rendering.Mode)
+	}
 	if braille.TerminalCellPoints.Width != 2 || braille.TerminalCellPoints.Height != 4 || braille.LogicalCellPoints.Width != 2 || braille.LogicalCellPoints.Height != 2 {
 		t.Errorf("Braille geometry = terminal %+v, logical %+v; want 2x4 terminal and 2x2 logical", braille.TerminalCellPoints, braille.LogicalCellPoints)
 	}

@@ -12,16 +12,51 @@
 Explore sextant block characters as another Snake rendering mode. Sextants encode a 2×3 pixel pattern in one terminal cell and may provide a useful balance between the Braille and half-block renderers.
 
 ## 2. Technical Specification / Findings
-Determine which Unicode sextant glyphs are needed to draw a connected snake, including straight runs, turns, and a tail shrinking one pixel at a time. Verify the glyph assignments and how they render in supported terminals before choosing a final mapping. Preserve the existing Braille and half-block modes.
+Represent each terminal cell as a 2×3 pixel grid. The straight-line primitive moves along its own direction: horizontal strokes enter from the left and exit at the right; vertical strokes enter from the top and exit at the bottom. The diagrams below use `█` for an occupied pixel and `·` for an empty pixel.
 
-Include a mockup of the same S-shaped snake used by the other rendering proposals, then compare its apparent stroke thickness, continuity, and animation granularity with those modes.
+Horizontal line variants (left edge → full row → right edge → empty):
+
+```text
+Top     🬀 → 🬂 → 🬁 → ⠀   U+1FB00, U+1FB02, U+1FB01
+Middle  🬃 → 🬋 → 🬇 → ⠀   U+1FB03, U+1FB0B, U+1FB07
+Bottom  🬏 → 🬭 → 🬞 → ⠀   U+1FB0F, U+1FB2D, U+1FB1E
+
+Top     █· → ██ → ·█ → ··
+        ··   ··   ··   ··
+        ··   ··   ··   ··
+
+Middle  ·· → ·· → ·· → ··
+        █·   ██   ·█   ··
+        ··   ··   ··   ··
+
+Bottom  ·· → ·· → ·· → ··
+        ··   ··   ··   ··
+        █·   ██   ·█   ··
+```
+
+Vertical line variants (top edge → full column → bottom edge → empty):
+
+```text
+Left   🬀 → 🬄 → ▌ → 🬓 → 🬏 → ⠀
+Right  🬁 → 🬉 → ▐ → 🬦 → 🬞 → ⠀
+
+Left   █· → █· → █· → ·· → ·· → ··
+       ··   █·   █·   █·   ··   ··
+       ··   ··   █·   █·   █·   ··
+
+Right  ·█ → ·█ → ·█ → ·· → ·· → ··
+       ··   ·█   ·█   ·█   ··   ··
+       ··   ··   ·█   ·█   ·█   ··
+```
+
+Verify the Unicode assignments and rendering in supported terminals before finalizing the mapping. Preserve the existing Braille and half-block modes.
 
 ## 3. Implementation & Verification Plan
 ### Goal
-Evaluate and document a connected sextant-based Snake rendering mode with a concrete S-shaped mockup and verified glyph mapping; stop and report if blocked on missing user input or denied permission.
+Evaluate a connected sextant-based Snake rendering mode using the five straight-line variants and one-pixel animation shown above; stop and report if blocked on missing user input or denied permission.
 
 ### Acceptance Criteria
-- [ ] Identify the sextant characters needed for straight segments, turns, and one-pixel tail animation.
-- [ ] Provide a connected S-shaped mockup using the proposed glyph set.
+- [ ] Verify glyphs and render the three horizontal and two vertical entry-through-exit sequences shown above.
+- [ ] Extend the verified primitives to connected turns and one-pixel tail animation.
 - [ ] Compare continuity, apparent thickness, and animation granularity with the Braille and half-block modes.
 - [ ] Record terminal compatibility findings and recommend whether to add sextants as a selectable mode.

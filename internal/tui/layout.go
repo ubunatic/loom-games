@@ -6,11 +6,9 @@ import (
 )
 
 const (
-	minimumArenaInnerWidth  = 70
-	minimumArenaInnerHeight = 18
-	canvasHeaderRows        = 1
-	canvasFooterRows        = 1
-	arenaBorderCells        = 2
+	canvasHeaderRows = 1
+	canvasFooterRows = 1
+	arenaBorderCells = 2
 )
 
 type gameplayLayout struct {
@@ -34,8 +32,8 @@ func (v *View) gameplayLayout(cols, rows int, snap snake.Snapshot) gameplayLayou
 	grid := snake.RenderSnake(mode, snap.Width, snap.Height, nil)
 	availableWidth := max(0, cols-arenaBorderCells)
 	availableHeight := max(0, rows-canvasHeaderRows-canvasFooterRows-arenaBorderCells)
-	innerWidth := min(availableWidth, max(minimumArenaInnerWidth, grid.Width))
-	innerHeight := min(availableHeight, max(minimumArenaInnerHeight, grid.Height))
+	innerWidth := min(availableWidth, max(0, grid.Width))
+	innerHeight := min(availableHeight, max(0, grid.Height))
 	arena := loom.Rect{
 		X: 0,
 		Y: canvasHeaderRows,

@@ -19,8 +19,8 @@ Investigate the engine's effective bounds and collision transitions against the 
 
 **M1 Findings / Limitation**: The fix in `66ad151` prevents canvas-driven bounds changes from ending an active run, and its unit regression passes. The player has now rerun the game and still gets Game Over at the physical middle of the screen. This proves the unit reproduction did not model the actual panel-to-logical-grid mapping; do not treat M1 as a resolution.
 
-### M2 — Trace physical midpoint to logical wall
-**Pre-Work / Required Refinements**: Reproduce using the current spec, actual TUI panel dimensions, and game engine movement. Measure the game area's usable width/height against engine logical bounds and identify why its effective logical wall corresponds to the displayed midpoint. Add a regression through the same layout-to-engine sizing path. Derive the grid from configured game geometry and available game area; do not branch on renderer mode or glyph mapping, and do not test renderer cells.
+### M2 — Trace midpoint game over through engine geometry
+**Pre-Work / Required Refinements**: Current trace calculated a 70×18 spec grid and 70×18 effective grid for a 72×22 canvas; this shows no explicit half-grid wall in that sizing path. The user still reports Game Over at screen midpoint. Identify which engine game-over path occurs there (bounds or self-collision) using logical game coordinates and current game setup. Add a regression through the actual layout-to-engine path. Derive geometry from configured game dimensions and available game area; do not branch on renderer mode/glyph mapping or test renderer cells. If the physical midpoint cannot be related to logical geometry within that scope, report the missing coordinate contract instead of inventing mode-specific rules.
 
 ## 3. Implementation & Verification Plan
 ### Goal

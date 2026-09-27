@@ -9,16 +9,19 @@
 ---
 
 ## 1. Problem & Motivation
-Food can be placed outside the visible gameplay area or map to a terminal cell already occupied by the snake. The spec grid is logical game space; Braille and half-block modes render multiple logical positions into terminal cells. Hard-coded clipping limits can therefore disagree with both the selected renderer and a changed pane size.
+Game entities must obey the effective logical game bounds. Food must stay within the game grid and must not overlap any snake segment. The effective grid is constrained by the configured spec and the game area available to the engine.
 
 ## 2. Technical Specification / Findings
-Derive effective logical bounds from the configured grid, the selected mode's logical-to-cell mapping, and the available pane area. Use these bounds for movement, food placement, and drawing. Food must avoid terminal cells already used by snake segments so it remains visible after rendering.
+Keep the invariants in the game engine and express them only in game coordinates: dimensions are non-negative; each body segment is in bounds and unique; food is either a valid in-bounds position that does not overlap the body or unset only after game over. Rendering modes and glyph-to-cell mappings do not affect these rules.
 
 ## 3. Implementation & Verification Plan
 ### Goal
-Keep Snake entities within the effective gameplay area as the spec and pane layout change; stop and report if blocked on missing user input or denied permission.
+Keep Snake entities within effective logical gameplay bounds as the spec and available game area change.
 
 ### Acceptance Criteria
-- [x] Effective logical bounds are derived from the configured grid, renderer mapping, and available pane/layout dimensions.
-- [x] Food spawning and snake movement stay within effective bounds; food avoids rendered cells occupied by the snake.
-- [x] Tests verify the invariants when spec, rendering mode, or pane dimensions differ from current defaults.
+- [ ] Engine exposes and checks the logical geometry invariants for body segments and food.
+- [ ] Bounds are derived from configured grid dimensions and available game area, independent of renderer mode.
+- [ ] Tests cover valid state and violations for out-of-bounds/duplicate body segments, invalid or overlapping food, and resizing the effective grid.
+
+## 4. Handoff
+The geometry-only bounds changes and an initial engine invariant checker are in the working tree. The checker needs focused unit tests and integration into engine mutation paths where appropriate. Run `make install` and the quota-1 test suite after completing those changes, then review and close this issue.

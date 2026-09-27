@@ -15,3 +15,4 @@
 | 011 | [011-check-snake-entities-against-effective-gameplay-bounds.md](011-check-snake-entities-against-effective-gameplay-bounds.md) | Check snake entities against effective gameplay bounds | Open |
 | 012 | [012-investigate-unexpected-game-over-at-invisible-walls.md](012-investigate-unexpected-game-over-at-invisible-walls.md) | Investigate unexpected game over at invisible walls | Closed — Aligned arena bounds with active game geometry; geometry regression and quota suite pass |
 | 013 | [013-add-a-right-side-snake-game-information-panel.md](013-add-a-right-side-snake-game-information-panel.md) | Add a right-side Snake game information panel | Open |
+| 014 | [014-detect-held-and-repeated-keyboard-input-in-snake.md](014-detect-held-and-repeated-keyboard-input-in-snake.md) | Detect held and repeated keyboard input in Snake | Open |

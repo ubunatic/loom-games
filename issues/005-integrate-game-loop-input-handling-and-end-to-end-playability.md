@@ -1,6 +1,6 @@
 # 005 — Integrate Game Loop, Input Handling, and End-to-End Playability
 
-**Status**: Open
+**Status**: Closed — Integrated game loop, input handling, and end-to-end playability
 **Priority**: P1 (High)
 **Severity**: Major
 **Category**: Feature

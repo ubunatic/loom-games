@@ -1,6 +1,6 @@
 # 004 — Build Snake TUI Views Matching v0 Mockups
 
-**Status**: Open
+**Status**: Closed — Built snake TUI views matching v0 ANSI mockups
 **Priority**: P1 (High)
 **Severity**: Major
 **Category**: Feature

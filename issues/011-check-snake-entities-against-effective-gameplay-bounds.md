@@ -1,6 +1,6 @@
 # 011 — Check snake entities against effective gameplay bounds
 
-**Status**: Closed — resolved with renderer-aware effective bounds
+**Status**: Open
 **Priority**: P2 (Medium)
 **Severity**: Moderate
 **Category**: Bug

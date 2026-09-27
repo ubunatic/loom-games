@@ -1,6 +1,6 @@
 # 001 — Implement Snake Game
 
-**Status**: Open
+**Status**: Closed — Completed snake v0 implementation
 **Priority**: P1 (High)
 **Severity**: Major
 **Category**: Feature

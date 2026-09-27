@@ -2,7 +2,7 @@
 
 | # | File | Title | Status |
 |---|------|-------|--------|
-| 001 | [001-implement-snake-game.md](001-implement-snake-game.md) | Implement Snake Game | Open |
+| 001 | [001-implement-snake-game.md](001-implement-snake-game.md) | Implement Snake Game | Closed — Completed snake v0 implementation |
 | 002 | [002-setup-go-module-and-loom-tui-foundation.md](002-setup-go-module-and-loom-tui-foundation.md) | Setup Go Module and Loom TUI Foundation | Closed — Setup Go module, go.work, and loom TUI foundation |
 | 003 | [003-implement-snake-core-engine-and-unit-tests.md](003-implement-snake-core-engine-and-unit-tests.md) | Implement Snake Core Engine and Unit Tests | Closed — Implemented snake core engine with full test coverage |
 | 004 | [004-build-snake-tui-views-matching-v0-mockups.md](004-build-snake-tui-views-matching-v0-mockups.md) | Build Snake TUI Views Matching v0 Mockups | Closed — Built snake TUI views matching v0 ANSI mockups |

@@ -1,6 +1,6 @@
 # 002 — Setup Go Module and Loom TUI Foundation
 
-**Status**: Open
+**Status**: Closed — Setup Go module, go.work, and loom TUI foundation
 **Priority**: P1 (High)
 **Severity**: Major
 **Category**: Infrastructure

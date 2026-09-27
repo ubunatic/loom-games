@@ -45,7 +45,13 @@ func (gw *GameWidget) TickInterval() time.Duration {
 	if snap.State != snake.StateRunning {
 		return 0 // Stop ticking when in Title, Paused, or Game Over
 	}
-	return gw.spec.SpeedDuration(snap.Difficulty.String())
+	interval := gw.spec.SpeedDuration(snap.Difficulty.String())
+	if snap.Direction == snake.DirUp || snap.Direction == snake.DirDown {
+		// Terminal cells are roughly twice as tall as they are wide, so vertical
+		// grid steps need twice the time to travel the same apparent distance.
+		return interval * 2
+	}
+	return interval
 }
 
 // Tick is called periodically by loom Pane.

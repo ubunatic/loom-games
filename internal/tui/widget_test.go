@@ -48,6 +48,9 @@ func TestGameWidgetControls(t *testing.T) {
 	// Direction controls
 	widget.HandleKey(loom.KeyEvent{Key: "down"})
 	widget.Tick(time.Now())
+	if widget.TickInterval() != 120*time.Millisecond {
+		t.Errorf("expected 120ms tick interval moving vertically on Hard, got %v", widget.TickInterval())
+	}
 	if !invalidated {
 		t.Errorf("expected invalidate to be called on tick")
 	}

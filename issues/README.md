@@ -9,7 +9,7 @@
 | 005 | [005-integrate-game-loop-input-handling-and-end-to-end-playability.md](005-integrate-game-loop-input-handling-and-end-to-end-playability.md) | Integrate Game Loop, Input Handling, and End-to-End Playability | Closed — Integrated game loop, input handling, and end-to-end playability |
 | 006 | [006-snake-food-spawning-can-stop-at-higher-scores.md](006-snake-food-spawning-can-stop-at-higher-scores.md) | Snake food spawning can stop at higher scores | Closed |
 | 007 | [007-snake-v0-movement-speed-differs-by-direction.md](007-snake-v0-movement-speed-differs-by-direction.md) | Snake v0 movement speed differs by direction | Closed |
-| 008 | [008-use-connected-two-dot-braille-snake-rendering.md](008-use-connected-two-dot-braille-snake-rendering.md) | Use connected two-dot Braille snake rendering | Open |
+| 008 | [008-use-connected-two-dot-braille-snake-rendering.md](008-use-connected-two-dot-braille-snake-rendering.md) | Use connected two-dot Braille snake rendering | Closed — Implemented Braille grid rendering; S-shape, tail states, and geometry tests pass |
 | 009 | [009-add-half-block-snake-rendering-mode.md](009-add-half-block-snake-rendering-mode.md) | Add half-block snake rendering mode | Open |
 | 010 | [010-explore-sextant-snake-rendering-mode.md](010-explore-sextant-snake-rendering-mode.md) | Explore sextant snake rendering mode | Open |
 | 011 | [011-check-snake-entities-against-effective-gameplay-bounds.md](011-check-snake-entities-against-effective-gameplay-bounds.md) | Check snake entities against effective gameplay bounds | Open |

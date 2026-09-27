@@ -12,3 +12,4 @@
 | 008 | [008-use-connected-two-dot-braille-snake-rendering.md](008-use-connected-two-dot-braille-snake-rendering.md) | Use connected two-dot Braille snake rendering | Open |
 | 009 | [009-add-half-block-snake-rendering-mode.md](009-add-half-block-snake-rendering-mode.md) | Add half-block snake rendering mode | Open |
 | 010 | [010-explore-sextant-snake-rendering-mode.md](010-explore-sextant-snake-rendering-mode.md) | Explore sextant snake rendering mode | Open |
+| 011 | [011-check-snake-entities-against-effective-gameplay-bounds.md](011-check-snake-entities-against-effective-gameplay-bounds.md) | Check snake entities against effective gameplay bounds | Open |

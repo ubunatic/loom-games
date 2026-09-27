@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=schemas/snake.schema.json
+grid:
+  width: 70
+  height: 20
+
+speeds_ms:
+  easy: 150
+  normal: 100
+  hard: 60
+
+scores:
+  points_per_food: 10
+
+symbols:
+  snake_head_up: "▲"
+  snake_head_down: "▼"
+  snake_head_left: "◄"
+  snake_head_right: "▶"
+  snake_body: "█"
+  food: "●"
+
+ui:
+  title: "Snake"
+  tagline: "Classic Terminal Arcade Game"
+  keys_legend_title: " [Space/Enter] Play            [1-3] Difficulty                 [Q] Quit  "
+  keys_legend_gameplay: " [WASD / ↑↓←→] Move     [Space] Pause     [R] Restart     [Q] Quit       "
+  keys_legend_gameover: " [R] Play Again                                                 [Q] Quit  "

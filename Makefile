@@ -3,7 +3,7 @@
 _prim := \033[36m
 _rst  := \033[0m
 
-BINARY  := myapp
+BINARY  := snake
 PREFIX  ?= /usr/local
 
 help: 🤖  # show this help

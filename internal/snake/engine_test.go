@@ -1,0 +1,181 @@
+package snake_test
+
+import (
+	"math/rand"
+	"testing"
+
+	"loom-games/internal/snake"
+	"loom-games/internal/spec"
+)
+
+func newTestEngine() (*snake.Engine, spec.SnakeSpec) {
+	s, _ := spec.LoadSnakeSpec()
+	e := snake.NewEngine(s, 100)
+	e.SetRNG(rand.New(rand.NewSource(42)))
+	return e, s
+}
+
+func TestEngineInitialState(t *testing.T) {
+	e, _ := newTestEngine()
+	snap := e.Snapshot()
+
+	if snap.State != snake.StateTitle {
+		t.Fatalf("expected StateTitle, got %v", snap.State)
+	}
+	if snap.Score != 0 {
+		t.Fatalf("expected 0 score, got %d", snap.Score)
+	}
+	if snap.HighScore != 100 {
+		t.Fatalf("expected 100 high score, got %d", snap.HighScore)
+	}
+	if len(snap.Body) != 4 {
+		t.Fatalf("expected initial snake length 4, got %d", len(snap.Body))
+	}
+}
+
+func TestEngineStartAndMovement(t *testing.T) {
+	e, _ := newTestEngine()
+	e.Start(snake.DifficultyNormal)
+
+	snap := e.Snapshot()
+	if snap.State != snake.StateRunning {
+		t.Fatalf("expected StateRunning, got %v", snap.State)
+	}
+
+	initialHead := snap.Body[0]
+	changed, over := e.Tick()
+	if !changed || over {
+		t.Fatalf("expected tick to succeed without game over")
+	}
+
+	newSnap := e.Snapshot()
+	newHead := newSnap.Body[0]
+	if newHead.X != initialHead.X+1 || newHead.Y != initialHead.Y {
+		t.Fatalf("expected head to move right (+1, 0), got (%d, %d)", newHead.X, newHead.Y)
+	}
+}
+
+func TestEngineDirectionChangeAndReverseRejection(t *testing.T) {
+	e, _ := newTestEngine()
+	e.Start(snake.DifficultyNormal)
+
+	// Currently moving Right. Reject DirLeft.
+	if e.ChangeDirection(snake.DirLeft) {
+		t.Errorf("expected 180-degree reversal Left while moving Right to be rejected")
+	}
+
+	// Accept DirDown.
+	if !e.ChangeDirection(snake.DirDown) {
+		t.Errorf("expected DirDown to be accepted")
+	}
+
+	e.Tick()
+	snap := e.Snapshot()
+	if snap.Direction != snake.DirDown {
+		t.Errorf("expected direction to be DirDown, got %v", snap.Direction)
+	}
+
+	// While moving Down, reject DirUp
+	if e.ChangeDirection(snake.DirUp) {
+		t.Errorf("expected DirUp to be rejected while moving Down")
+	}
+}
+
+func TestEngineWallCollision(t *testing.T) {
+	e, _ := newTestEngine()
+	e.Start(snake.DifficultyNormal)
+
+	// Move right until hitting wall
+	snap := e.Snapshot()
+	stepsToWall := e.Width - snap.Body[0].X
+
+	for i := 0; i < stepsToWall-1; i++ {
+		_, over := e.Tick()
+		if over {
+			t.Fatalf("game over prematurely at step %d", i)
+		}
+	}
+
+	_, over := e.Tick()
+	if !over {
+		t.Fatalf("expected game over upon hitting wall")
+	}
+	if e.Snapshot().State != snake.StateGameOver {
+		t.Fatalf("expected StateGameOver, got %v", e.Snapshot().State)
+	}
+}
+
+func TestEngineSelfCollision(t *testing.T) {
+	e, _ := newTestEngine()
+	e.Start(snake.DifficultyNormal)
+
+	// Make snake longer manually for easy collision test
+	// e.g. head at (10, 10), body looping around
+	// (10,10) -> move Down (10,11) -> Left (9,11) -> Up (9,10) -> Right (10,10)
+	e.Body = []snake.Point{
+		{X: 10, Y: 10},
+		{X: 9, Y: 10},
+		{X: 9, Y: 11},
+		{X: 10, Y: 11},
+		{X: 11, Y: 11},
+	}
+	e.Direction = snake.DirRight
+	e.NextDirection = snake.DirRight
+
+	// Next tick head moves right to (11, 10).
+	// Turn Down: moves to (11, 11) -> hits body!
+	e.ChangeDirection(snake.DirDown)
+	_, over := e.Tick()
+	if !over {
+		t.Fatalf("expected self-collision game over")
+	}
+}
+
+func PointManual(pts ...snake.Point) []snake.Point {
+	return pts
+}
+
+func TestEngineFoodConsumptionAndScore(t *testing.T) {
+	e, s := newTestEngine()
+	e.Start(snake.DifficultyNormal)
+
+	snap := e.Snapshot()
+	head := snap.Body[0]
+
+	// Place food directly in front of snake (head.X + 1, head.Y)
+	e.Food = snake.Point{X: head.X + 1, Y: head.Y}
+
+	initialLen := len(snap.Body)
+	_, over := e.Tick()
+	if over {
+		t.Fatalf("unexpected game over")
+	}
+
+	newSnap := e.Snapshot()
+	if len(newSnap.Body) != initialLen+1 {
+		t.Fatalf("expected snake to grow to %d, got %d", initialLen+1, len(newSnap.Body))
+	}
+	if newSnap.Score != s.Scores.PointsPerFood {
+		t.Fatalf("expected score %d, got %d", s.Scores.PointsPerFood, newSnap.Score)
+	}
+}
+
+func TestEnginePauseResume(t *testing.T) {
+	e, _ := newTestEngine()
+	e.Start(snake.DifficultyNormal)
+
+	e.Pause()
+	if e.Snapshot().State != snake.StatePaused {
+		t.Fatalf("expected StatePaused, got %v", e.Snapshot().State)
+	}
+
+	changed, _ := e.Tick()
+	if changed {
+		t.Fatalf("expected Tick() to do nothing while paused")
+	}
+
+	e.Pause()
+	if e.Snapshot().State != snake.StateRunning {
+		t.Fatalf("expected StateRunning after unpausing, got %v", e.Snapshot().State)
+	}
+}

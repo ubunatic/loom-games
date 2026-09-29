@@ -1,3 +1,5 @@
+**Before any work, read all Harnez rules in one call: `harnez read .harnez/rules/Tools.md .harnez/rules/Issues.md .harnez/rules/Quota.md .harnez/rules/Subagents.md .harnez/rules/Output.md .harnez/rules/Local.md`. This follows Index.md order; Local.md overrides the other rules.**
+
 **Before any work, read `.harnez/rules/Index.md` if it exists, then `.harnez/rules/Local.md`; they are part of this file. Local.md overrides both.**
 
 Adhere to the following conventions.
@@ -40,10 +42,14 @@ Docs in `./docs/` are managed by harnez. <!-- harnez:bundled -->
   conventional commits, work on the default branch, don't push unless asked
 - Go/Golang @docs/Go.md,
   Modern Go, avoid deps but use Cobra, add tests; use runes and display width for terminal layout
+- Release Pipeline @docs/GoRelease.md,
+  harnez release, version.yaml spec, GoReleaser v2, non-interactive minisign (-W), Forgejo has_releases, language-agnostic (Go/Python/Zig/Rust/scripted)
 - Issue Tracking Practices @docs/IssueTracking.md,
   P0-P3 priorities, metadata headers (Status, Priority, Severity, Category), tracker sync
 - Make/Makefile @docs/Make.md,
   ⚙️ phony sentinel, self-doc help, build dependency pattern
+- Man Pages for Go CLIs @docs/ManPages.md,
+  cobra/doc GenManTree; <cmd> man / man --install; XDG ~/.local/share/man/man1
 - Markdown @docs/Markdown.md,
   PascalCase for evergreens, kebab-case for ephemeral docs; ASCII art in chat, Mermaid only in docs/
 - Search Practices @docs/Search.md,

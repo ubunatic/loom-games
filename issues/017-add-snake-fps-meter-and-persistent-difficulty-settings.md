@@ -43,9 +43,18 @@ Define and validate the difficulty defaults in Snake's spec, load the user
 override from `~/.config/loom-snake/config.yaml`, and save confirmed changes.
 Verify defaults, round trips, malformed config fallback, and write failures.
 
+**M1 delivered** in commit `b8780e0`: spec-backed defaults and validated YAML,
+user config load/save, startup restoration, and focused storage/spec tests.
+
 ### M2 — Settings dialog and FPS display
 
 Add the keyboard-driven settings dialog and measured FPS display. Follow the UI
 mockup in [`docs/data/snake-settings.ansi`](../docs/data/snake-settings.ansi);
 keep the selected difficulty and help text spec-driven. Verify dialog behavior,
 FPS updates, and the narrow-screen layout.
+
+**Pre-Work / Required Refinements**: The existing numeric title shortcuts now
+save through a helper that ignores persistence errors. Route dialog and shortcut
+changes through error-aware handling so the UI reports a failed save and does
+not claim the new choice was persisted. Use Loom's measured redraw FPS rather
+than inferring FPS from Snake movement speed.

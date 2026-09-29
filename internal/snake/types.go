@@ -76,3 +76,29 @@ func (d Difficulty) String() string {
 		return "Normal"
 	}
 }
+
+// Name returns the spec and config representation of a difficulty.
+func (d Difficulty) Name() string {
+	switch d {
+	case DifficultyEasy:
+		return "easy"
+	case DifficultyHard:
+		return "hard"
+	default:
+		return "normal"
+	}
+}
+
+// ParseDifficulty converts a spec or config value to a game difficulty.
+func ParseDifficulty(value string) (Difficulty, bool) {
+	switch value {
+	case "easy":
+		return DifficultyEasy, true
+	case "normal":
+		return DifficultyNormal, true
+	case "hard":
+		return DifficultyHard, true
+	default:
+		return 0, false
+	}
+}

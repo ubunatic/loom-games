@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"loom-games/internal/snake"
 	"loom-games/internal/spec"
 )
 
@@ -22,6 +23,21 @@ func TestLoadSnakeSpec(t *testing.T) {
 	}
 	if s.Rendering.Mode != "half-block" {
 		t.Errorf("default rendering mode = %q, want half-block", s.Rendering.Mode)
+	}
+	if s.Difficulty.Default != "normal" {
+		t.Errorf("difficulty default = %q, want normal", s.Difficulty.Default)
+	}
+	wantDifficulties := []string{"easy", "normal", "hard"}
+	if len(s.Difficulty.Options) != len(wantDifficulties) {
+		t.Fatalf("difficulty options = %v, want %v", s.Difficulty.Options, wantDifficulties)
+	}
+	for i, want := range wantDifficulties {
+		if got := s.Difficulty.Options[i]; got != want {
+			t.Errorf("difficulty option %d = %q, want %q", i, got, want)
+		}
+	}
+	if got := snake.NewEngine(s, 0).Snapshot().Difficulty; got != snake.DifficultyNormal {
+		t.Errorf("engine startup difficulty = %v, want the spec default Normal", got)
 	}
 	if braille.TerminalCellPoints.Width != 2 || braille.TerminalCellPoints.Height != 4 || braille.LogicalCellPoints.Width != 2 || braille.LogicalCellPoints.Height != 2 {
 		t.Errorf("Braille geometry = terminal %+v, logical %+v; want 2x4 terminal and 2x2 logical", braille.TerminalCellPoints, braille.LogicalCellPoints)

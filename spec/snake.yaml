@@ -41,6 +41,10 @@ rendering:
           normal: 100
           hard: 60
 
+difficulty:
+  default: normal
+  options: [easy, normal, hard]
+
 scores:
   points_per_food: 10
 

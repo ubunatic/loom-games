@@ -45,6 +45,10 @@ func runGame() error {
 
 	highScore := storage.LoadHighScore()
 	engine := snake.NewEngine(s, highScore)
+	selectedDifficulty := storage.LoadDifficulty(s.Difficulty.Default, s.Difficulty.Options)
+	if difficulty, ok := snake.ParseDifficulty(selectedDifficulty); ok {
+		engine.SetDifficulty(difficulty)
+	}
 	widget := tui.NewGameWidget(s, engine)
 
 	pane, err := loom.New(22)

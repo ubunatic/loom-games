@@ -125,15 +125,15 @@ func (gw *GameWidget) handleKeyTitle(e loom.KeyEvent) (quit bool) {
 
 	// Difficulty selection [1-3]
 	if e.Is("1") {
-		gw.engine.SetDifficulty(snake.DifficultyEasy)
+		gw.setDifficulty(snake.DifficultyEasy)
 		return false
 	}
 	if e.Is("2") {
-		gw.engine.SetDifficulty(snake.DifficultyNormal)
+		gw.setDifficulty(snake.DifficultyNormal)
 		return false
 	}
 	if e.Is("3") {
-		gw.engine.SetDifficulty(snake.DifficultyHard)
+		gw.setDifficulty(snake.DifficultyHard)
 		return false
 	}
 
@@ -144,6 +144,11 @@ func (gw *GameWidget) handleKeyTitle(e loom.KeyEvent) (quit bool) {
 	}
 
 	return false
+}
+
+func (gw *GameWidget) setDifficulty(difficulty snake.Difficulty) {
+	gw.engine.SetDifficulty(difficulty)
+	_ = storage.SaveDifficulty(difficulty.Name())
 }
 
 func (gw *GameWidget) handleKeyRunning(e loom.KeyEvent) (quit bool) {

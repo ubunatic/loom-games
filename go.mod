@@ -6,6 +6,7 @@ replace codeberg.org/ubunatic/loom => ../loom
 
 require (
 	codeberg.org/ubunatic/loom v0.0.0-00010101000000-000000000000
+	github.com/google/jsonschema-go v0.4.3
 	github.com/spf13/cobra v1.10.2
 	gopkg.in/yaml.v3 v3.0.1
 )

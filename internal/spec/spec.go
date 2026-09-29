@@ -2,18 +2,27 @@ package spec
 
 import (
 	_ "embed"
+	"encoding/json"
 	"fmt"
 	"time"
 
+	"github.com/google/jsonschema-go/jsonschema"
 	"gopkg.in/yaml.v3"
 )
 
 //go:embed snake.yaml
 var snakeYAML []byte
 
+//go:embed snake.schema.json
+var snakeSchemaJSON []byte
+
 // SnakeSpec holds the parsed configuration from spec/snake.yaml.
 type SnakeSpec struct {
-	Grid      Dimension `yaml:"grid"`
+	Grid       Dimension `yaml:"grid"`
+	Difficulty struct {
+		Default string   `yaml:"default"`
+		Options []string `yaml:"options"`
+	} `yaml:"difficulty"`
 	Rendering struct {
 		Mode  string          `yaml:"mode"`
 		Modes []RenderingMode `yaml:"modes"`
@@ -70,10 +79,54 @@ type DirectionalSpeeds struct {
 // LoadSnakeSpec loads and parses the embedded snake specification.
 func LoadSnakeSpec() (SnakeSpec, error) {
 	var s SnakeSpec
+	if err := validateSnakeYAML(snakeYAML); err != nil {
+		return s, fmt.Errorf("spec: validate snake.yaml: %w", err)
+	}
 	if err := yaml.Unmarshal(snakeYAML, &s); err != nil {
 		return s, fmt.Errorf("spec: unmarshal snake.yaml: %w", err)
 	}
 	return s, nil
+}
+
+func validateSnakeYAML(data []byte) error {
+	var instance any
+	if err := yaml.Unmarshal(data, &instance); err != nil {
+		return fmt.Errorf("unmarshal YAML: %w", err)
+	}
+	instanceJSON, err := json.Marshal(instance)
+	if err != nil {
+		return fmt.Errorf("convert YAML to JSON: %w", err)
+	}
+	var schema jsonschema.Schema
+	if err := json.Unmarshal(snakeSchemaJSON, &schema); err != nil {
+		return fmt.Errorf("unmarshal schema: %w", err)
+	}
+	resolved, err := schema.Resolve(nil)
+	if err != nil {
+		return fmt.Errorf("resolve schema: %w", err)
+	}
+	var value any
+	if err := json.Unmarshal(instanceJSON, &value); err != nil {
+		return fmt.Errorf("decode JSON instance: %w", err)
+	}
+	if err := resolved.Validate(value); err != nil {
+		return err
+	}
+	var specShape struct {
+		Difficulty struct {
+			Default string   `yaml:"default"`
+			Options []string `yaml:"options"`
+		} `yaml:"difficulty"`
+	}
+	if err := yaml.Unmarshal(data, &specShape); err != nil {
+		return fmt.Errorf("decode difficulty settings: %w", err)
+	}
+	for _, option := range specShape.Difficulty.Options {
+		if option == specShape.Difficulty.Default {
+			return nil
+		}
+	}
+	return fmt.Errorf("difficulty default %q is not in options", specShape.Difficulty.Default)
 }
 
 // RenderingMode returns the named rendering mode from the specification.

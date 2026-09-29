@@ -1,0 +1,18 @@
+Snake gameplay status (rendered above the arena)
++--------------------------------------------------------------+
+| Snake   Score: 140   High: 850   Speed: Normal   FPS: 59.8   |
++--------------------------------------------------------------+
+
+Settings overlay (centered over the current Snake screen)
++--------------------------------------+
+|              Settings                |
+|                                      |
+|  Difficulty     < Normal >            |
+|                                      |
+|  Left/Right or Up/Down: choose        |
+|  Enter: save and return               |
+|  Esc: cancel                          |
++--------------------------------------+
+
+The displayed difficulty choices and instructions come from Snake's spec.
+The overlay pauses movement while open and returns to the prior screen state.

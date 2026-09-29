@@ -36,3 +36,16 @@ completion.
   chosen difficulty on the next launch.
 - Verify config creation, load/save, invalid or missing config fallback to
   spec defaults, and FPS display behavior.
+
+### M1 — Spec and persistent difficulty
+
+Define and validate the difficulty defaults in Snake's spec, load the user
+override from `~/.config/loom-snake/config.yaml`, and save confirmed changes.
+Verify defaults, round trips, malformed config fallback, and write failures.
+
+### M2 — Settings dialog and FPS display
+
+Add the keyboard-driven settings dialog and measured FPS display. Follow the UI
+mockup in [`docs/data/snake-settings.ansi`](../docs/data/snake-settings.ansi);
+keep the selected difficulty and help text spec-driven. Verify dialog behavior,
+FPS updates, and the narrow-screen layout.

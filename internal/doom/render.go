@@ -37,6 +37,15 @@ const (
 	ColorMono      ColorMode = "mono"
 )
 
+// ScaleMode selects the viewport scaling algorithm.
+type ScaleMode string
+
+const (
+	ScaleSafe      ScaleMode = "safe"
+	ScaleScaled    ScaleMode = "scaled"
+	ScaleFullWidth ScaleMode = "fullwidth"
+)
+
 // paletteRGB converts a pixel using rounded linear luminance. The ordered
 // 4x4 Bayer thresholds stay anchored to scaled pixels to avoid temporal flicker.
 func paletteRGB(r, g, b byte, mode ColorMode, x, y int) (byte, byte, byte) {
@@ -66,6 +75,7 @@ type Renderer struct {
 	In    *os.File
 	Mode  RenderMode
 	Color ColorMode
+	Scale ScaleMode
 	keys  <-chan byte
 }
 
@@ -263,7 +273,7 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 		_, err := io.WriteString(r.Out, mouseTracking(false))
 		result = errors.Join(result, err)
 	}()
-	state := renderState{mode: r.Mode, color: r.Color, started: time.Now()}
+	state := renderState{mode: r.Mode, color: r.Color, scale: r.Scale, started: time.Now()}
 	if state.mode == "" {
 		state.mode = RenderHalf
 	}
@@ -312,12 +322,23 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 type renderState struct {
 	mode              RenderMode
 	color             ColorMode
+	scale             ScaleMode
 	info              bool
-	scaled, fullwidth bool
 	mouse             bool
 	measured          float64
 	started           time.Time
 	rendered, skipped uint64
+}
+
+func (s renderState) scaleMode() ScaleMode {
+	switch s.scale {
+	case ScaleScaled:
+		return ScaleScaled
+	case ScaleFullWidth:
+		return ScaleFullWidth
+	default:
+		return ScaleSafe
+	}
 }
 
 func (s *renderState) recordFrame(now time.Time) {
@@ -352,10 +373,15 @@ func (s *renderState) handleKey(key byte) {
 		}
 	case 'i', 'I':
 		s.info = !s.info
-	case 's', 'S':
-		s.scaled = !s.scaled
-	case 'f', 'F':
-		s.fullwidth = !s.fullwidth
+	case 'v', 'V':
+		switch s.scaleMode() {
+		case ScaleSafe:
+			s.scale = ScaleScaled
+		case ScaleScaled:
+			s.scale = ScaleFullWidth
+		default:
+			s.scale = ScaleSafe
+		}
 	case 'm', 'M':
 		s.mouse = !s.mouse
 	}
@@ -382,18 +408,19 @@ func (s renderState) viewport(width, height, cols, rows int) viewport {
 	default:
 		return viewport{}
 	}
-	if !s.scaled {
+	scale := s.scaleMode()
+	if scale != ScaleScaled {
 		if v := safeViewport(width, height, cols, rows, x, y); v.cols != 0 {
-			if s.fullwidth {
+			if scale == ScaleFullWidth {
 				v.width, v.cols, v.left = cols*x, cols, 0
 			}
 			return v
 		}
 	}
 	w, h := width, height
-	if s.scaled {
-		scale := min(1.0, float64(cols*x)/float64(width), float64(rows*y)/float64(height))
-		w, h = max(1, int(float64(width)*scale)), max(1, int(float64(height)*scale))
+	if scale == ScaleScaled {
+		ratio := min(1.0, float64(cols*x)/float64(width), float64(rows*y)/float64(height))
+		w, h = max(1, int(float64(width)*ratio)), max(1, int(float64(height)*ratio))
 	} else {
 		if x == 1 {
 			w = (width + 1) / 2
@@ -401,7 +428,7 @@ func (s renderState) viewport(width, height, cols, rows int) viewport {
 		divisor := max(1, (w+cols*x-1)/(cols*x), (h+rows*y-1)/(rows*y))
 		w, h = (w+divisor-1)/divisor, (h+divisor-1)/divisor
 	}
-	if s.fullwidth {
+	if scale == ScaleFullWidth {
 		w = cols * x
 	}
 	c, r := (w+x-1)/x, (h+y-1)/y
@@ -463,18 +490,12 @@ func (s renderState) infoLine(frame Frame, cols, rows, target int, now time.Time
 	}
 	imageRows := rows - s.statusHeight(cols, rows)
 	v := s.viewport(frame.Width, frame.Height, cols, imageRows)
-	scale := "safe"
-	if s.scaled {
-		scale = "scaled"
-	}
-	if s.fullwidth {
-		scale = "fullwidth"
-	}
+	scale := string(s.scaleMode())
 	mouse := "released"
 	if s.mouse {
 		mouse = "captured"
 	}
-	return fmt.Sprintf("[%s | %s] %.1f/%d FPS | src: %dx%dpx | win: %s (%s) | term: %dx%d | used: %dx%d | %s | mouse: %s | [r] mode  [s] scale  [f] fullwidth  [m] mouse  [F10/q] quit  [i] info  [c] color",
+	return fmt.Sprintf("[%s | %s] %.1f/%d FPS | src: %dx%dpx | win: %s (%s) | term: %dx%d | used: %dx%d | %s | mouse: %s | [r] mode  [v] view  [m] mouse  [F10/q] quit  [i] info  [c] color",
 		mode, palette, measured, target, srcW, srcH, window, frame.CaptureSource, cols, rows, v.cols, v.rows, scale, mouse)
 }
 

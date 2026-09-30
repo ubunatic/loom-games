@@ -47,19 +47,41 @@ func TestHotkeyModeCycleAndInfoToggle(t *testing.T) {
 }
 
 func TestRenderControlToggles(t *testing.T) {
-	for _, keys := range []string{"sfm", "SFM"} {
+	for _, key := range []byte{'v', 'V'} {
 		s := renderState{mode: RenderHalf}
-		for _, key := range []byte(keys) {
-			s.handleKey(key)
+		if s.scaleMode() != ScaleSafe {
+			t.Fatalf("initial scale = %v, want %v", s.scaleMode(), ScaleSafe)
 		}
-		if !s.scaled || !s.fullwidth || !s.mouse || s.mode != RenderHalf {
-			t.Fatalf("controls did not toggle independently: %+v", s)
+		s.handleKey(key)
+		if s.scaleMode() != ScaleScaled {
+			t.Fatalf("after 1 %c: scale = %v, want %v", key, s.scaleMode(), ScaleScaled)
 		}
-		for _, key := range []byte(keys) {
-			s.handleKey(key)
+		s.handleKey(key)
+		if s.scaleMode() != ScaleFullWidth {
+			t.Fatalf("after 2 %c: scale = %v, want %v", key, s.scaleMode(), ScaleFullWidth)
 		}
-		if s.scaled || s.fullwidth || s.mouse {
-			t.Fatalf("controls did not toggle back: %+v", s)
+		s.handleKey(key)
+		if s.scaleMode() != ScaleSafe {
+			t.Fatalf("after 3 %c: scale = %v, want %v", key, s.scaleMode(), ScaleSafe)
+		}
+	}
+	// Verify gameplay keys ('s', 'S', 'f', 'F') are not intercepted as UI commands.
+	s := renderState{mode: RenderHalf}
+	for _, k := range []byte("sSfF") {
+		s.handleKey(k)
+		if s.scaleMode() != ScaleSafe || s.mode != RenderHalf || s.mouse {
+			t.Fatalf("gameplay key %c altered render state: %+v", k, s)
+		}
+	}
+	// Verify mouse toggle.
+	for _, k := range []byte{'m', 'M'} {
+		s.handleKey(k)
+		if !s.mouse {
+			t.Fatalf("mouse not enabled by %c", k)
+		}
+		s.handleKey(k)
+		if s.mouse {
+			t.Fatalf("mouse not disabled by %c", k)
 		}
 	}
 }
@@ -90,9 +112,9 @@ func TestInteractiveViewportAndTelemetry(t *testing.T) {
 		label      string
 	}{
 		{"safe", renderState{mode: RenderQuad}, 54, 34, "safe"},
-		{"scaled", renderState{mode: RenderQuad, scaled: true}, 54, 34, "scaled"},
-		{"fullwidth safe", renderState{mode: RenderQuad, fullwidth: true}, 169, 53, "fullwidth"},
-		{"fullwidth scaled", renderState{mode: RenderSix, scaled: true, fullwidth: true}, 169, 53, "fullwidth"},
+		{"scaled", renderState{mode: RenderQuad, scale: ScaleScaled}, 54, 34, "scaled"},
+		{"fullwidth safe", renderState{mode: RenderQuad, scale: ScaleFullWidth}, 169, 53, "fullwidth"},
+		{"fullwidth scaled", renderState{mode: RenderSix, scale: ScaleFullWidth}, 169, 53, "fullwidth"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := tc.state
@@ -102,7 +124,7 @@ func TestInteractiveViewportAndTelemetry(t *testing.T) {
 			if v.cols > tc.cols || v.rows > tc.rows-s.statusHeight(tc.cols, tc.rows) || v.cols < 1 || v.rows < 1 {
 				t.Fatalf("viewport overflow: %+v", v)
 			}
-			if s.fullwidth && (v.cols != tc.cols || v.left != 0) {
+			if s.scaleMode() == ScaleFullWidth && (v.cols != tc.cols || v.left != 0) {
 				t.Fatalf("fullwidth did not stretch: %+v", v)
 			}
 			if tc.name == "safe" && (v.width != 80 || v.height != 50) {
@@ -112,7 +134,7 @@ func TestInteractiveViewportAndTelemetry(t *testing.T) {
 				t.Fatalf("scaled fit = %+v", v)
 			}
 			line := s.infoLine(frame, tc.cols, tc.rows, 35, time.Now())
-			for _, want := range []string{"35.0/35 FPS", "win: 320x200px (dummy)", tc.label, "[r] mode  [s] scale  [f] fullwidth  [m] mouse  [F10/q] quit"} {
+			for _, want := range []string{"35.0/35 FPS", "win: 320x200px (dummy)", tc.label, "[r] mode  [v] view  [m] mouse  [F10/q] quit"} {
 				if !strings.Contains(line, want) {
 					t.Errorf("status %q missing %q", line, want)
 				}
@@ -346,7 +368,7 @@ func TestSafeCellGeometryAcrossRenderModes(t *testing.T) {
 				if got := s.viewport(320, 200, tc.cols, tc.rows); got != want {
 					t.Fatalf("interactive viewport = %+v, want %+v", got, want)
 				}
-				s.fullwidth = true
+				s.scale = ScaleFullWidth
 				want.width, want.cols, want.left = tc.cols*x, tc.cols, 0
 				if got := s.viewport(320, 200, tc.cols, tc.rows); got != want {
 					t.Fatalf("fullwidth viewport = %+v, want %+v", got, want)
@@ -391,7 +413,7 @@ func TestScaledAndSmallViewportsRemainUnchanged(t *testing.T) {
 		{RenderQuad, viewport{163, 102, 82, 51, 43, 0}},
 		{RenderSix, viewport{244, 153, 122, 51, 23, 0}},
 	} {
-		s := renderState{mode: tc.mode, scaled: true}
+		s := renderState{mode: tc.mode, scale: ScaleScaled}
 		if got := s.viewport(320, 200, 169, 51); got != tc.want {
 			t.Fatalf("%s scaled = %+v, want %+v", tc.mode, got, tc.want)
 		}

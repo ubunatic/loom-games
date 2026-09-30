@@ -161,7 +161,7 @@ func readKeys(ctx context.Context, fd int, keys chan<- byte, cancel context.Canc
 					return err
 				}
 				continue
-			} else if translator.mode == "terminal" && !strings.ContainsRune("qQrRiIcCfF", rune(key)) {
+			} else if translator.mode == "terminal" && !strings.ContainsRune("qQrRiIcCvV", rune(key)) {
 				code, mods := int(key), 0
 				if code == 0 {
 					code, mods = 32, 4
@@ -186,7 +186,7 @@ func readKeys(ctx context.Context, fd int, keys chan<- byte, cancel context.Canc
 		case 'q', 'Q':
 			cancel()
 			return nil
-		case 'r', 'R', 's', 'S', 'f', 'F', 'm', 'M', 'i', 'I', 'c', 'C':
+		case 'r', 'R', 'v', 'V', 'm', 'M', 'i', 'I', 'c', 'C':
 			// Coalesce excessive key repeats rather than delaying a queued quit.
 			select {
 			case keys <- buf[0]:
@@ -449,7 +449,7 @@ func (p *inputTranslator) sequence(seq string, now time.Time) error {
 			}
 			return nil
 		}
-		if code < 128 && strings.ContainsRune("qQrRiIcCfFmM", rune(code)) || p.mode != "terminal" && code < 128 {
+		if code < 128 && strings.ContainsRune("qQrRiIcCvVmM", rune(code)) || p.mode != "terminal" && code < 128 {
 			if action == 1 && p.shortcut != nil {
 				return p.shortcut(byte(code))
 			}

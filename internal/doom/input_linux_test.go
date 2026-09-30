@@ -210,15 +210,15 @@ func TestGameplayReaderPTY(t *testing.T) {
 		t.Fatalf("gameplay leaked shortcut %q", k)
 	default:
 	}
-	master.Write([]byte("f\x1b[102;1:1u"))
+	master.Write([]byte("v\x1b[118;1:1u"))
 	for range 2 {
 		select {
 		case key := <-keys:
-			if key != 'f' {
-				t.Fatalf("fullwidth shortcut = %q", key)
+			if key != 'v' {
+				t.Fatalf("view shortcut = %q", key)
 			}
 		case <-time.After(time.Second):
-			t.Fatal("fullwidth shortcut lost")
+			t.Fatal("view shortcut lost")
 		}
 	}
 	master.Write([]byte("\x1b[109;1:1u\x1b[113;1:1u"))
@@ -269,10 +269,10 @@ func TestKeyboardRawKeysQuitAndRestore(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer closeInput()
-			if _, err := master.Write([]byte("rRsSfFmMiI")); err != nil {
+			if _, err := master.Write([]byte("rRvVmMiIcC")); err != nil {
 				t.Fatal(err)
 			}
-			for _, want := range []byte("rRsSfFmMiI") {
+			for _, want := range []byte("rRvVmMiIcC") {
 				select {
 				case got := <-keys:
 					if got != want {
@@ -372,7 +372,7 @@ func TestKeyboardQuitBypassesFullEventQueue(t *testing.T) {
 	defer closeInput()
 	// Do not consume mode events: quitting must work even when the renderer
 	// is busy and the event buffer is full.
-	if _, err := master.Write([]byte(strings.Repeat("rIsFm", 128) + "\x1b[21~")); err != nil {
+	if _, err := master.Write([]byte(strings.Repeat("rIvVm", 128) + "\x1b[21~")); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -392,12 +392,12 @@ func TestKeyboardEscapeReportsAndFragmentedF10(t *testing.T) {
 	}
 	defer closeInput()
 	// Mouse releases end in m, and modified keys can contain hotkey letters.
-	if _, err := master.Write([]byte("\x1b[<0;10;20m\x1b[1;2R\x1bOPs")); err != nil {
+	if _, err := master.Write([]byte("\x1b[<0;10;20m\x1b[1;2R\x1bOPv")); err != nil {
 		t.Fatal(err)
 	}
 	select {
 	case got := <-keys:
-		if got != 's' {
+		if got != 'v' {
 			t.Fatalf("escape report leaked hotkey %q", got)
 		}
 	case <-time.After(time.Second):
@@ -574,5 +574,122 @@ func TestRendererPTYInfoAndTerminalCleanup(t *testing.T) {
 				t.Fatal("info missing or drawing overflowed height")
 			}
 		})
+	}
+}
+
+func TestGameplayKeysPassCleanlyWithoutInterception(t *testing.T) {
+	master, slave := testPTY(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	events := make(chan sdlEvent, 64)
+	p := &inputTranslator{
+		mode: "terminal",
+		emit: func(e sdlEvent) error {
+			events <- e
+			return nil
+		},
+	}
+	keys, closeInput, err := openKeyboard(ctx, slave, cancel, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeInput()
+
+	testInputs := []struct {
+		input    string
+		wantScan int
+	}{
+		{"w", 26}, {"W", 26},
+		{"a", 4}, {"A", 4},
+		{"s", 22}, {"S", 22},
+		{"d", 7}, {"D", 7},
+		{" ", 44},
+		{"e", 8}, {"E", 8},
+		{"\t", 43},
+		{"1", 30}, {"2", 31}, {"3", 32}, {"4", 33}, {"5", 34}, {"6", 35}, {"7", 36},
+		{"f", 9}, {"F", 9},
+	}
+
+	for _, tc := range testInputs {
+		for len(events) > 0 {
+			<-events
+		}
+		if _, err := master.Write([]byte(tc.input)); err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		deadline := time.After(time.Second)
+		for !found {
+			select {
+			case e := <-events:
+				scan := int(binary.LittleEndian.Uint32(e[16:20]))
+				if scan == tc.wantScan && e[12] == 1 {
+					found = true
+				}
+			case <-deadline:
+				t.Fatalf("input %q timed out waiting for keydown scan %d", tc.input, tc.wantScan)
+			}
+		}
+		// Ensure nothing leaked into UI keys channel
+		select {
+		case k := <-keys:
+			t.Fatalf("input %q leaked to UI keys: %q", tc.input, k)
+		default:
+		}
+	}
+
+	// Verify CSI-u gameplay keys ('s' = 115, 'f' = 102) emit game events and do not leak
+	for _, csi := range []struct {
+		seq      string
+		wantScan int
+	}{
+		{"\x1b[115;1:1u", 22}, // 's'
+		{"\x1b[102;1:1u", 9},  // 'f'
+		{"\x1b[119;1:1u", 26}, // 'w'
+	} {
+		for len(events) > 0 {
+			<-events
+		}
+		if _, err := master.Write([]byte(csi.seq)); err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		deadline := time.After(time.Second)
+		for !found {
+			select {
+			case e := <-events:
+				scan := int(binary.LittleEndian.Uint32(e[16:20]))
+				if scan == csi.wantScan && e[12] == 1 {
+					found = true
+				}
+			case <-deadline:
+				t.Fatalf("CSI-u %q timed out waiting for keydown scan %d", csi.seq, csi.wantScan)
+			}
+		}
+		select {
+		case k := <-keys:
+			t.Fatalf("CSI-u %q leaked to UI keys: %q", csi.seq, k)
+		default:
+		}
+	}
+
+	// Verify 'v' and 'V' are intercepted as UI shortcuts and NOT emitted as game events
+	for _, vKey := range []byte{'v', 'V'} {
+		if _, err := master.Write([]byte{vKey}); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case k := <-keys:
+			if k != vKey {
+				t.Fatalf("expected UI key %q, got %q", vKey, k)
+			}
+		case <-time.After(time.Second):
+			t.Fatalf("timed out waiting for UI key %q", vKey)
+		}
+		select {
+		case e := <-events:
+			t.Fatalf("UI key %q emitted game event: %+v", vKey, e)
+		default:
+		}
 	}
 }

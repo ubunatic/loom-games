@@ -5,6 +5,7 @@ _rst  := \033[0m
 
 BINARY  := snake
 PREFIX  ?= /usr/local
+DOOM_SHIM := libloomdoom.so
 
 help: 🤖  # show this help
 	@grep -E '^[a-zA-Z_-]+:.*[⚙🤖].*#+' $(MAKEFILE_LIST) | \
@@ -13,8 +14,11 @@ help: 🤖  # show this help
 preflight: ⚙️  # check toolchains and dependencies
 	@command -v go >/dev/null || (echo "❌ go is not installed" && exit 1)
 
-build: internal/spec/snake.yaml internal/spec/snake.schema.json ⚙️  # build the binary
+build: internal/spec/snake.yaml internal/spec/snake.schema.json doom-shim ⚙️  # build the binary
 	go build -o $(BINARY) ./cmd/snake
+
+doom-shim: doom/shim/loomdoom_shim.c ⚙️  # build the Chocolate Doom SDL2 capture shim
+	$(CC) -O2 -Wall -Wextra -Werror -std=c11 -shared -fPIC -o $(DOOM_SHIM) $< -ldl -lrt -lpthread
 
 internal/spec/snake.yaml: spec/snake.yaml
 	cp $< $@
@@ -47,7 +51,7 @@ release: check ⚙️  # release the project using harnez
 	harnez release
 
 clean: ⚙️  # remove build artifacts
-	rm -f $(BINARY)
+	rm -f $(BINARY) $(DOOM_SHIM)
 
 test-q1: 🤖  # run tests under Quota-1 enforcement
 	harnez exec --quota-1 -- $(MAKE) test

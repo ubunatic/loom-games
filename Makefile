@@ -7,6 +7,7 @@ BINARY  := snake
 DOOM_BINARY := loom-doom
 PREFIX  ?= /usr/local
 DOOM_SHIM := libloomdoom.so
+INTERNAL_SHIM := internal/doom/libloomdoom.so
 
 help: 🤖  # show this help
 	@grep -E '^[a-zA-Z_-]+:.*[⚙🤖].*#+' $(MAKEFILE_LIST) | \
@@ -21,8 +22,13 @@ build: internal/spec/snake.yaml internal/spec/snake.schema.json doom-shim build-
 build-doom: doom-shim ⚙️  # build loom-doom
 	go build -o $(DOOM_BINARY) ./cmd/loom-doom
 
-doom-shim: doom/shim/loomdoom_shim.c ⚙️  # build the Chocolate Doom SDL2 capture shim
-	$(CC) -O2 -Wall -Wextra -Werror -std=c11 -shared -fPIC -o $(DOOM_SHIM) $< -ldl -lrt -lpthread
+doom-shim: $(DOOM_SHIM) $(INTERNAL_SHIM) ⚙️  # build the Chocolate Doom SDL2 capture shim
+
+$(DOOM_SHIM): doom/shim/loomdoom_shim.c
+	$(CC) -O2 -Wall -Wextra -Werror -std=c11 -shared -fPIC -o $@ $< -ldl -lrt -lpthread
+
+$(INTERNAL_SHIM): $(DOOM_SHIM)
+	cp $< $@
 
 internal/spec/snake.yaml: spec/snake.yaml
 	cp $< $@
@@ -43,11 +49,11 @@ install-doom: ⚙️ build-doom  # install loom-doom to ~/go/bin
 uninstall: ⚙️  # remove installed binary from system and user paths
 	rm -f $(shell which $(BINARY) 2>/dev/null) $(PREFIX)/bin/$(BINARY)
 
-check: ⚙️  # run static analysis and tests (GOWORK=off: catch go.mod pin drift behind a local workspace override)
+check: doom-shim ⚙️  # run static analysis and tests (GOWORK=off: catch go.mod pin drift behind a local workspace override)
 	GOWORK=off go vet ./...
 	GOWORK=off go test ./...
 
-check-fast: ⚙️  # fast local feedback loop
+check-fast: doom-shim ⚙️  # fast local feedback loop
 	go test ./...
 
 test: ⚙️ check  # alias for check

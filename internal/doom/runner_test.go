@@ -1,6 +1,7 @@
 package doom
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -325,5 +326,169 @@ func TestReplaceEnv(t *testing.T) {
 	got := replaceEnv([]string{"A=1", "LD_PRELOAD=old", "LD_PRELOAD=duplicate", "B=2"}, "LD_PRELOAD", "new")
 	if strings.Join(got, ",") != "A=1,LD_PRELOAD=new,B=2" {
 		t.Fatalf("environment: %v", got)
+	}
+}
+
+func TestRunnerOutOfTreeEmbeddedShim(t *testing.T) {
+	workDir := t.TempDir()
+	t.Chdir(workDir)
+	if _, err := os.Stat("libloomdoom.so"); err == nil {
+		t.Fatal("libloomdoom.so unexpectedly exists in clean temp dir")
+	}
+
+	cacheDir := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", cacheDir)
+	t.Setenv("LOOM_DOOM_SHIM", "")
+
+	bin, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(workDir, "output")
+	r := Runner{
+		Binary: bin,
+		Args:   []string{"-test.run=^TestRunnerHelper$", "--"},
+		Env:    []string{"LOOM_DOOM_TEST_OUTPUT=" + out},
+	}
+
+	if err := r.Run(context.Background()); err != nil {
+		t.Fatalf("out-of-tree run failed: %v", err)
+	}
+
+	data, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	preload := strings.Split(string(data), "\n")[0]
+	expectedCacheShim := filepath.Join(cacheDir, "loom-doom", "libloomdoom.so")
+	if preload != expectedCacheShim {
+		t.Fatalf("LD_PRELOAD = %q, want %q", preload, expectedCacheShim)
+	}
+
+	extracted, err := os.ReadFile(expectedCacheShim)
+	if err != nil {
+		t.Fatalf("read extracted shim: %v", err)
+	}
+	if !bytes.Equal(extracted, embeddedShim) {
+		t.Fatalf("extracted shim bytes do not match embedded shim")
+	}
+
+	// Verify second run succeeds with cached shim
+	if err := r.Run(context.Background()); err != nil {
+		t.Fatalf("second run with cached shim failed: %v", err)
+	}
+
+	// Verify cache update if file is corrupted/changed
+	if err := os.WriteFile(expectedCacheShim, []byte("corrupted"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Run(context.Background()); err != nil {
+		t.Fatalf("run after corrupting cache failed: %v", err)
+	}
+	repaired, err := os.ReadFile(expectedCacheShim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(repaired, embeddedShim) {
+		t.Fatalf("repaired shim bytes do not match embedded shim")
+	}
+}
+
+func TestEnsureShimPathOrder(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+
+	explicitShim := filepath.Join(dir, "explicit.so")
+	if err := os.WriteFile(explicitShim, []byte("explicit"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	envShim := filepath.Join(dir, "env.so")
+	if err := os.WriteFile(envShim, []byte("env"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	localShim := filepath.Join(dir, "libloomdoom.so")
+	if err := os.WriteFile(localShim, []byte("local"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	cacheDir := filepath.Join(dir, "cache")
+	t.Setenv("XDG_CACHE_HOME", cacheDir)
+	t.Setenv("LOOM_DOOM_SHIM", envShim)
+
+	// 1. Explicit r.Shim takes highest precedence
+	got, err := EnsureShimPath(Runner{Shim: explicitShim})
+	if err != nil || got != explicitShim {
+		t.Fatalf("r.Shim priority: got %q, %v, want %q", got, err, explicitShim)
+	}
+
+	// Explicit missing shim returns error
+	if _, err := EnsureShimPath(Runner{Shim: "nonexistent.so"}); err == nil {
+		t.Fatal("expected error for nonexistent r.Shim")
+	}
+
+	// 2. LOOM_DOOM_SHIM takes precedence over local file
+	got, err = EnsureShimPath(Runner{})
+	if err != nil || got != envShim {
+		t.Fatalf("LOOM_DOOM_SHIM priority: got %q, %v, want %q", got, err, envShim)
+	}
+
+	// LOOM_DOOM_SHIM in r.Env takes precedence
+	rEnvShim := filepath.Join(dir, "r_env.so")
+	if err := os.WriteFile(rEnvShim, []byte("r_env"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	got, err = EnsureShimPath(Runner{Env: []string{"LOOM_DOOM_SHIM=" + rEnvShim}})
+	if err != nil || got != rEnvShim {
+		t.Fatalf("r.Env LOOM_DOOM_SHIM priority: got %q, %v, want %q", got, err, rEnvShim)
+	}
+
+	// Missing LOOM_DOOM_SHIM returns error
+	t.Setenv("LOOM_DOOM_SHIM", "nonexistent.so")
+	if _, err := EnsureShimPath(Runner{}); err == nil {
+		t.Fatal("expected error for nonexistent LOOM_DOOM_SHIM")
+	}
+	t.Setenv("LOOM_DOOM_SHIM", "")
+
+	// 3. Local ./libloomdoom.so takes precedence over cache extraction
+	got, err = EnsureShimPath(Runner{})
+	if err != nil || got != localShim {
+		t.Fatalf("local ./libloomdoom.so priority: got %q, %v, want %q", got, err, localShim)
+	}
+
+	// 4. Embedded extraction when no local file exists
+	if err := os.Remove(localShim); err != nil {
+		t.Fatal(err)
+	}
+	expectedExtracted := filepath.Join(cacheDir, "loom-doom", "libloomdoom.so")
+	got, err = EnsureShimPath(Runner{})
+	if err != nil || got != expectedExtracted {
+		t.Fatalf("extracted shim: got %q, %v, want %q", got, err, expectedExtracted)
+	}
+	if _, err := os.Stat(expectedExtracted); err != nil {
+		t.Fatalf("extracted shim file missing: %v", err)
+	}
+}
+
+func TestEnsureShimPathFallbackTempDir(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("LOOM_DOOM_SHIM", "")
+
+	// Point XDG_CACHE_HOME to an unwritable path
+	unwritable := filepath.Join(dir, "unwritable")
+	if err := os.WriteFile(unwritable, []byte("file-not-dir"), 0400); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_CACHE_HOME", unwritable)
+
+	got, err := EnsureShimPath(Runner{})
+	if err != nil {
+		t.Fatalf("expected fallback to temp dir, got error: %v", err)
+	}
+	if _, err := os.Stat(got); err != nil {
+		t.Fatalf("shim returned by fallback does not exist: %v", err)
+	}
+	if !strings.HasPrefix(got, os.TempDir()) {
+		t.Fatalf("got %q, want temp fallback under %q", got, os.TempDir())
 	}
 }

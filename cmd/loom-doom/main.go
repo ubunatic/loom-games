@@ -20,7 +20,7 @@ func main() {
 }
 
 func execute(args []string, out io.Writer) error {
-	var mode, renderMode, colorMode, scaleMode, wad string
+	var mode, renderMode, colorMode, scaleMode, wad, shim string
 	var fps int
 	root := &cobra.Command{Use: "loom-doom", Short: "Play Doom in Chocolate Doom or render its live framebuffer in the terminal", SilenceUsage: true, SilenceErrors: true, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		if mode != "choco" && mode != "terminal" && mode != "hybrid" {
@@ -42,7 +42,7 @@ func execute(args []string, out io.Writer) error {
 		}
 		ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
-		runner := doom.Runner{Mode: mode, WAD: wad, Stdout: os.Stderr, Stderr: os.Stderr}
+		runner := doom.Runner{Mode: mode, WAD: wad, Shim: shim, Stdout: os.Stderr, Stderr: os.Stderr}
 		if mode == "terminal" {
 			runner.Env = []string{"SDL_VIDEODRIVER=dummy", "SDL_RENDER_DRIVER=software"}
 		}
@@ -58,6 +58,7 @@ func execute(args []string, out io.Writer) error {
 	root.Flags().StringVar(&colorMode, "color", string(doom.ColorTrueColor), "terminal palette: truecolor, gray256, gray16, or mono")
 	root.Flags().StringVar(&colorMode, "palette", string(doom.ColorTrueColor), "alias for --color")
 	root.Flags().StringVar(&wad, "wad", "", "IWAD file to load")
+	root.Flags().StringVar(&shim, "shim", "", "path to libloomdoom.so capture shim")
 	for _, completion := range []struct {
 		flag    string
 		choices []string
@@ -82,6 +83,9 @@ func execute(args []string, out io.Writer) error {
 		}
 	}
 	if err := root.MarkFlagFilename("wad", "wad", "WAD"); err != nil {
+		return err
+	}
+	if err := root.MarkFlagFilename("shim", "so"); err != nil {
 		return err
 	}
 	// Keep completion visible even though the game has no other subcommands.

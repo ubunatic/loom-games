@@ -35,18 +35,9 @@ func (r Runner) Run(ctx context.Context) error {
 	if bin == "" {
 		bin = "chocolate-doom"
 	}
-	shim := r.Shim
-	if shim == "" {
-		shim = "./libloomdoom.so"
-	}
-	// LD_PRELOAD treats names without a slash as library search names. Resolve
-	// the local shim before launching so it works independently of ld.so paths.
-	shim, err := filepath.Abs(shim)
+	shim, err := EnsureShimPath(r)
 	if err != nil {
-		return fmt.Errorf("resolve capture shim: %w", err)
-	}
-	if _, err := os.Stat(shim); err != nil {
-		return fmt.Errorf("capture shim (run make doom-shim): %w", err)
+		return err
 	}
 	if err := ctx.Err(); err != nil {
 		return nil

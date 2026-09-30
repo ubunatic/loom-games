@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -15,7 +16,7 @@ func TestHelpAndFlagValidation(t *testing.T) {
 	if err := execute([]string{"--help"}, &out); err != nil {
 		t.Fatal(err)
 	}
-	for _, flag := range []string{"--mode", "--fps", "--render-mode", "--scale", "--color", "--palette", "--wad", "35", "completion", "m/M", "c/C", "i/I", "q/Q", "Ctrl-C"} {
+	for _, flag := range []string{"--mode", "--fps", "--render-mode", "--scale", "--color", "--palette", "--wad", "--shim", "35", "completion", "m/M", "c/C", "i/I", "q/Q", "Ctrl-C"} {
 		if !strings.Contains(out.String(), flag) {
 			t.Errorf("missing %s in help", flag)
 		}
@@ -74,6 +75,7 @@ func TestCommandAndFlagCompletion(t *testing.T) {
 		{"--render", "--render-mode"},
 		{"--sc", "--scale"},
 		{"--wa", "--wad"},
+		{"--shi", "--shim"},
 		{"--col", "--color"},
 		{"--pal", "--palette"},
 	} {
@@ -120,6 +122,7 @@ func TestFlagValueCompletion(t *testing.T) {
 		{"color unknown", []string{"--color", "bad"}, nil, cobra.ShellCompDirectiveNoFileComp, true},
 		{"wad", []string{"--wad", ""}, []string{"wad", "WAD"}, cobra.ShellCompDirectiveFilterFileExt, false},
 		{"wad path", []string{"--wad", "maps/DO"}, []string{"wad", "WAD"}, cobra.ShellCompDirectiveFilterFileExt, false},
+		{"shim", []string{"--shim", ""}, []string{"so"}, cobra.ShellCompDirectiveFilterFileExt, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var out bytes.Buffer
@@ -148,6 +151,7 @@ func TestFlagValueCompletion(t *testing.T) {
 func TestRootStillRunsGame(t *testing.T) {
 	// A missing shim proves dispatch reaches the game without launching Doom.
 	t.Chdir(t.TempDir())
+	t.Setenv("LOOM_DOOM_SHIM", filepath.Join(t.TempDir(), "missing.so"))
 	for _, args := range [][]string{nil, {"--mode=terminal", "--render-mode=six", "--fps=60"}} {
 		var out bytes.Buffer
 		err := execute(args, &out)
@@ -157,8 +161,18 @@ func TestRootStillRunsGame(t *testing.T) {
 	}
 }
 
+func TestExplicitShimFlag(t *testing.T) {
+	t.Chdir(t.TempDir())
+	var out bytes.Buffer
+	err := execute([]string{"--shim=" + filepath.Join(t.TempDir(), "missing.so")}, &out)
+	if err == nil || !strings.Contains(err.Error(), "capture shim") {
+		t.Fatalf("execute(--shim=missing.so) = %v, want capture shim error", err)
+	}
+}
+
 func TestColorFlagAliases(t *testing.T) {
 	t.Chdir(t.TempDir())
+	t.Setenv("LOOM_DOOM_SHIM", filepath.Join(t.TempDir(), "missing.so"))
 	for _, flag := range []string{"--color", "--palette"} {
 		for _, mode := range []string{"truecolor", "gray256", "gray16", "mono"} {
 			var out bytes.Buffer
@@ -179,6 +193,7 @@ func TestColorFlagAliases(t *testing.T) {
 
 func TestScaleFlags(t *testing.T) {
 	t.Chdir(t.TempDir())
+	t.Setenv("LOOM_DOOM_SHIM", filepath.Join(t.TempDir(), "missing.so"))
 	for _, scale := range []string{"scaled", "safe", "fullwidth"} {
 		var out bytes.Buffer
 		err := execute([]string{"--scale=" + scale}, &out)

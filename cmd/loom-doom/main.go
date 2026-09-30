@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/spf13/cobra"
@@ -45,5 +46,39 @@ func execute(args []string, out io.Writer) error {
 	root.Flags().IntVar(&fps, "fps", 35, "terminal frame rate")
 	root.Flags().StringVar(&renderMode, "render-mode", "half", "terminal pixel grouping: half, quad, or six")
 	root.Flags().StringVar(&wad, "wad", "", "IWAD file to load")
+	for _, completion := range []struct {
+		flag    string
+		choices []string
+	}{
+		{"mode", []string{"choco\tNative Chocolate Doom window", "terminal\tHeadless capture in the terminal", "hybrid\tNative window and terminal"}},
+		{"render-mode", []string{"half\tHalf-block pixels", "quad\tQuadrant-block pixels", "six\tSextant-block pixels"}},
+	} {
+		choices := completion.choices
+		if err := root.RegisterFlagCompletionFunc(completion.flag, func(_ *cobra.Command, _ []string, prefix string) ([]string, cobra.ShellCompDirective) {
+			var matches []string
+			for _, choice := range choices {
+				if strings.HasPrefix(choice, prefix) {
+					matches = append(matches, choice)
+				}
+			}
+			return matches, cobra.ShellCompDirectiveNoFileComp
+		}); err != nil {
+			return err
+		}
+	}
+	if err := root.MarkFlagFilename("wad", "wad", "WAD"); err != nil {
+		return err
+	}
+	// Keep completion visible even though the game has no other subcommands.
+	root.InitDefaultCompletionCmd("completion")
+	completionCmd, _, err := root.Find([]string{"completion"})
+	if err != nil {
+		return err
+	}
+	completionCmd.ValidArgs = []string{"bash", "zsh", "fish", "powershell"}
+	completionCmd.Args = cobra.MatchAll(cobra.ExactArgs(1), cobra.OnlyValidArgs)
+	completionCmd.RunE = func(_ *cobra.Command, args []string) error {
+		return fmt.Errorf("unsupported completion shell %q: expected bash, zsh, fish, or powershell", args[0])
+	}
 	return root.Execute()
 }

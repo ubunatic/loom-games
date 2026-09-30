@@ -2,8 +2,12 @@ package main
 
 import (
 	"bytes"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/spf13/cobra"
 )
 
 func TestHelpAndFlagValidation(t *testing.T) {
@@ -11,7 +15,7 @@ func TestHelpAndFlagValidation(t *testing.T) {
 	if err := execute([]string{"--help"}, &out); err != nil {
 		t.Fatal(err)
 	}
-	for _, flag := range []string{"--mode", "--fps", "--render-mode", "--wad", "35"} {
+	for _, flag := range []string{"--mode", "--fps", "--render-mode", "--wad", "35", "completion"} {
 		if !strings.Contains(out.String(), flag) {
 			t.Errorf("missing %s in help", flag)
 		}
@@ -19,6 +23,118 @@ func TestHelpAndFlagValidation(t *testing.T) {
 	for _, args := range [][]string{{"--mode=bad"}, {"--render-mode=bad"}, {"--fps=0"}, {"--fps=241"}, {"unexpected"}} {
 		if err := execute(args, &out); err == nil {
 			t.Errorf("accepted %v", args)
+		}
+	}
+}
+
+func TestCompletionScripts(t *testing.T) {
+	for _, tc := range []struct {
+		shell, marker string
+	}{
+		{"bash", "__start_loom-doom"},
+		{"zsh", "#compdef loom-doom"},
+		{"fish", "complete -c loom-doom"},
+		{"powershell", "Register-ArgumentCompleter -CommandName 'loom-doom'"},
+	} {
+		t.Run(tc.shell, func(t *testing.T) {
+			var out bytes.Buffer
+			if err := execute([]string{"completion", tc.shell}, &out); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(out.String(), tc.marker) {
+				t.Errorf("missing shell registration %q in completion script", tc.marker)
+			}
+		})
+	}
+}
+
+func TestInvalidCompletionShell(t *testing.T) {
+	for _, args := range [][]string{{"completion", "invalid"}, {"completion", "bash", "extra"}} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			var out bytes.Buffer
+			if err := execute(args, &out); err == nil {
+				t.Fatalf("accepted %v", args)
+			}
+		})
+	}
+}
+
+func TestCommandAndFlagCompletion(t *testing.T) {
+	for _, tc := range []struct {
+		prefix, want string
+	}{
+		{"comp", "completion"},
+		{"--mo", "--mode"},
+		{"--render", "--render-mode"},
+		{"--wa", "--wad"},
+	} {
+		t.Run(tc.prefix, func(t *testing.T) {
+			var out bytes.Buffer
+			if err := execute([]string{"__complete", tc.prefix}, &out); err != nil {
+				t.Fatal(err)
+			}
+			for _, line := range strings.Split(out.String(), "\n") {
+				value, _, _ := strings.Cut(line, "\t")
+				if value == tc.want {
+					return
+				}
+			}
+			t.Fatalf("missing %q in completions: %q", tc.want, out.String())
+		})
+	}
+}
+
+func TestFlagValueCompletion(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		args      []string
+		want      []string
+		directive cobra.ShellCompDirective
+		described bool
+	}{
+		{"mode", []string{"--mode", ""}, []string{"choco", "terminal", "hybrid"}, cobra.ShellCompDirectiveNoFileComp, true},
+		{"mode prefix", []string{"--mode", "te"}, []string{"terminal"}, cobra.ShellCompDirectiveNoFileComp, true},
+		{"mode equals", []string{"--mode=hy"}, []string{"hybrid"}, cobra.ShellCompDirectiveNoFileComp, true},
+		{"mode unknown", []string{"--mode", "bad"}, nil, cobra.ShellCompDirectiveNoFileComp, true},
+		{"render mode", []string{"--render-mode", ""}, []string{"half", "quad", "six"}, cobra.ShellCompDirectiveNoFileComp, true},
+		{"render prefix", []string{"--render-mode", "q"}, []string{"quad"}, cobra.ShellCompDirectiveNoFileComp, true},
+		{"render equals", []string{"--render-mode=si"}, []string{"six"}, cobra.ShellCompDirectiveNoFileComp, true},
+		{"render unknown", []string{"--render-mode", "bad"}, nil, cobra.ShellCompDirectiveNoFileComp, true},
+		{"wad", []string{"--wad", ""}, []string{"wad", "WAD"}, cobra.ShellCompDirectiveFilterFileExt, false},
+		{"wad path", []string{"--wad", "maps/DO"}, []string{"wad", "WAD"}, cobra.ShellCompDirectiveFilterFileExt, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out bytes.Buffer
+			if err := execute(append([]string{"__complete"}, tc.args...), &out); err != nil {
+				t.Fatal(err)
+			}
+			lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
+			if got, want := lines[len(lines)-1], fmt.Sprintf(":%d", tc.directive); got != want {
+				t.Fatalf("directive = %q, want %q; output: %q", got, want, out.String())
+			}
+			var values []string
+			for _, line := range lines[:len(lines)-1] {
+				value, description, ok := strings.Cut(line, "\t")
+				if tc.described && (!ok || description == "") {
+					t.Errorf("missing description for %q", value)
+				}
+				values = append(values, value)
+			}
+			if !slices.Equal(values, tc.want) {
+				t.Errorf("values = %v, want %v", values, tc.want)
+			}
+		})
+	}
+}
+
+func TestRootStillRunsGame(t *testing.T) {
+	// A missing shim proves dispatch reaches the game without launching Doom.
+	t.Chdir(t.TempDir())
+	for _, args := range [][]string{nil, {"--mode=terminal", "--render-mode=six", "--fps=60"}} {
+		var out bytes.Buffer
+		err := execute(args, &out)
+		if err == nil || !strings.Contains(err.Error(), "capture shim") {
+			t.Errorf("execute(%v) = %v, want game startup error", args, err)
 		}
 	}
 }

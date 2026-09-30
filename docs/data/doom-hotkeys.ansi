@@ -1,0 +1,4 @@
+[1;1H[Game canvas fitted to terminal width and height]
+[2;1H[When info is enabled, reserve one row beneath the canvas]
+[3;1HFPS 35.0/35 | half | 80x22 cells | rendered 70 capture 72 skipped 2 | half-block scale 0.25x0.22
+[4;1H[Clip status to terminal width. Hide info when terminal height is one row.]

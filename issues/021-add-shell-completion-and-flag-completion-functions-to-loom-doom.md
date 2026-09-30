@@ -1,6 +1,6 @@
 # 021 — Add shell completion and flag completion functions to loom-doom
 
-**Status**: Open
+**Status**: Closed — Implemented loom-doom shell completion and flag completion functions with unit tests
 **Priority**: P2 (Medium)
 **Severity**: Normal
 **Category**: Feature

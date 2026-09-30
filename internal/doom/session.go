@@ -17,12 +17,54 @@ func RunSession(ctx context.Context, runner Runner, renderer Renderer, fps int) 
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	keys, closeInput, err := openKeyboard(ctx, renderer.In, cancel)
+	mode := runner.Mode
+	if mode == "" {
+		mode = "choco"
+	}
+	if mode != "choco" && mode != "terminal" && mode != "hybrid" {
+		return fmt.Errorf("invalid Doom input mode %q", mode)
+	}
+	var translator *inputTranslator
+	if mode != "choco" {
+		// Each session owns a fresh object; never reset another game's queue.
+		file, err := os.CreateTemp("/dev/shm", "loom_doom_input_*")
+		if err != nil {
+			return err
+		}
+		path := file.Name()
+		if err := file.Close(); err != nil {
+			os.Remove(path)
+			return err
+		}
+		if err := os.Remove(path); err != nil {
+			return err
+		}
+		queue, err := createInputQueue(path)
+		if err != nil {
+			return err
+		}
+		defer func() { result = errors.Join(result, queue.close()) }()
+		runner.Env = append(runner.Env, "LOOM_DOOM_INPUT_SHM="+path, "LOOM_DOOM_INPUT_MODE="+mode)
+		translator = &inputTranslator{mode: mode, emit: queue.push}
+	}
+	keys, closeInput, err := openKeyboard(ctx, renderer.In, cancel, translator)
 	if err != nil {
 		return err
 	}
 	defer func() { result = errors.Join(result, closeInput()) }()
 	renderer.keys = keys
+	if mode == "terminal" && keys != nil {
+		out := renderer.Out
+		if out == nil {
+			out = os.Stdout
+		}
+		// Request disambiguation and press/repeat/release reports. Terminals
+		// without Kitty support ignore this and use bounded legacy presses.
+		if _, err := out.WriteString("\x1b[>11u\x1b[?u"); err != nil {
+			return err
+		}
+		defer func() { _, err := out.WriteString("\x1b[<u"); result = errors.Join(result, err) }()
+	}
 	// The terminal reader is the sole consumer of stdin. Doom receives native
 	// window input through SDL, and must not steal our terminal hotkeys.
 	runner.Stdin = nil

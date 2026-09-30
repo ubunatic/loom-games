@@ -340,9 +340,9 @@ func (s *renderState) handleKey(key byte) {
 
 func mouseTracking(enabled bool) string {
 	if enabled {
-		return "\x1b[?1000h\x1b[?1006h"
+		return "\x1b[?1000h\x1b[?1003h\x1b[?1006h"
 	}
-	return "\x1b[?1000l\x1b[?1006l"
+	return "\x1b[?1000l\x1b[?1003l\x1b[?1006l"
 }
 
 func (s renderState) viewport(width, height, cols, rows int) viewport {

@@ -7,7 +7,118 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 )
+
+func TestShimInputIPCAndInterception(t *testing.T) {
+	_, file, _, _ := runtime.Caller(0)
+	dir := t.TempDir()
+	q, err := createInputQueue(filepath.Join(dir, "input"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.close()
+	p := inputTranslator{mode: "terminal", emit: q.push}
+	if err := p.key('w', 1, 0, true, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	p.toggleMouse()
+	for _, seq := range []string{"\x1b[<0;10;20M", "\x1b[<32;13;18M", "\x1b[<0;13;18m"} {
+		if err := p.sequence(seq, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	source := filepath.Join(dir, "input.c")
+	program := fmt.Sprintf(shimInputHarness, filepath.Join(filepath.Dir(file), "../../doom/shim/loomdoom_shim.c"))
+	if err := os.WriteFile(source, []byte(program), 0600); err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(dir, "input-test")
+	if output, err := exec.Command("cc", "-std=c11", "-Wall", "-Wextra", "-Werror", source, "-ldl", "-lrt", "-lpthread", "-o", bin).CombinedOutput(); err != nil {
+		t.Fatalf("compile input harness: %v\n%s", err, output)
+	}
+	cmd := exec.Command(bin)
+	cmd.Env = append(os.Environ(), "LOOM_DOOM_INPUT_SHM="+q.file.Name())
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("input harness: %v\n%s", err, output)
+	}
+}
+
+const shimInputHarness = `
+#define _GNU_SOURCE
+#include <assert.h>
+#define constructor unused
+#define destructor unused
+static void *fake_dlsym(void *, const char *);
+#define dlsym fake_dlsym
+#include %q
+#undef dlsym
+static int polls, peeps, adds, relative_mode = -1, window_grab = -1;
+static uint32_t fake_flags(SDL_Window *w) { (void)w; return 0x40; }
+static int fake_relative(SDL_bool enabled) { relative_mode = enabled; return 0; }
+static void fake_grab(SDL_Window *w, SDL_bool grabbed) { (void)w; window_grab = grabbed; }
+static int fake_poll(SDL_Event *e) {
+    ++polls;
+    if (e) { memset(e, 0, sizeof(*e)); e->type = 0x200; e->bytes[12] = 13; }
+    return 1;
+}
+static int fake_peep(SDL_Event *e, int n, int action, uint32_t min, uint32_t max) {
+    (void)e; (void)n; (void)min; (void)max;
+    ++peeps;
+    if (action == 0) ++adds;
+    return 0;
+}
+static uint32_t fake_mouse(int *x, int *y) { *x = 7; *y = 8; return 4; }
+static void *fake_dlsym(void *h, const char *name) {
+    (void)h;
+    if (!strcmp(name, "SDL_PollEvent")) return (void *)fake_poll;
+    if (!strcmp(name, "SDL_PeepEvents")) return (void *)fake_peep;
+    if (!strcmp(name, "SDL_GetRelativeMouseState")) return (void *)fake_mouse;
+    if (!strcmp(name, "SDL_GetWindowFlags")) return (void *)fake_flags;
+    if (!strcmp(name, "SDL_SetRelativeMouseMode")) return (void *)fake_relative;
+    if (!strcmp(name, "SDL_SetWindowGrab")) return (void *)fake_grab;
+    return NULL;
+}
+int main(void) {
+    SDL_Event e[4];
+    assert(SDL_GetWindowFlags(NULL) == 0x200);
+    assert(setenv("LOOM_DOOM_INPUT_MODE", "hybrid", 1) == 0);
+    SDL_SetRelativeMouseMode(1); SDL_SetWindowGrab(NULL, 1);
+    assert(relative_mode == 0 && window_grab == 0);
+    /* NULL polling is a non-consuming query. */
+    assert(SDL_PollEvent(NULL) == 1 && polls == 0);
+    assert(SDL_PeepEvents(e, 1, 1, 0x300, 0x301) == 1);
+    assert(e[0].type == 0x300 && event_word(e, 16) == 26 && event_word(e, 20) == 'w');
+    assert(e[0].bytes[12] == 1 && peeps == 0);
+    /* Range GET skips but retains the key for a later Poll. */
+    assert(SDL_PeepEvents(e, 1, 2, 0x401, 0x402) == 1 && e[0].type == 0x401);
+    assert(SDL_PollEvent(e) == 1 && e[0].type == 0x300 && polls == 0);
+    assert(SDL_PeepEvents(NULL, 0, 2, 0x400, 0x402) == 2);
+    assert(SDL_PeepEvents(e, 2, 1, 0x400, 0x402) == 2);
+    assert(e[0].type == 0x400 && (int32_t)event_word(e, 28) == 3 && (int32_t)event_word(e, 32) == -2);
+    int x, y;
+    assert(SDL_GetRelativeMouseState(&x, &y) == 5 && x == 7 && y == 8);
+    assert(SDL_PollEvent(e) == 1 && e[0].type == 0x400);
+    assert(SDL_GetRelativeMouseState(&x, &y) == 5 && x == 10 && y == 6);
+    assert(SDL_GetRelativeMouseState(&x, &y) == 5 && x == 7 && y == 8);
+    assert(SDL_PeepEvents(e, 1, 2, 0x402, 0x402) == 1 && e[0].type == 0x402);
+    assert(SDL_GetRelativeMouseState(&x, &y) == 4);
+    assert(SDL_PollEvent(e) == 1 && polls == 1 && e[0].type == 0x200);
+    assert(e[0].bytes[12] == 12);
+    assert(SDL_PeepEvents(e, 1, 0, 0, UINT32_MAX) == 0 && adds == 1);
+    assert(atomic_load(&input_map->head) == atomic_load(&input_map->tail));
+    munmap(input_map, INPUT_BYTES);
+    input_map = NULL;
+    unsetenv("LOOM_DOOM_INPUT_SHM"); unsetenv("LOOM_DOOM_INPUT_MODE");
+    assert(SDL_GetWindowFlags(NULL) == 0x40);
+    SDL_SetRelativeMouseMode(1); SDL_SetWindowGrab(NULL, 1);
+    assert(relative_mode == 1 && window_grab == 1);
+    /* With injection disabled, native input remains intact. */
+    assert(SDL_PollEvent(e) == 1 && polls == 2);
+    assert(e[0].bytes[12] == 13);
+    return 0;
+}
+`
 
 // Exercise the actual shim with fake SDL functions and private buffers. No live
 // SDL window, SHM object, or user media is read or changed by this test.

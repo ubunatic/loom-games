@@ -2,19 +2,232 @@ package doom
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/unix"
 	"golang.org/x/term"
 )
+
+func TestInputKeyMappings(t *testing.T) {
+	for _, tc := range []struct{ code, scan, sym int }{
+		{'w', 26, 'w'}, {'a', 4, 'a'}, {'s', 22, 's'}, {'d', 7, 'd'},
+		{'Y', 28, 'y'}, {'N', 17, 'n'}, {32, 44, 32}, {13, 40, 13}, {27, 41, 27}, {9, 43, 9},
+		{57350, 80, 1<<30 | 80}, {57351, 79, 1<<30 | 79}, {57352, 82, 1<<30 | 82}, {57353, 81, 1<<30 | 81},
+		{57441, 225, 1<<30 | 225}, {57442, 224, 1<<30 | 224}, {57443, 226, 1<<30 | 226},
+		{'1', 30, '1'}, {'2', 31, '2'}, {'3', 32, '3'}, {'4', 33, '4'}, {'5', 34, '5'}, {'6', 35, '6'}, {'7', 36, '7'},
+	} {
+		if scan, sym := keyMapping(tc.code); scan != tc.scan || sym != tc.sym {
+			t.Errorf("code %d: %d/%d, want %d/%d", tc.code, scan, sym, tc.scan, tc.sym)
+		}
+	}
+}
+
+func TestInputQueueSerializationAndWrap(t *testing.T) {
+	q, err := createInputQueue(filepath.Join(t.TempDir(), "input"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.close()
+	head := (*uint32)(unsafe.Pointer(&q.mapped[0]))
+	tail := (*uint32)(unsafe.Pointer(&q.mapped[4]))
+	atomic.StoreUint32(head, ^uint32(0)-1)
+	atomic.StoreUint32(tail, ^uint32(0)-1)
+	e := sdlEvent{}
+	e.put(0, 0x300)
+	e[12] = 1
+	e.put(16, 26)
+	e.put(20, 'w')
+	for i := 0; i < inputCapacity; i++ {
+		if err := q.push(e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := q.push(e); err == nil {
+		t.Fatal("overwrote full queue")
+	}
+	if got := atomic.LoadUint32(head); got != inputCapacity-2 {
+		t.Fatalf("wrapped head %d", got)
+	}
+	offset := 64 + (inputCapacity-2)*56
+	if !reflect.DeepEqual(q.mapped[offset:offset+56], e[:]) {
+		t.Fatal("event bytes differ")
+	}
+	atomic.AddUint32(tail, 1)
+	if err := q.push(e); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestInputTranslationTimingKittyAndModes(t *testing.T) {
+	for _, mode := range []string{"choco", "terminal", "hybrid"} {
+		t.Run(mode, func(t *testing.T) {
+			var events []sdlEvent
+			p := inputTranslator{mode: mode, emit: func(e sdlEvent) error { events = append(events, e); return nil }}
+			now := time.Now()
+			if err := p.key('s', 1, 0, false, now); err != nil {
+				t.Fatal(err)
+			}
+			p.expire(now.Add(74 * time.Millisecond))
+			if mode != "terminal" {
+				if len(events) != 0 {
+					t.Fatal("native keyboard mode injected key")
+				}
+				return
+			}
+			if len(events) != 1 || events[0][12] != 1 || binary.LittleEndian.Uint32(events[0][16:20]) != 22 {
+				t.Fatal("keydown missing")
+			}
+			p.key('s', 1, 0, false, now.Add(50*time.Millisecond))
+			p.expire(now.Add(100 * time.Millisecond))
+			if len(events) != 2 || events[1][13] != 1 {
+				t.Fatal("repeat did not extend press")
+			}
+			p.expire(now.Add(125 * time.Millisecond))
+			if len(events) != 3 || binary.LittleEndian.Uint32(events[2][:4]) != 0x301 || events[2][12] != 0 {
+				t.Fatal("release missing")
+			}
+			events = nil
+			p.sequence("\x1b[119;1:1u", now)
+			p.sequence("\x1b[119;1:2u", now)
+			p.expire(now.Add(time.Hour))
+			if len(events) != 2 {
+				t.Fatal("Kitty press expired")
+			}
+			p.sequence("\x1b[119;1:3u", now)
+			if len(events) != 3 || binary.LittleEndian.Uint32(events[2][:4]) != 0x301 {
+				t.Fatal("Kitty release missing")
+			}
+			events = nil
+			p.sequence("\x1b[1;5:1A", now)
+			p.sequence("\x1b[1;1:3A", now)
+			if len(events) != 4 || binary.LittleEndian.Uint32(events[0][16:20]) != 224 || binary.LittleEndian.Uint32(events[1][16:20]) != 82 {
+				t.Fatal("modified arrow/modifier pairing missing")
+			}
+			events = nil
+			p.sequence("\x1b[100u", now)
+			p.expire(now.Add(time.Second))
+			if len(events) != 2 || events[1][12] != 0 {
+				t.Fatal("CSI-u without release support left key held")
+			}
+			events = nil
+			p.sequence("\x1b[?11u", now)
+			p.sequence("\x1b[A", now)
+			p.expire(now.Add(time.Second))
+			if len(events) != 1 {
+				t.Fatal("negotiated Kitty arrow expired")
+			}
+			p.sequence("\x1b[1;1:3A", now)
+			if len(events) != 2 || events[1][12] != 0 {
+				t.Fatal("negotiated arrow not released")
+			}
+		})
+	}
+}
+
+func TestInputMouseTranslation(t *testing.T) {
+	for _, mode := range []string{"choco", "terminal", "hybrid"} {
+		t.Run(mode, func(t *testing.T) {
+			var events []sdlEvent
+			p := inputTranslator{mode: mode, emit: func(e sdlEvent) error { events = append(events, e); return nil }}
+			now := time.Now()
+			p.sequence("\x1b[<0;10;20M", now)
+			if len(events) != 0 {
+				t.Fatal("mouse injected while disabled")
+			}
+			p.toggleMouse()
+			for _, seq := range []string{"\x1b[<0;10;20M", "\x1b[<32;13;18M", "\x1b[<0;13;18m", "\x1b[<2;13;18M"} {
+				if err := p.sequence(seq, now); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if mode == "choco" {
+				if len(events) != 0 {
+					t.Fatal("native mode injected mouse")
+				}
+				return
+			}
+			if len(events) != 4 || events[0][16] != 1 || events[3][16] != 3 {
+				t.Fatal("mouse buttons missing")
+			}
+			if int32(binary.LittleEndian.Uint32(events[1][28:32])) != 3 || int32(binary.LittleEndian.Uint32(events[1][32:36])) != -2 {
+				t.Fatal("relative motion wrong")
+			}
+			p.toggleMouse()
+			if len(events) != 5 || binary.LittleEndian.Uint32(events[4][:4]) != 0x402 {
+				t.Fatal("toggle left button held")
+			}
+		})
+	}
+}
+
+func TestGameplayReaderPTY(t *testing.T) {
+	master, slave := testPTY(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	events := make(chan sdlEvent, 32)
+	p := &inputTranslator{mode: "terminal", emit: func(e sdlEvent) error { events <- e; return nil }}
+	keys, closeInput, err := openKeyboard(ctx, slave, cancel, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeInput()
+	master.Write([]byte("s\x1b[A\x1b"))
+	wantDown := map[int]bool{22: false, 82: false, 41: false}
+	wantUp := map[int]bool{22: false, 82: false, 41: false}
+	deadline := time.After(time.Second)
+	for count := 0; count < 6; count++ {
+		select {
+		case e := <-events:
+			scan := int(binary.LittleEndian.Uint32(e[16:20]))
+			if e[12] == 1 {
+				wantDown[scan] = true
+			} else {
+				wantUp[scan] = true
+			}
+		case <-deadline:
+			t.Fatal("incomplete timed presses")
+		}
+	}
+	for scan, down := range wantDown {
+		if !down || !wantUp[scan] {
+			t.Fatalf("unpaired key %d", scan)
+		}
+	}
+	select {
+	case k := <-keys:
+		t.Fatalf("gameplay leaked shortcut %q", k)
+	default:
+	}
+	master.Write([]byte("f\x1b[102;1:1u"))
+	for range 2 {
+		select {
+		case key := <-keys:
+			if key != 'f' {
+				t.Fatalf("fullwidth shortcut = %q", key)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("fullwidth shortcut lost")
+		}
+	}
+	master.Write([]byte("\x1b[109;1:1u\x1b[113;1:1u"))
+	select {
+	case <-ctx.Done():
+	case <-time.After(time.Second):
+		t.Fatal("Kitty quit failed")
+	}
+}
 
 func testPTY(t *testing.T) (*os.File, *os.File) {
 	t.Helper()

@@ -19,6 +19,12 @@ func TestRunnerHelper(t *testing.T) {
 	if path == "" {
 		return
 	}
+	if os.Getenv("LOOM_DOOM_TEST_ENV") == "1" {
+		if err := os.WriteFile(path, []byte(os.Getenv("SDL_VIDEODRIVER")+"\n"+os.Getenv("SDL_RENDER_DRIVER")), 0600); err != nil {
+			os.Exit(3)
+		}
+		os.Exit(0)
+	}
 	if os.Getenv("LOOM_DOOM_TEST_WAIT") == "1" {
 		signal.Ignore(syscall.SIGTERM)
 		if err := os.WriteFile(path, []byte(strconv.Itoa(os.Getpid())), 0600); err != nil {
@@ -33,6 +39,30 @@ func TestRunnerHelper(t *testing.T) {
 		os.Exit(3)
 	}
 	os.Exit(0)
+}
+
+func TestRunnerModeEnvironment(t *testing.T) {
+	for _, mode := range []string{"choco", "terminal", "hybrid"} {
+		t.Run(mode, func(t *testing.T) {
+			r, path := testRunner(t)
+			r.Mode = mode
+			r.Env = append(r.Env, "LOOM_DOOM_TEST_ENV=1", "SDL_VIDEODRIVER=x11", "SDL_RENDER_DRIVER=opengl")
+			if err := r.Run(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := "x11\nopengl"
+			if mode == "terminal" {
+				want = "dummy\nsoftware"
+			}
+			if string(data) != want {
+				t.Fatalf("mode %s environment %q, want %q", mode, data, want)
+			}
+		})
+	}
 }
 
 func testRunner(t *testing.T) (Runner, string) {

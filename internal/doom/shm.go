@@ -19,6 +19,54 @@ const (
 	shmSize       = shmHeaderSize + shmPixelSize
 )
 
+// Input IPC is a single-producer/single-consumer queue. Counters are monotonic
+// uint32 values; publishing head transfers ownership of a complete SDL2 event.
+const inputCapacity = 256
+const inputEventSize = 56
+const inputSHMSize = 64 + inputCapacity*inputEventSize
+
+type inputQueue struct {
+	file   *os.File
+	mapped []byte
+}
+
+func createInputQueue(path string) (*inputQueue, error) {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
+	if err != nil {
+		return nil, fmt.Errorf("create Doom input queue: %w", err)
+	}
+	if err = f.Truncate(inputSHMSize); err != nil {
+		f.Close()
+		os.Remove(path)
+		return nil, err
+	}
+	m, err := syscall.Mmap(int(f.Fd()), 0, inputSHMSize, syscall.PROT_READ|syscall.PROT_WRITE, syscall.MAP_SHARED)
+	if err != nil {
+		f.Close()
+		os.Remove(path)
+		return nil, err
+	}
+	return &inputQueue{f, m}, nil
+}
+
+func (q *inputQueue) push(event sdlEvent) error {
+	head := (*uint32)(unsafe.Pointer(&q.mapped[0]))
+	tail := (*uint32)(unsafe.Pointer(&q.mapped[4]))
+	h := atomic.LoadUint32(head)
+	if h-atomic.LoadUint32(tail) >= inputCapacity {
+		return fmt.Errorf("Doom input queue full")
+	}
+	offset := 64 + int(h%inputCapacity)*inputEventSize
+	copy(q.mapped[offset:offset+inputEventSize], event[:])
+	atomic.StoreUint32(head, h+1)
+	return nil
+}
+
+func (q *inputQueue) close() error {
+	path := q.file.Name()
+	return errors.Join(syscall.Munmap(q.mapped), q.file.Close(), os.Remove(path))
+}
+
 var (
 	ErrUninitialized = errors.New("doom shared memory is not initialized")
 	ErrTornFrame     = errors.New("doom shared memory frame changed while reading")

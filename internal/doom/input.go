@@ -2,9 +2,12 @@ package doom
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -14,7 +17,7 @@ import (
 
 // openKeyboard owns terminal input for the session. Polling bounds shutdown
 // latency without closing stdin or leaving a blocked reader behind.
-func openKeyboard(ctx context.Context, in *os.File, cancel context.CancelFunc) (<-chan byte, func() error, error) {
+func openKeyboard(ctx context.Context, in *os.File, cancel context.CancelFunc, options ...*inputTranslator) (<-chan byte, func() error, error) {
 	if in == nil {
 		in = os.Stdin
 	}
@@ -33,7 +36,7 @@ func openKeyboard(ctx context.Context, in *os.File, cancel context.CancelFunc) (
 	go func() {
 		defer close(done)
 		defer close(keys)
-		readErr = readKeys(inputCtx, fd, keys, cancel)
+		readErr = readKeys(inputCtx, fd, keys, cancel, options...)
 		if readErr != nil {
 			cancel()
 		}
@@ -51,13 +54,43 @@ func openKeyboard(ctx context.Context, in *os.File, cancel context.CancelFunc) (
 	return keys, closeInput, nil
 }
 
-func readKeys(ctx context.Context, fd int, keys chan<- byte, cancel context.CancelFunc) error {
+func readKeys(ctx context.Context, fd int, keys chan<- byte, cancel context.CancelFunc, options ...*inputTranslator) error {
+	var translator *inputTranslator
+	if len(options) > 0 {
+		translator = options[0]
+	}
+	if translator != nil {
+		translator.shortcut = func(key byte) error {
+			if key == 'q' || key == 'Q' || key == 3 {
+				cancel()
+				return nil
+			}
+			select {
+			case keys <- key:
+				if key == 'm' || key == 'M' {
+					return translator.toggleMouse()
+				}
+			default:
+			}
+			return nil
+		}
+	}
 	poll := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}
 	var buf [1]byte
 	var sequence []byte
 	var sequenceAt time.Time
 	for ctx.Err() == nil {
+		if translator != nil {
+			if err := translator.expire(time.Now()); err != nil {
+				return err
+			}
+		}
 		if len(sequence) > 0 && time.Since(sequenceAt) > 100*time.Millisecond {
+			if translator != nil && len(sequence) == 1 {
+				if err := translator.key(27, 1, 0, false, time.Now()); err != nil {
+					return err
+				}
+			}
 			sequence = nil
 		}
 		n, err := unix.Poll(poll, 20)
@@ -97,16 +130,51 @@ func readKeys(ctx context.Context, fd int, keys chan<- byte, cancel context.Canc
 			sequence = append(sequence, key)
 			if len(sequence) == 2 && key != '[' && key != 'O' {
 				sequence = nil
+				if translator != nil && translator.mode == "terminal" && key != 'q' && key != 'Q' {
+					if err := translator.key(int(key), 1, 2, false, time.Now()); err != nil {
+						return err
+					}
+					continue
+				}
 			} else {
 				if len(sequence) > 2 && key >= 0x40 && key <= 0x7e {
 					if string(sequence) == "\x1b[21~" {
 						cancel()
 						return nil
 					}
+					if translator != nil {
+						if err := translator.sequence(string(sequence), time.Now()); err != nil {
+							return err
+						}
+					}
 					sequence = nil
 				}
 				if len(sequence) > 64 {
 					sequence = nil
+				}
+				continue
+			}
+		}
+		if translator != nil && key != 0x1b {
+			if key == 'm' || key == 'M' {
+				if err := translator.shortcut(key); err != nil {
+					return err
+				}
+				continue
+			} else if translator.mode == "terminal" && !strings.ContainsRune("qQrRiIcCfF", rune(key)) {
+				code, mods := int(key), 0
+				if code == 0 {
+					code, mods = 32, 4
+				}
+				if code >= 'A' && code <= 'Z' {
+					mods = 1
+				}
+				if code > 0 && code < 27 && code != 9 && code != 13 {
+					code += 96
+					mods = 4
+				}
+				if err := translator.key(code, 1, mods, false, time.Now()); err != nil {
+					return err
 				}
 				continue
 			}
@@ -125,6 +193,305 @@ func readKeys(ctx context.Context, fd int, keys chan<- byte, cancel context.Canc
 			default:
 			}
 		}
+	}
+	return nil
+}
+
+// sdlEvent is SDL2's 56-byte event union, serialized explicitly to avoid Go/C
+// struct padding differences. SDL's scancode values are part of its stable ABI.
+type sdlEvent [inputEventSize]byte
+
+func (e *sdlEvent) put(offset int, value int) {
+	binary.LittleEndian.PutUint32(e[offset:offset+4], uint32(value))
+}
+
+func keyMapping(code int) (scan, sym int) {
+	if code >= 'A' && code <= 'Z' {
+		code += 'a' - 'A'
+	}
+	if code >= 'a' && code <= 'z' {
+		return code - 'a' + 4, code
+	}
+	if code >= '1' && code <= '9' {
+		return code - '1' + 30, code
+	}
+	switch code {
+	case 13:
+		return 40, 13
+	case 27:
+		return 41, 27
+	case 9:
+		return 43, 9
+	case 32:
+		return 44, 32
+	case 57350:
+		scan = 80 // Kitty left
+	case 57351:
+		scan = 79
+	case 57352:
+		scan = 82
+	case 57353:
+		scan = 81
+	case 57441:
+		scan = 225 // left shift
+	case 57442:
+		scan = 224 // left control
+	case 57443:
+		scan = 226 // left alt
+	default:
+		return 0, 0
+	}
+	return scan, 1<<30 | scan
+}
+
+type heldKey struct {
+	event    sdlEvent
+	deadline time.Time
+}
+type inputTranslator struct {
+	mode         string
+	emit         func(sdlEvent) error
+	held         map[int]heldKey
+	mouse        bool
+	x, y         int
+	position     bool
+	buttons      uint32
+	shortcut     func(byte) error
+	kittyReports bool
+}
+
+func (p *inputTranslator) key(code, action, mods int, kitty bool, now time.Time) error {
+	if p.mode != "terminal" {
+		return nil
+	}
+	scan, sym := keyMapping(code)
+	if scan == 0 {
+		return nil
+	}
+	if p.held == nil {
+		p.held = make(map[int]heldKey)
+	}
+	// Doom reads modifier keys by scancode, so terminal modifier bits must
+	// also become paired modifier events, not just keysym metadata.
+	if scan < 224 || scan > 226 {
+		for _, modifier := range []struct{ bit, code, scan int }{{1, 57441, 225}, {2, 57443, 226}, {4, 57442, 224}} {
+			_, held := p.held[modifier.scan]
+			if mods&modifier.bit != 0 {
+				if err := p.key(modifier.code, 1, 0, kitty, now); err != nil {
+					return err
+				}
+			} else if held && kitty {
+				if err := p.key(modifier.code, 3, 0, true, now); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	e := sdlEvent{}
+	e.put(0, 0x300)
+	e[12] = 1
+	e.put(16, scan)
+	e.put(20, sym)
+	var sdlMods uint16
+	if mods&1 != 0 {
+		sdlMods |= 3
+	}
+	if mods&2 != 0 {
+		sdlMods |= 0x300
+	}
+	if mods&4 != 0 {
+		sdlMods |= 0xc0
+	}
+	binary.LittleEndian.PutUint16(e[24:26], sdlMods)
+	if action == 3 {
+		e.put(0, 0x301)
+		e[12] = 0
+		if err := p.emit(e); err != nil {
+			return err
+		}
+		delete(p.held, scan)
+		return nil
+	}
+	if _, exists := p.held[scan]; exists {
+		e[13] = 1
+	}
+	if err := p.emit(e); err != nil {
+		return err
+	}
+	deadline := time.Time{}
+	if !kitty {
+		deadline = now.Add(75 * time.Millisecond)
+	}
+	p.held[scan] = heldKey{e, deadline}
+	return nil
+}
+
+func (p *inputTranslator) expire(now time.Time) error {
+	for scan, held := range p.held {
+		if !held.deadline.IsZero() && !now.Before(held.deadline) {
+			e := held.event
+			e.put(0, 0x301)
+			e[12], e[13] = 0, 0
+			if err := p.emit(e); err != nil {
+				return err
+			}
+			delete(p.held, scan)
+		}
+	}
+	return nil
+}
+
+func (p *inputTranslator) toggleMouse() error {
+	p.mouse = !p.mouse
+	p.position = false
+	if !p.mouse {
+		for _, button := range []int{1, 3} {
+			if p.buttons&(1<<uint(button-1)) != 0 {
+				e := sdlEvent{}
+				e.put(0, 0x402)
+				e[16] = byte(button)
+				if err := p.emit(e); err != nil {
+					return err
+				}
+			}
+		}
+		p.buttons = 0
+	}
+	return nil
+}
+
+func (p *inputTranslator) sequence(seq string, now time.Time) error {
+	if strings.HasPrefix(seq, "\x1b[?") && strings.HasSuffix(seq, "u") {
+		flags, err := strconv.Atoi(seq[3 : len(seq)-1])
+		if err == nil {
+			p.kittyReports = flags&2 != 0
+		}
+		return nil
+	}
+	if strings.HasPrefix(seq, "\x1b[<") {
+		if !p.mouse || p.mode == "choco" {
+			return nil
+		}
+		parts := strings.Split(seq[3:len(seq)-1], ";")
+		if len(parts) != 3 {
+			return nil
+		}
+		b, err := strconv.Atoi(parts[0])
+		if err != nil {
+			return nil
+		}
+		x, err := strconv.Atoi(parts[1])
+		if err != nil || x < 1 || x > 32767 {
+			return nil
+		}
+		y, err := strconv.Atoi(parts[2])
+		if err != nil || y < 1 || y > 32767 {
+			return nil
+		}
+		if p.position && (x != p.x || y != p.y) {
+			e := sdlEvent{}
+			e.put(0, 0x400)
+			e.put(16, int(p.buttons))
+			e.put(28, x-p.x)
+			e.put(32, y-p.y)
+			if err := p.emit(e); err != nil {
+				return err
+			}
+		}
+		p.x, p.y, p.position = x, y, true
+		if b&32 != 0 || b&64 != 0 || b&3 == 3 {
+			return nil
+		}
+		button := (b & 3) + 1
+		if button != 1 && button != 3 {
+			return nil
+		}
+		e := sdlEvent{}
+		e.put(0, 0x401)
+		e[16], e[17], e[18] = byte(button), 1, 1
+		mask := uint32(1) << uint(button-1)
+		if seq[len(seq)-1] == 'm' {
+			e.put(0, 0x402)
+			e[17] = 0
+			p.buttons &^= mask
+		} else {
+			p.buttons |= mask
+		}
+		e.put(20, x)
+		e.put(24, y)
+		return p.emit(e)
+	}
+	if strings.HasSuffix(seq, "u") {
+		parts := strings.Split(seq[2:len(seq)-1], ";")
+		code, err := strconv.Atoi(strings.Split(parts[0], ":")[0])
+		if err != nil {
+			return nil
+		}
+		mods, action, kitty := 0, 1, p.kittyReports
+		if len(parts) > 1 {
+			fields := strings.Split(parts[1], ":")
+			m, err := strconv.Atoi(fields[0])
+			if err != nil || m < 1 {
+				return nil
+			}
+			mods = m - 1
+			if len(fields) > 1 {
+				kitty = true
+				action, err = strconv.Atoi(fields[1])
+				if err != nil || action < 1 || action > 3 {
+					return nil
+				}
+			}
+		}
+		if code == 57373 || code == 99 && mods&4 != 0 {
+			if action != 3 && p.shortcut != nil {
+				return p.shortcut(3)
+			}
+			return nil
+		}
+		if code < 128 && strings.ContainsRune("qQrRiIcCfFmM", rune(code)) || p.mode != "terminal" && code < 128 {
+			if action == 1 && p.shortcut != nil {
+				return p.shortcut(byte(code))
+			}
+			return nil
+		}
+		return p.key(code, action, mods, kitty, now)
+	}
+	if len(seq) >= 3 && (seq[1] == '[' || seq[1] == 'O') {
+		code := 0
+		switch seq[len(seq)-1] {
+		case 'A':
+			code = 57352
+		case 'B':
+			code = 57353
+		case 'C':
+			code = 57351
+		case 'D':
+			code = 57350
+		}
+		mods, action, kitty := 0, 1, p.kittyReports
+		parts := strings.Split(seq[2:len(seq)-1], ";")
+		if len(parts) == 2 {
+			fields := strings.Split(parts[1], ":")
+			m, err := strconv.Atoi(fields[0])
+			if err == nil && m > 0 {
+				mods = m - 1
+			}
+			if len(fields) == 2 {
+				action, err = strconv.Atoi(fields[1])
+				if err != nil || action < 1 || action > 3 {
+					return nil
+				}
+				kitty = true
+			}
+		}
+		if seq[len(seq)-1] == '~' && parts[0] == "21" {
+			if action != 3 && p.shortcut != nil {
+				return p.shortcut(3)
+			}
+			return nil
+		}
+		return p.key(code, action, mods, kitty, now)
 	}
 	return nil
 }

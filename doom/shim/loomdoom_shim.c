@@ -29,6 +29,179 @@ typedef struct SDL_Rect { int x, y, w, h; } SDL_Rect;
 typedef int SDL_bool;
 typedef uint32_t SDL_PixelFormatEnum;
 
+/* SDL2 ABI: the event union is 56 bytes on supported Linux platforms. */
+typedef union SDL_Event {
+    uint32_t type;
+    uint64_t alignment;
+    unsigned char bytes[56];
+} SDL_Event;
+
+#define INPUT_CAPACITY 256u
+#define INPUT_BYTES (64u + INPUT_CAPACITY * 56u)
+typedef struct {
+    _Atomic uint32_t head, tail;
+    unsigned char reserved[56];
+    SDL_Event events[INPUT_CAPACITY];
+} input_ring;
+_Static_assert(sizeof(input_ring) == INPUT_BYTES, "input ring ABI");
+
+static input_ring *input_map;
+static int input_initialized;
+static pthread_mutex_t input_lock = PTHREAD_MUTEX_INITIALIZER;
+static SDL_Event pending_input[INPUT_CAPACITY];
+static unsigned pending_count;
+static int32_t input_dx, input_dy;
+static uint32_t input_buttons;
+
+static int terminal_input_active(void);
+
+static void input_window_event(SDL_Event *event) {
+    if (!event || event->type != 0x200 || !terminal_input_active()) return;
+    /* Doom also updates its focus directly from window events. */
+    if (event->bytes[12] == 13) event->bytes[12] = 12; /* lost -> gained */
+    if (event->bytes[12] == 7) event->bytes[12] = 9;   /* minimized -> restored */
+}
+
+static uint32_t event_word(const SDL_Event *event, unsigned offset) {
+    uint32_t value;
+    memcpy(&value, event->bytes + offset, sizeof(value));
+    return value;
+}
+
+/* The producer supplies a private POSIX SHM path; no native-only session
+   opens a stale queue left by a previous terminal game. */
+static void load_input(void) {
+    if (!input_initialized) {
+        input_initialized = 1;
+        const char *path = getenv("LOOM_DOOM_INPUT_SHM");
+        if (path && *path) {
+            int fd = open(path, O_RDWR | O_CLOEXEC);
+            struct stat st;
+            if (fd >= 0 && fstat(fd, &st) == 0 && st.st_size == INPUT_BYTES) {
+                void *map = mmap(NULL, INPUT_BYTES, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+                if (map != MAP_FAILED) input_map = map;
+            }
+            if (fd >= 0) close(fd);
+        }
+    }
+    if (!input_map) return;
+    uint32_t tail = atomic_load_explicit(&input_map->tail, memory_order_relaxed);
+    uint32_t head = atomic_load_explicit(&input_map->head, memory_order_acquire);
+    if (head - tail > INPUT_CAPACITY) return;
+    while (tail != head && pending_count < INPUT_CAPACITY) {
+        pending_input[pending_count++] = input_map->events[tail % INPUT_CAPACITY];
+        ++tail;
+    }
+    atomic_store_explicit(&input_map->tail, tail, memory_order_release);
+}
+
+static void consume_input(unsigned index) {
+    SDL_Event *event = &pending_input[index];
+    if (event->type == 0x400) {
+        /* Unsigned addition gives defined wraparound even for extreme reports. */
+        input_dx = (int32_t)((uint32_t)input_dx + event_word(event, 28));
+        input_dy = (int32_t)((uint32_t)input_dy + event_word(event, 32));
+    } else if ((event->type == 0x401 || event->type == 0x402) &&
+               (event->bytes[16] == 1 || event->bytes[16] == 3)) {
+        uint32_t mask = 1u << (event->bytes[16] - 1u);
+        if (event->type == 0x401) input_buttons |= mask;
+        else input_buttons &= ~mask;
+    }
+    --pending_count;
+    memmove(pending_input + index, pending_input + index + 1,
+            (pending_count - index) * sizeof(SDL_Event));
+}
+
+int SDL_PollEvent(SDL_Event *event) {
+    static int (*real_fn)(SDL_Event *);
+    if (!real_fn) real_fn = (int (*)(SDL_Event *))dlsym(RTLD_NEXT, "SDL_PollEvent");
+    pthread_mutex_lock(&input_lock);
+    load_input();
+    if (pending_count) {
+        if (event) { *event = pending_input[0]; consume_input(0); }
+        pthread_mutex_unlock(&input_lock);
+        return 1;
+    }
+    pthread_mutex_unlock(&input_lock);
+    int result = real_fn ? real_fn(event) : 0;
+    if (result > 0) input_window_event(event);
+    return result;
+}
+
+int SDL_PeepEvents(SDL_Event *events, int numevents, int action, uint32_t minType, uint32_t maxType) {
+    static int (*real_fn)(SDL_Event *, int, int, uint32_t, uint32_t);
+    if (!real_fn) real_fn = (int (*)(SDL_Event *, int, int, uint32_t, uint32_t))dlsym(RTLD_NEXT, "SDL_PeepEvents");
+    if (action == 0 || numevents < 0 || minType > maxType)
+        return real_fn ? real_fn(events, numevents, action, minType, maxType) : -1;
+    if (action != 1 && action != 2) return -1;
+    pthread_mutex_lock(&input_lock);
+    load_input();
+    int count = 0;
+    for (unsigned i = 0; i < pending_count && (!events || count < numevents);) {
+        uint32_t type = pending_input[i].type;
+        if (type >= minType && type <= maxType) {
+            if (events) events[count] = pending_input[i];
+            ++count;
+            if (events && action == 2) { consume_input(i); continue; }
+        }
+        ++i;
+    }
+    pthread_mutex_unlock(&input_lock);
+    if (events && count == numevents) return count;
+    int native = real_fn ? real_fn(events ? events + count : NULL,
+                                   events ? numevents - count : numevents,
+                                   action, minType, maxType) : 0;
+    if (events && native > 0)
+        for (int i = 0; i < native; ++i) input_window_event(events + count + i);
+    return native < 0 ? (count ? count : native) : count + native;
+}
+
+uint32_t SDL_GetRelativeMouseState(int *x, int *y) {
+    static uint32_t (*real_fn)(int *, int *);
+    if (!real_fn) real_fn = (uint32_t (*)(int *, int *))dlsym(RTLD_NEXT, "SDL_GetRelativeMouseState");
+    int native_x = 0, native_y = 0;
+    uint32_t buttons = real_fn ? real_fn(&native_x, &native_y) : 0;
+    pthread_mutex_lock(&input_lock);
+    if (x) *x = (int32_t)((uint32_t)native_x + (uint32_t)input_dx);
+    if (y) *y = (int32_t)((uint32_t)native_y + (uint32_t)input_dy);
+    buttons |= input_buttons;
+    input_dx = input_dy = 0;
+    pthread_mutex_unlock(&input_lock);
+    return buttons;
+}
+
+static int terminal_input_active(void) {
+    const char *path = getenv("LOOM_DOOM_INPUT_SHM");
+    return path && *path;
+}
+
+/* Doom gates mouse processing on SDL window focus. Dummy windows have no
+   desktop focus; hybrid mouse input must also work while the terminal is active. */
+uint32_t SDL_GetWindowFlags(SDL_Window *window) {
+    static uint32_t (*real_fn)(SDL_Window *);
+    if (!real_fn) real_fn = (uint32_t (*)(SDL_Window *))dlsym(RTLD_NEXT, "SDL_GetWindowFlags");
+    uint32_t flags = real_fn ? real_fn(window) : 0;
+    if (terminal_input_active()) flags = (flags | 0x200u) & ~0x40u;
+    return flags;
+}
+
+/* Keep the pointer available to the terminal in hybrid mode. */
+int SDL_SetRelativeMouseMode(SDL_bool enabled) {
+    static int (*real_fn)(SDL_bool);
+    if (!real_fn) real_fn = (int (*)(SDL_bool))dlsym(RTLD_NEXT, "SDL_SetRelativeMouseMode");
+    const char *mode = getenv("LOOM_DOOM_INPUT_MODE");
+    if (mode && strcmp(mode, "hybrid") == 0) enabled = 0;
+    return real_fn ? real_fn(enabled) : 0;
+}
+
+void SDL_SetWindowGrab(SDL_Window *window, SDL_bool grabbed) {
+    static void (*real_fn)(SDL_Window *, SDL_bool);
+    if (!real_fn) real_fn = (void (*)(SDL_Window *, SDL_bool))dlsym(RTLD_NEXT, "SDL_SetWindowGrab");
+    const char *mode = getenv("LOOM_DOOM_INPUT_MODE");
+    if (mode && strcmp(mode, "hybrid") == 0) grabbed = 0;
+    if (real_fn) real_fn(window, grabbed);
+}
+
 enum {
     SDL_PIXELFORMAT_ARGB8888 = 0x16362004u,
     SDL_PIXELFORMAT_RGBA8888 = 0x16462004u,
@@ -89,6 +262,10 @@ static int dummy_video_driver(void) {
 }
 
 static void cleanup(void) {
+    pthread_mutex_lock(&input_lock);
+    if (input_map) munmap(input_map, INPUT_BYTES);
+    input_map = NULL;
+    pthread_mutex_unlock(&input_lock);
     pthread_mutex_lock(&capture_lock);
     if (shm_map && shm_map != MAP_FAILED) munmap(shm_map, SHM_BYTES);
     if (shm_fd >= 0) close(shm_fd);

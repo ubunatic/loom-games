@@ -15,6 +15,8 @@ import (
 
 // Runner configures and supervises Chocolate Doom.
 type Runner struct {
+	// Mode selects native, terminal, or hybrid input routing (empty means choco).
+	Mode   string
 	Binary string
 	WAD    string
 	Shim   string
@@ -64,6 +66,10 @@ func (r Runner) Run(ctx context.Context) error {
 		if ok && key != "LD_PRELOAD" {
 			cmd.Env = replaceEnv(cmd.Env, key, value)
 		}
+	}
+	if r.Mode == "terminal" {
+		cmd.Env = replaceEnv(cmd.Env, "SDL_VIDEODRIVER", "dummy")
+		cmd.Env = replaceEnv(cmd.Env, "SDL_RENDER_DRIVER", "software")
 	}
 	if slices.Contains(cmd.Env, "SDL_VIDEODRIVER=dummy") {
 		// Chocolate Doom uses the first occurrence of each size option. Remove

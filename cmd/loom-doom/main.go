@@ -39,14 +39,14 @@ func execute(args []string, out io.Writer) error {
 		}
 		ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
-		runner := doom.Runner{WAD: wad, Stdout: os.Stderr, Stderr: os.Stderr}
+		runner := doom.Runner{Mode: mode, WAD: wad, Stdout: os.Stderr, Stderr: os.Stderr}
 		if mode == "terminal" {
 			runner.Env = []string{"SDL_VIDEODRIVER=dummy", "SDL_RENDER_DRIVER=software"}
 		}
 		return doom.RunSession(ctx, runner, doom.Renderer{Out: os.Stdout, Mode: doom.RenderMode(renderMode), Color: doom.ColorMode(colorMode)}, fps)
 	}}
 	root.SetOut(out)
-	root.Long = root.Short + "\n\nTerminal hotkeys: r/R cycle half -> quad -> six; c/C cycle truecolor -> gray256 -> gray16 -> mono; m/M toggle mouse capture; i/I toggle render info; q/Q or Ctrl-C quit."
+	root.Long = root.Short + "\n\nTerminal hotkeys: r/R cycle half -> quad -> six; c/C cycle truecolor -> gray256 -> gray16 -> mono; m/M toggle mouse capture; i/I toggle render info; F10, q/Q or Ctrl-C quit. In terminal mode WASD, arrows, Space, Enter, Esc, Tab, 1-7, Y/N and modifiers go to Doom; s/S is gameplay input. Hybrid mode injects terminal mouse input and uses native window keyboard input."
 	root.SetArgs(args)
 	root.Flags().StringVar(&mode, "mode", "hybrid", "native window (choco), headless capture (terminal), or native window and terminal (hybrid)")
 	root.Flags().IntVar(&fps, "fps", 35, "terminal frame rate")

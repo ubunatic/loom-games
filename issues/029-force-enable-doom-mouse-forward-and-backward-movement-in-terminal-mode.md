@@ -1,6 +1,6 @@
 # 029 — Force-enable Doom mouse forward and backward movement in terminal mode
 
-**Status**: Open
+**Status**: Closed — Force-enabled vertical mouse movement (novert 0) in terminalConfig without mutating user persistent config, verified with unit tests, make check, and make install
 **Priority**: P2 (Medium)
 **Severity**: Normal
 **Category**: Feature

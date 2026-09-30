@@ -1,6 +1,6 @@
 # 034 — Embed libloomdoom.so and required assets in binary for standalone execution outside repo
 
-**Status**: Open
+**Status**: Closed — Embedded libloomdoom.so into loom-doom binary with automatic cache extraction and fallback order
 **Priority**: P1 (High)
 **Severity**: Normal
 **Category**: Feature / Portability

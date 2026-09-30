@@ -1,6 +1,6 @@
 # 027 — Force 320x200 resolution for Chocolate Doom backend in terminal mode
 
-**Status**: Open
+**Status**: Closed — Enforced 320x200 geometry and nogui in terminal mode with unit tests
 **Priority**: P2 (Medium)
 **Severity**: Normal
 **Category**: Feature

@@ -94,8 +94,10 @@ var (
 
 // View manages drawing the Snake game onto a loom.Canvas.
 type View struct {
-	spec   spec.SnakeSpec
-	engine *snake.Engine
+	spec     spec.SnakeSpec
+	engine   *snake.Engine
+	metrics  *loom.RenderMetrics
+	settings *settingsDialog
 }
 
 type renderingMode struct {
@@ -145,6 +147,9 @@ func (v *View) Draw(c *loom.Canvas, r loom.Rect) {
 	case snake.StateGameOver:
 		v.DrawGameOver(c, snap)
 	}
+	if v.settings != nil && v.settings.open {
+		v.drawSettingsOverlay(c)
+	}
 }
 
 // DrawTitle renders the Title screen matching docs/design/v0/snake-title.ansi.
@@ -172,43 +177,36 @@ func (v *View) DrawTitle(c *loom.Canvas, snap snake.Snapshot) {
 	c.Write(4, 4, "Classic Terminal Arcade Game", StyleTitleSub)
 
 	// Row 6 (Y=6): "    Difficulty:"
-	c.Write(4, 6, "Difficulty:", StyleHeading)
+	c.Write(4, 6, v.spec.UI.SettingsDifficulty+":", StyleHeading)
 
-	// Options
-	// Easy
-	easyMS := v.spec.SpeedDuration(v.spec.Rendering.Mode, snake.DifficultyEasy.String(), false) / time.Millisecond
-	if snap.Difficulty == snake.DifficultyEasy {
-		c.Write(4, 7, fmt.Sprintf("▶ [1] Easy     (%dms)", easyMS), StyleOptionActive)
-	} else {
-		c.Write(6, 7, fmt.Sprintf("[1] Easy     (%dms)", easyMS), StyleOptionNormal)
+	for i, option := range v.spec.Difficulty.Options {
+		if i >= max(0, layout.footerY-8) {
+			break
+		}
+		difficulty, _ := snake.ParseDifficulty(option.Name)
+		interval := v.spec.SpeedDuration(v.spec.Rendering.Mode, difficulty.String(), false) / time.Millisecond
+		marker := "  "
+		style := StyleOptionNormal
+		if snap.Difficulty == difficulty {
+			marker = "▶ "
+			style = StyleOptionActive
+		}
+		c.Write(4, 7+i, fmt.Sprintf("%s[%s] %s (%dms)", marker, option.Key, option.Label, interval), style)
 	}
 
-	// Normal
-	normalMS := v.spec.SpeedDuration(v.spec.Rendering.Mode, snake.DifficultyNormal.String(), false) / time.Millisecond
-	if snap.Difficulty == snake.DifficultyNormal {
-		c.Write(4, 8, fmt.Sprintf("▶ [2] Normal   (%dms)", normalMS), StyleOptionActive)
-	} else {
-		c.Write(6, 8, fmt.Sprintf("[2] Normal   (%dms)", normalMS), StyleOptionNormal)
-	}
-
-	// Hard
-	hardMS := v.spec.SpeedDuration(v.spec.Rendering.Mode, snake.DifficultyHard.String(), false) / time.Millisecond
-	if snap.Difficulty == snake.DifficultyHard {
-		c.Write(4, 9, fmt.Sprintf("▶ [3] Hard     (%dms)", hardMS), StyleOptionActive)
-	} else {
-		c.Write(6, 9, fmt.Sprintf("[3] Hard     (%dms)", hardMS), StyleOptionNormal)
-	}
-
-	// Row 11 (Y=11): "    Press [Space] or [Enter] to Start"
-	c.Write(4, 11, "Press [Space] or [Enter] to Start", StyleStartPrompt)
+	// Row 11 (Y=11): start prompt.
+	c.Write(4, 11, v.spec.UI.TitleStartPrompt, StyleStartPrompt)
 	// Row 12 (Y=12): "    Use [1-3] to pick speed"
-	c.Write(4, 12, "Use [1-3] to pick speed", StyleDimHelp)
+	c.Write(4, 12, v.uiText(v.spec.UI.DifficultyHint), StyleDimHelp)
+	if v.settings != nil && v.settings.err != "" {
+		c.Write(4, 15, v.spec.UI.SettingsSaveError+": "+v.settings.err, StyleDimHelp)
+	}
 
 	// Row 14 (Y=14): "    High Score: <N>"
-	c.Write(4, 14, fmt.Sprintf("High Score: %d", snap.HighScore), StyleHighScore)
+	c.Write(4, 14, fmt.Sprintf("%s: %d", v.spec.UI.HighScoreTitleLabel, snap.HighScore), StyleHighScore)
 
 	// Bottom key legend follows the arena.
-	footer := v.spec.UI.KeysLegendTitle
+	footer := v.uiText(v.spec.UI.KeysLegendTitle)
 	if len(footer) < totalCols {
 		footer += strings.Repeat(" ", totalCols-len(footer))
 	}
@@ -223,16 +221,7 @@ func (v *View) DrawGameplay(c *loom.Canvas, snap snake.Snapshot) {
 	// " Snake                               Score: 140   High: 850   Speed: Normal  "
 	// or "[PAUSED]" if paused
 	left := " Snake"
-	statusPart := fmt.Sprintf("Score: %-5d   High: %-5d   Speed: %s  ", snap.Score, snap.HighScore, snap.Difficulty.String())
-	if snap.State == snake.StatePaused {
-		statusPart = fmt.Sprintf("Score: %-5d   High: %-5d   [PAUSED]  ", snap.Score, snap.HighScore)
-	}
-	spaces := totalCols - len(left) - len(statusPart)
-	if spaces < 0 {
-		spaces = 0
-	}
-	topBarText := left + strings.Repeat(" ", spaces) + statusPart
-	c.Write(0, 0, topBarText, StyleBarHeader)
+	writeStatusHeader(c, left, v.gameplayStatus(snap, totalCols-loom.StringWidth(left)))
 
 	layout := v.gameplayLayout(c.Cols(), c.Rows(), snap)
 	c.DrawBorder(layout.arena, loom.BoxBorderStyleSharp, StyleBorder)
@@ -240,7 +229,7 @@ func (v *View) DrawGameplay(c *loom.Canvas, snap snake.Snapshot) {
 	v.drawSnake(c, snap)
 
 	// Bottom bar
-	footer := v.spec.UI.KeysLegendGameplay
+	footer := v.uiText(v.spec.UI.KeysLegendGameplay)
 	if len(footer) < totalCols {
 		footer += strings.Repeat(" ", totalCols-len(footer))
 	}
@@ -281,17 +270,8 @@ func (v *View) drawSnake(c *loom.Canvas, snap snake.Snapshot) {
 // DrawGameOver renders the game over modal overlay matching docs/design/v0/snake-gameover.ansi.
 func (v *View) DrawGameOver(c *loom.Canvas, snap snake.Snapshot) {
 	totalCols := c.Cols()
-
-	// Top bar:
-	// " Snake                            Score: 320   High: 850   [GAME OVER]  "
 	left := " Snake"
-	statusPart := fmt.Sprintf("Score: %-5d   High: %-5d   [GAME OVER]  ", snap.Score, snap.HighScore)
-	spaces := totalCols - len(left) - len(statusPart)
-	if spaces < 0 {
-		spaces = 0
-	}
-	topBarText := left + strings.Repeat(" ", spaces) + statusPart
-	c.Write(0, 0, topBarText, StyleBarHeader)
+	writeStatusHeader(c, left, v.gameOverStatus(snap, c.Cols()-loom.StringWidth(left)))
 
 	layout := v.gameplayLayout(c.Cols(), c.Rows(), snap)
 	c.DrawBorder(layout.arena, loom.BoxBorderStyleSharp, StyleBorder)
@@ -339,9 +319,118 @@ func (v *View) DrawGameOver(c *loom.Canvas, snap snake.Snapshot) {
 	}
 
 	// Bottom bar
-	footer := v.spec.UI.KeysLegendGameOver
+	footer := v.uiText(v.spec.UI.KeysLegendGameOver)
 	if len(footer) < totalCols {
 		footer += strings.Repeat(" ", totalCols-len(footer))
 	}
 	c.Write(0, layout.footerY, footer, StyleBarFooter)
+}
+
+func (v *View) fpsText() string {
+	if v.metrics == nil || v.metrics.LoomFPS <= 0 {
+		return v.spec.UI.FPSUnavailable
+	}
+	return fmt.Sprintf("%.*f", v.spec.UI.FPSDecimals, v.metrics.LoomFPS)
+}
+
+func (v *View) gameplayStatus(snap snake.Snapshot, width int) string {
+	fps := fmt.Sprintf("%s: %s", v.spec.UI.FPSLabel, v.fpsText())
+	difficultyLabel := v.difficultyLabel(snap.Difficulty)
+	full := fmt.Sprintf("%s: %-5d   %s: %-5d   %s: %s   %s", v.spec.UI.ScoreLabel, snap.Score, v.spec.UI.HighScoreLabel, snap.HighScore, v.spec.UI.SpeedLabel, difficultyLabel, fps)
+	compact := fmt.Sprintf("%s:%d %s:%d %s:%s %s", v.spec.UI.ScoreLabelShort, snap.Score, v.spec.UI.HighScoreLabelShort, snap.HighScore, v.spec.UI.SpeedLabelShort, difficultyLabel, fps)
+	if snap.State == snake.StatePaused {
+		full += "   " + v.spec.UI.PausedLabel
+		compact = fmt.Sprintf("%s:%d %s:%d %s %s", v.spec.UI.ScoreLabelShort, snap.Score, v.spec.UI.HighScoreLabelShort, snap.HighScore, v.spec.UI.PausedLabel, fps)
+	}
+	if loom.StringWidth(full) <= width {
+		return full
+	}
+	return loom.TruncateText(compact, width, "…")
+}
+
+func (v *View) difficultyLabel(difficulty snake.Difficulty) string {
+	for _, option := range v.spec.Difficulty.Options {
+		if option.Name == difficulty.Name() {
+			return option.Label
+		}
+	}
+	return ""
+}
+
+func (v *View) gameOverStatus(snap snake.Snapshot, width int) string {
+	fps := fmt.Sprintf("%s: %s", v.spec.UI.FPSLabel, v.fpsText())
+	full := fmt.Sprintf("%s: %-5d   %s: %-5d   %s   %s", v.spec.UI.ScoreLabel, snap.Score, v.spec.UI.HighScoreLabel, snap.HighScore, v.spec.UI.GameOverLabel, fps)
+	if loom.StringWidth(full) <= width {
+		return full
+	}
+	compact := fmt.Sprintf("%s:%d %s:%d %s %s", v.spec.UI.ScoreLabelShort, snap.Score, v.spec.UI.HighScoreLabelShort, snap.HighScore, v.spec.UI.GameOverLabel, fps)
+	return loom.TruncateText(compact, width, "…")
+}
+
+func (v *View) uiText(value string) string {
+	keys := make([]string, 0, len(v.spec.Difficulty.Options))
+	for _, option := range v.spec.Difficulty.Options {
+		keys = append(keys, strings.ToUpper(option.Key))
+	}
+	settingsKey := ""
+	if len(v.spec.Controls.OpenSettings) > 0 {
+		settingsKey = strings.ToUpper(v.spec.Controls.OpenSettings[0])
+	}
+	value = strings.ReplaceAll(value, "{DIFFICULTY_KEYS}", strings.Join(keys, ", "))
+	return strings.ReplaceAll(value, "{SETTINGS_KEY}", settingsKey)
+}
+
+func writeStatusHeader(c *loom.Canvas, left, right string) {
+	cols := c.Cols()
+	leftWidth := loom.StringWidth(left)
+	if leftWidth >= cols {
+		c.Write(0, 0, loom.TruncateText(left, cols, ""), StyleBarHeader)
+		return
+	}
+	available := cols - leftWidth
+	rightWidth := loom.StringWidth(right)
+	if rightWidth > available {
+		right = loom.TruncateText(right, available, "…")
+		rightWidth = loom.StringWidth(right)
+	}
+	spaces := max(0, available-rightWidth)
+	c.Write(0, 0, left+strings.Repeat(" ", spaces)+right, StyleBarHeader)
+}
+
+func (v *View) drawSettingsOverlay(c *loom.Canvas) {
+	cols, rows := c.Cols(), c.Rows()
+	if cols < 4 || rows < 3 {
+		return
+	}
+	w := min(v.spec.UI.SettingsWidth, cols)
+	h := min(v.spec.UI.SettingsHeight, rows)
+	x := (cols - w) / 2
+	y := (rows - h) / 2
+	box := loom.Rect{X: x, Y: y, W: w, H: h}
+	style := loom.Style{FG: loom.ColorIndex(250), BG: loom.ColorIndex(236)}
+	c.Fill(box, loom.Cell{Text: " ", Style: style})
+	c.DrawBox(box, loom.BoxBorderStyleSharp, v.spec.UI.SettingsTitle, style)
+	if w <= 4 || h <= 3 {
+		return
+	}
+	optionLabel := ""
+	if v.settings.selected >= 0 && v.settings.selected < len(v.spec.Difficulty.Options) {
+		optionLabel = v.spec.Difficulty.Options[v.settings.selected].Label
+	}
+	contentWidth := w - 4
+	difficultyLine := v.spec.UI.SettingsDifficulty + "   < " + optionLabel + " >"
+	c.Write(x+2, y+1, loom.TruncateText(difficultyLine, contentWidth, "…"), StyleHeading)
+	if h > 4 {
+		c.Write(x+2, y+3, loom.TruncateText(v.spec.UI.SettingsChooseHelp, contentWidth, "…"), StyleDimHelp)
+	}
+	if h > 5 {
+		c.Write(x+2, y+4, loom.TruncateText(v.spec.UI.SettingsSaveHelp, contentWidth, "…"), StyleDimHelp)
+	}
+	if h > 6 {
+		c.Write(x+2, y+5, loom.TruncateText(v.spec.UI.SettingsCancelHelp, contentWidth, "…"), StyleDimHelp)
+	}
+	if h > 7 && v.settings.err != "" {
+		message := v.spec.UI.SettingsSaveError + ": " + v.settings.err
+		c.Write(x+2, y+6, loom.TruncateText(message, contentWidth, "…"), StyleGameOverTitle)
+	}
 }

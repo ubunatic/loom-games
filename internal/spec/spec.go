@@ -20,8 +20,8 @@ var snakeSchemaJSON []byte
 type SnakeSpec struct {
 	Grid       Dimension `yaml:"grid"`
 	Difficulty struct {
-		Default string   `yaml:"default"`
-		Options []string `yaml:"options"`
+		Default string             `yaml:"default"`
+		Options []DifficultyOption `yaml:"options"`
 	} `yaml:"difficulty"`
 	Rendering struct {
 		Mode  string          `yaml:"mode"`
@@ -38,15 +38,49 @@ type SnakeSpec struct {
 		SnakeBody      string `yaml:"snake_body"`
 	} `yaml:"symbols"`
 	UI struct {
-		Title              string `yaml:"title"`
-		Tagline            string `yaml:"tagline"`
-		KeysLegendTitle    string `yaml:"keys_legend_title"`
-		KeysLegendGameplay string `yaml:"keys_legend_gameplay"`
-		KeysLegendGameOver string `yaml:"keys_legend_gameover"`
+		Title               string `yaml:"title"`
+		Tagline             string `yaml:"tagline"`
+		KeysLegendTitle     string `yaml:"keys_legend_title"`
+		KeysLegendGameplay  string `yaml:"keys_legend_gameplay"`
+		KeysLegendGameOver  string `yaml:"keys_legend_gameover"`
+		DifficultyHint      string `yaml:"difficulty_hint"`
+		TitleStartPrompt    string `yaml:"title_start_prompt"`
+		HighScoreTitleLabel string `yaml:"high_score_title_label"`
+		SettingsTitle       string `yaml:"settings_title"`
+		SettingsDifficulty  string `yaml:"settings_difficulty"`
+		SettingsChooseHelp  string `yaml:"settings_choose_help"`
+		SettingsSaveHelp    string `yaml:"settings_save_help"`
+		SettingsCancelHelp  string `yaml:"settings_cancel_help"`
+		SettingsSaveError   string `yaml:"settings_save_error"`
+		FPSLabel            string `yaml:"fps_label"`
+		FPSUnavailable      string `yaml:"fps_unavailable"`
+		ScoreLabel          string `yaml:"score_label"`
+		HighScoreLabel      string `yaml:"high_score_label"`
+		SpeedLabel          string `yaml:"speed_label"`
+		PausedLabel         string `yaml:"paused_label"`
+		GameOverLabel       string `yaml:"game_over_label"`
+		ScoreLabelShort     string `yaml:"score_label_short"`
+		HighScoreLabelShort string `yaml:"high_score_label_short"`
+		SpeedLabelShort     string `yaml:"speed_label_short"`
+		SettingsWidth       int    `yaml:"settings_width"`
+		SettingsHeight      int    `yaml:"settings_height"`
+		FPSDecimals         int    `yaml:"fps_decimals"`
 	} `yaml:"ui"`
 	Controls struct {
 		ToggleRenderingMode []string `yaml:"toggle_rendering_mode"`
+		OpenSettings        []string `yaml:"open_settings"`
+		SettingsPrevious    []string `yaml:"settings_previous"`
+		SettingsNext        []string `yaml:"settings_next"`
+		SettingsConfirm     []string `yaml:"settings_confirm"`
+		SettingsCancel      []string `yaml:"settings_cancel"`
 	} `yaml:"controls"`
+}
+
+// DifficultyOption defines a spec-provided difficulty choice and its title shortcut.
+type DifficultyOption struct {
+	Name  string `yaml:"name"`
+	Label string `yaml:"label"`
+	Key   string `yaml:"key"`
 }
 
 // RenderingMode defines all gameplay geometry and timing for one renderer.
@@ -114,19 +148,42 @@ func validateSnakeYAML(data []byte) error {
 	}
 	var specShape struct {
 		Difficulty struct {
-			Default string   `yaml:"default"`
-			Options []string `yaml:"options"`
+			Default string             `yaml:"default"`
+			Options []DifficultyOption `yaml:"options"`
 		} `yaml:"difficulty"`
 	}
 	if err := yaml.Unmarshal(data, &specShape); err != nil {
 		return fmt.Errorf("decode difficulty settings: %w", err)
 	}
+	defaultFound := false
+	names := make(map[string]struct{}, len(specShape.Difficulty.Options))
+	keys := make(map[string]struct{}, len(specShape.Difficulty.Options))
 	for _, option := range specShape.Difficulty.Options {
-		if option == specShape.Difficulty.Default {
-			return nil
+		if _, exists := names[option.Name]; exists {
+			return fmt.Errorf("duplicate difficulty option %q", option.Name)
+		}
+		if _, exists := keys[option.Key]; exists {
+			return fmt.Errorf("duplicate difficulty key %q", option.Key)
+		}
+		names[option.Name] = struct{}{}
+		keys[option.Key] = struct{}{}
+		if option.Name == specShape.Difficulty.Default {
+			defaultFound = true
 		}
 	}
-	return fmt.Errorf("difficulty default %q is not in options", specShape.Difficulty.Default)
+	if !defaultFound {
+		return fmt.Errorf("difficulty default %q is not in options", specShape.Difficulty.Default)
+	}
+	return nil
+}
+
+// DifficultyNames returns the spec-defined values accepted by user config.
+func (s SnakeSpec) DifficultyNames() []string {
+	names := make([]string, 0, len(s.Difficulty.Options))
+	for _, option := range s.Difficulty.Options {
+		names = append(names, option.Name)
+	}
+	return names
 }
 
 // RenderingMode returns the named rendering mode from the specification.

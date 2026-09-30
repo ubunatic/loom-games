@@ -106,3 +106,64 @@ func TestGameplayBoundsFollowSpecAndPaneSize(t *testing.T) {
 		}
 	}
 }
+
+func TestFPSUsesLoomMetricsAndFitsNarrowHeader(t *testing.T) {
+	s, err := spec.LoadSnakeSpec()
+	if err != nil {
+		t.Fatal(err)
+	}
+	engine := snake.NewEngine(s, 0)
+	engine.Start(snake.DifficultyHard)
+	widget := tui.NewGameWidget(s, engine)
+	metrics := &loom.RenderMetrics{LoomFPS: 37.4}
+	widget.SetRenderMetrics(metrics)
+
+	wide := loom.NewCanvas(72, 22)
+	widget.Draw(wide, wide.Bounds())
+	if row := wide.Row(0); !strings.Contains(row, "FPS: 37.4") {
+		t.Fatalf("gameplay header did not render measured Loom FPS: %s", row)
+	}
+	widget.HandleKey(loom.KeyEvent{Text: "m"})
+	wide.Clear()
+	widget.Draw(wide, wide.Bounds())
+	if row := wide.Row(0); !strings.Contains(row, "FPS: 37.4") {
+		t.Fatalf("render-mode change lost Loom FPS metrics: %s", row)
+	}
+	metrics.LoomFPS = 0
+	wide.Clear()
+	widget.Draw(wide, wide.Bounds())
+	if row := wide.Row(0); !strings.Contains(row, "FPS: "+s.UI.FPSUnavailable) {
+		t.Fatalf("unavailable FPS did not use spec text %q: %s", s.UI.FPSUnavailable, row)
+	}
+
+	metrics.LoomFPS = 37.4
+	narrow := loom.NewCanvas(42, 12)
+	narrow.Clear()
+	widget.Draw(narrow, narrow.Bounds())
+	if row := narrow.Row(0); !strings.Contains(row, "FPS: 37.4") {
+		t.Fatalf("narrow gameplay header lost FPS: %s", row)
+	}
+}
+
+func TestSettingsOverlayUsesSpecCopyAndFitsNarrowCanvas(t *testing.T) {
+	s, err := spec.LoadSnakeSpec()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.UI.SettingsTitle = "Options"
+	engine := snake.NewEngine(s, 0)
+	engine.Start(snake.DifficultyNormal)
+	widget := tui.NewGameWidget(s, engine)
+	widget.HandleKey(loom.KeyEvent{Text: s.Controls.OpenSettings[0]})
+
+	canvas := loom.NewCanvas(34, 12)
+	widget.Draw(canvas, canvas.Bounds())
+	text := strings.Builder{}
+	for y := 0; y < canvas.Rows(); y++ {
+		text.WriteString(canvas.Row(y))
+		text.WriteByte('\n')
+	}
+	if !strings.Contains(text.String(), "Options") || !strings.Contains(text.String(), "Difficulty") {
+		t.Fatalf("settings overlay did not use spec labels: %s", text.String())
+	}
+}

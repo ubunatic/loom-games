@@ -11,9 +11,11 @@ import (
 
 // GameWidget implements loom.Widget and loom.Ticker to host the Snake game.
 type GameWidget struct {
-	spec   spec.SnakeSpec
-	engine *snake.Engine
-	view   *View
+	spec     spec.SnakeSpec
+	engine   *snake.Engine
+	view     *View
+	settings settingsDialog
+	metrics  *loom.RenderMetrics
 
 	// Invalidate callback provided by loom pane
 	invalidate func()
@@ -26,7 +28,14 @@ func NewGameWidget(s spec.SnakeSpec, engine *snake.Engine) *GameWidget {
 		engine: engine,
 		view:   NewView(s, engine),
 	}
+	gw.view.settings = &gw.settings
 	return gw
+}
+
+// SetRenderMetrics connects Loom's completed-frame measurements to the view.
+func (gw *GameWidget) SetRenderMetrics(metrics *loom.RenderMetrics) {
+	gw.metrics = metrics
+	gw.view.metrics = metrics
 }
 
 // SetInvalidate connects loom Pane's redraw trigger.
@@ -41,6 +50,9 @@ func (gw *GameWidget) Draw(c *loom.Canvas, r loom.Rect) {
 
 // TickInterval returns the ticker cadence duration based on current state & difficulty.
 func (gw *GameWidget) TickInterval() time.Duration {
+	if gw.settings.open {
+		return 0
+	}
 	snap := gw.engine.Snapshot()
 	if snap.State != snake.StateRunning {
 		return 0 // Stop ticking when in Title, Paused, or Game Over
@@ -51,6 +63,9 @@ func (gw *GameWidget) TickInterval() time.Duration {
 
 // Tick is called periodically by loom Pane.
 func (gw *GameWidget) Tick(now time.Time) {
+	if gw.settings.open {
+		return
+	}
 	changed, over := gw.engine.Tick()
 	if over {
 		_ = storage.SaveIfHigher(gw.engine.Snapshot().HighScore)
@@ -86,6 +101,14 @@ func (gw *GameWidget) HandleKey(e loom.KeyEvent) (quit bool) {
 		_ = storage.SaveIfHigher(snap.HighScore)
 		return true
 	}
+	if gw.settings.open {
+		gw.handleSettingsKey(e)
+		return false
+	}
+	if e.Is(gw.spec.Controls.OpenSettings...) {
+		gw.openSettings()
+		return false
+	}
 	if e.Is(gw.spec.Controls.ToggleRenderingMode...) {
 		gw.toggleRenderingMode()
 		return false
@@ -105,6 +128,73 @@ func (gw *GameWidget) HandleKey(e loom.KeyEvent) (quit bool) {
 	return false
 }
 
+func (gw *GameWidget) openSettings() {
+	selected := 0
+	current := gw.engine.Snapshot().Difficulty.Name()
+	for i, option := range gw.spec.Difficulty.Options {
+		if option.Name == current {
+			selected = i
+			break
+		}
+	}
+	gw.settings.open = true
+	gw.settings.selected = selected
+	gw.settings.err = ""
+	gw.invalidateView()
+}
+
+func (gw *GameWidget) handleSettingsKey(e loom.KeyEvent) {
+	options := gw.spec.Difficulty.Options
+	if e.Is(gw.spec.Controls.SettingsCancel...) {
+		gw.settings.open = false
+		gw.settings.err = ""
+		gw.invalidateView()
+		return
+	}
+	if e.Is(gw.spec.Controls.SettingsPrevious...) && len(options) > 0 {
+		gw.settings.selected = (gw.settings.selected + len(options) - 1) % len(options)
+		gw.settings.err = ""
+		gw.invalidateView()
+		return
+	}
+	if e.Is(gw.spec.Controls.SettingsNext...) && len(options) > 0 {
+		gw.settings.selected = (gw.settings.selected + 1) % len(options)
+		gw.settings.err = ""
+		gw.invalidateView()
+		return
+	}
+	if e.Is(gw.spec.Controls.SettingsConfirm...) && gw.settings.selected < len(options) {
+		gw.selectDifficulty(options[gw.settings.selected].Name)
+		if gw.settings.err == "" {
+			gw.settings.open = false
+		}
+		gw.invalidateView()
+	}
+}
+
+func (gw *GameWidget) selectDifficulty(name string) {
+	difficulty, ok := snake.ParseDifficulty(name)
+	if !ok {
+		gw.settings.err = "unknown difficulty " + name
+		gw.invalidateView()
+		return
+	}
+	if err := storage.SaveDifficulty(name); err != nil {
+		gw.settings.err = err.Error()
+		gw.invalidateView()
+		return
+	}
+	gw.engine.SetDifficulty(difficulty)
+	gw.settings.err = ""
+	gw.invalidateView()
+}
+
+func (gw *GameWidget) invalidateView() {
+	if gw.invalidate != nil {
+		gw.invalidate()
+	}
+}
+
 func (gw *GameWidget) toggleRenderingMode() {
 	mode, ok := gw.spec.NextRenderingMode(gw.spec.Rendering.Mode)
 	if !ok {
@@ -113,6 +203,8 @@ func (gw *GameWidget) toggleRenderingMode() {
 
 	gw.spec.Rendering.Mode = mode.Name
 	gw.view = NewView(gw.spec, gw.engine)
+	gw.view.settings = &gw.settings
+	gw.view.metrics = gw.metrics
 	if gw.invalidate != nil {
 		gw.invalidate()
 	}
@@ -123,18 +215,11 @@ func (gw *GameWidget) handleKeyTitle(e loom.KeyEvent) (quit bool) {
 		return true
 	}
 
-	// Difficulty selection [1-3]
-	if e.Is("1") {
-		gw.setDifficulty(snake.DifficultyEasy)
-		return false
-	}
-	if e.Is("2") {
-		gw.setDifficulty(snake.DifficultyNormal)
-		return false
-	}
-	if e.Is("3") {
-		gw.setDifficulty(snake.DifficultyHard)
-		return false
+	for _, option := range gw.spec.Difficulty.Options {
+		if e.Is(option.Key) {
+			gw.selectDifficulty(option.Name)
+			return false
+		}
 	}
 
 	// Start game
@@ -144,11 +229,6 @@ func (gw *GameWidget) handleKeyTitle(e loom.KeyEvent) (quit bool) {
 	}
 
 	return false
-}
-
-func (gw *GameWidget) setDifficulty(difficulty snake.Difficulty) {
-	gw.engine.SetDifficulty(difficulty)
-	_ = storage.SaveDifficulty(difficulty.Name())
 }
 
 func (gw *GameWidget) handleKeyRunning(e loom.KeyEvent) (quit bool) {

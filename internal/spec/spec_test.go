@@ -1,6 +1,7 @@
 package spec_test
 
 import (
+	"reflect"
 	"testing"
 	"time"
 
@@ -27,7 +28,11 @@ func TestLoadSnakeSpec(t *testing.T) {
 	if s.Difficulty.Default != "normal" {
 		t.Errorf("difficulty default = %q, want normal", s.Difficulty.Default)
 	}
-	wantDifficulties := []string{"easy", "normal", "hard"}
+	wantDifficulties := []spec.DifficultyOption{
+		{Name: "easy", Label: "Easy", Key: "1"},
+		{Name: "normal", Label: "Normal", Key: "2"},
+		{Name: "hard", Label: "Hard", Key: "3"},
+	}
 	if len(s.Difficulty.Options) != len(wantDifficulties) {
 		t.Fatalf("difficulty options = %v, want %v", s.Difficulty.Options, wantDifficulties)
 	}
@@ -35,6 +40,9 @@ func TestLoadSnakeSpec(t *testing.T) {
 		if got := s.Difficulty.Options[i]; got != want {
 			t.Errorf("difficulty option %d = %q, want %q", i, got, want)
 		}
+	}
+	if got, want := s.DifficultyNames(), []string{"easy", "normal", "hard"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("difficulty values = %v, want %v", got, want)
 	}
 	if got := snake.NewEngine(s, 0).Snapshot().Difficulty; got != snake.DifficultyNormal {
 		t.Errorf("engine startup difficulty = %v, want the spec default Normal", got)

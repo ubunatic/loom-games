@@ -26,8 +26,7 @@
         "options": {
           "type": "array",
           "minItems": 1,
-          "uniqueItems": true,
-          "items": { "type": "string", "enum": ["easy", "normal", "hard"] }
+          "items": { "$ref": "#/definitions/difficulty_option" }
         }
       },
       "additionalProperties": false
@@ -54,31 +53,73 @@
     },
     "ui": {
       "type": "object",
-      "required": ["title", "tagline", "keys_legend_title", "keys_legend_gameplay", "keys_legend_gameover"],
+      "required": ["title", "tagline", "keys_legend_title", "keys_legend_gameplay", "keys_legend_gameover", "difficulty_hint", "title_start_prompt", "high_score_title_label", "settings_title", "settings_difficulty", "settings_choose_help", "settings_save_help", "settings_cancel_help", "settings_save_error", "fps_label", "fps_unavailable", "score_label", "high_score_label", "speed_label", "paused_label", "game_over_label", "score_label_short", "high_score_label_short", "speed_label_short", "settings_width", "settings_height", "fps_decimals"],
       "properties": {
         "title": { "type": "string" },
         "tagline": { "type": "string" },
         "keys_legend_title": { "type": "string" },
         "keys_legend_gameplay": { "type": "string" },
-        "keys_legend_gameover": { "type": "string" }
+        "keys_legend_gameover": { "type": "string" },
+        "difficulty_hint": { "type": "string" },
+        "title_start_prompt": { "type": "string" },
+        "high_score_title_label": { "type": "string" },
+        "settings_title": { "type": "string" },
+        "settings_difficulty": { "type": "string" },
+        "settings_choose_help": { "type": "string" },
+        "settings_save_help": { "type": "string" },
+        "settings_cancel_help": { "type": "string" },
+        "settings_save_error": { "type": "string" },
+        "fps_label": { "type": "string" },
+        "fps_unavailable": { "type": "string" },
+        "score_label": { "type": "string" },
+        "high_score_label": { "type": "string" },
+        "speed_label": { "type": "string" },
+        "paused_label": { "type": "string" },
+        "game_over_label": { "type": "string" },
+        "score_label_short": { "type": "string", "minLength": 1 },
+        "high_score_label_short": { "type": "string", "minLength": 1 },
+        "speed_label_short": { "type": "string", "minLength": 1 },
+        "settings_width": { "type": "integer", "minimum": 4 },
+        "settings_height": { "type": "integer", "minimum": 3 },
+        "fps_decimals": { "type": "integer", "minimum": 0, "maximum": 3 }
       },
       "additionalProperties": false
     },
     "controls": {
       "type": "object",
-      "required": ["toggle_rendering_mode"],
+      "required": ["toggle_rendering_mode", "open_settings", "settings_previous", "settings_next", "settings_confirm", "settings_cancel"],
       "properties": {
         "toggle_rendering_mode": {
           "type": "array",
           "minItems": 1,
           "items": { "type": "string", "minLength": 1 }
-        }
+        },
+        "open_settings": { "$ref": "#/definitions/key_list" },
+        "settings_previous": { "$ref": "#/definitions/key_list" },
+        "settings_next": { "$ref": "#/definitions/key_list" },
+        "settings_confirm": { "$ref": "#/definitions/key_list" },
+        "settings_cancel": { "$ref": "#/definitions/key_list" }
       },
       "additionalProperties": false
     }
   },
   "additionalProperties": false,
   "definitions": {
+    "key_list": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "difficulty_option": {
+      "type": "object",
+      "required": ["name", "label", "key"],
+      "properties": {
+        "name": { "type": "string", "enum": ["easy", "normal", "hard"] },
+        "label": { "type": "string", "minLength": 1 },
+        "key": { "type": "string", "minLength": 1 }
+      },
+      "additionalProperties": false
+    },
     "difficulty_speeds": {
       "type": "object",
       "required": ["easy", "normal", "hard"],

@@ -45,7 +45,7 @@ func runGame() error {
 
 	highScore := storage.LoadHighScore()
 	engine := snake.NewEngine(s, highScore)
-	selectedDifficulty := storage.LoadDifficulty(s.Difficulty.Default, s.Difficulty.Options)
+	selectedDifficulty := storage.LoadDifficulty(s.Difficulty.Default, s.DifficultyNames())
 	if difficulty, ok := snake.ParseDifficulty(selectedDifficulty); ok {
 		engine.SetDifficulty(difficulty)
 	}
@@ -56,6 +56,8 @@ func runGame() error {
 		return fmt.Errorf("init loom pane: %w", err)
 	}
 	defer pane.Close()
+	pane.Metrics = &loom.RenderMetrics{}
+	widget.SetRenderMetrics(pane.Metrics)
 
 	if err := pane.Run(widget); err != nil {
 		return fmt.Errorf("game loop: %w", err)

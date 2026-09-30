@@ -43,7 +43,16 @@ rendering:
 
 difficulty:
   default: normal
-  options: [easy, normal, hard]
+  options:
+    - name: easy
+      label: Easy
+      key: "1"
+    - name: normal
+      label: Normal
+      key: "2"
+    - name: hard
+      label: Hard
+      key: "3"
 
 scores:
   points_per_food: 10
@@ -58,9 +67,36 @@ symbols:
 ui:
   title: "Snake"
   tagline: "Classic Terminal Arcade Game"
-  keys_legend_title: " [Space/Enter] Play  [1-3] Difficulty  [M] Render Mode  [Q] Quit  "
-  keys_legend_gameplay: " [WASD / ↑↓←→] Move  [M] Render Mode  [Space] Pause  [R] Restart  [Q] Quit "
-  keys_legend_gameover: " [R] Play Again  [M] Render Mode                              [Q] Quit  "
+  keys_legend_title: " [Space/Enter] Play  [{DIFFICULTY_KEYS}] Difficulty  [{SETTINGS_KEY}] Settings  [M] Render Mode  [Q] Quit  "
+  keys_legend_gameplay: " [WASD / ↑↓←→] Move  [{SETTINGS_KEY}] Settings  [M] Render Mode  [Space] Pause  [R] Restart  [Q] Quit "
+  keys_legend_gameover: " [R] Play Again  [{SETTINGS_KEY}] Settings  [M] Render Mode                    [Q] Quit  "
+  difficulty_hint: "Use [{DIFFICULTY_KEYS}] or [{SETTINGS_KEY}] Settings to choose speed"
+  title_start_prompt: "Press [Space] or [Enter] to Start"
+  high_score_title_label: "High Score"
+  settings_title: Settings
+  settings_difficulty: Difficulty
+  settings_choose_help: "Left/Right or Up/Down: choose"
+  settings_save_help: "Enter: save and return"
+  settings_cancel_help: "Esc: cancel"
+  settings_save_error: "Could not save difficulty"
+  fps_label: FPS
+  fps_unavailable: "--"
+  score_label: Score
+  high_score_label: High
+  speed_label: Speed
+  paused_label: "[PAUSED]"
+  game_over_label: "[GAME OVER]"
+  score_label_short: S
+  high_score_label_short: H
+  speed_label_short: Spd
+  settings_width: 40
+  settings_height: 8
+  fps_decimals: 1
 
 controls:
   toggle_rendering_mode: ["m", "M"]
+  open_settings: ["o", "O"]
+  settings_previous: ["left", "up"]
+  settings_next: ["right", "down"]
+  settings_confirm: ["enter"]
+  settings_cancel: ["esc"]

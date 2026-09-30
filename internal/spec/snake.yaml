@@ -67,7 +67,7 @@ symbols:
 ui:
   title: "Snake"
   tagline: "Classic Terminal Arcade Game"
-  keys_legend_title: " [Space/Enter] Play  [{DIFFICULTY_KEYS}] Difficulty  [{SETTINGS_KEY}] Settings  [M] Render Mode  [Q] Quit  "
+  keys_legend_title: " [Space/Enter] Play  [{DIFFICULTY_KEYS}] Speed  [{SETTINGS_KEY}] Settings  [M] Render  [Q] Quit"
   keys_legend_gameplay: " [WASD / ↑↓←→] Move  [{SETTINGS_KEY}] Settings  [M] Render Mode  [Space] Pause  [R] Restart  [Q] Quit "
   keys_legend_gameover: " [R] Play Again  [{SETTINGS_KEY}] Settings  [M] Render Mode                    [Q] Quit  "
   difficulty_hint: "Use [{DIFFICULTY_KEYS}] or [{SETTINGS_KEY}] Settings to choose speed"

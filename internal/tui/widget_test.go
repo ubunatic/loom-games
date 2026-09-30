@@ -183,4 +183,14 @@ func TestDifficultySaveFailureIsVisibleAndDoesNotApply(t *testing.T) {
 	if !foundError {
 		t.Fatal("dialog save error was not visible")
 	}
+	for height := 4; height <= 8; height++ {
+		canvas := loom.NewCanvas(34, height)
+		widget.Draw(canvas, canvas.Bounds())
+		if row := canvas.Row(height - 2); !strings.Contains(row, s.UI.SettingsSaveError) {
+			t.Errorf("save error hidden in a %d-row dialog: %s", height, row)
+		}
+		if widget.TickInterval() != 0 || engine.Snapshot().Difficulty != snake.DifficultyNormal {
+			t.Fatal("failed save must keep settings open and difficulty unchanged")
+		}
+	}
 }

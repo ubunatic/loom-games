@@ -419,6 +419,9 @@ func (v *View) drawSettingsOverlay(c *loom.Canvas) {
 	}
 	contentWidth := w - 4
 	difficultyLine := v.spec.UI.SettingsDifficulty + "   < " + optionLabel + " >"
+	if loom.StringWidth(difficultyLine) > contentWidth {
+		difficultyLine = "< " + optionLabel + " >"
+	}
 	c.Write(x+2, y+1, loom.TruncateText(difficultyLine, contentWidth, "…"), StyleHeading)
 	if h > 4 {
 		c.Write(x+2, y+3, loom.TruncateText(v.spec.UI.SettingsChooseHelp, contentWidth, "…"), StyleDimHelp)
@@ -429,8 +432,8 @@ func (v *View) drawSettingsOverlay(c *loom.Canvas) {
 	if h > 6 {
 		c.Write(x+2, y+5, loom.TruncateText(v.spec.UI.SettingsCancelHelp, contentWidth, "…"), StyleDimHelp)
 	}
-	if h > 7 && v.settings.err != "" {
+	if v.settings.err != "" {
 		message := v.spec.UI.SettingsSaveError + ": " + v.settings.err
-		c.Write(x+2, y+6, loom.TruncateText(message, contentWidth, "…"), StyleGameOverTitle)
+		c.Write(x+2, y+h-2, loom.TruncateText(message, contentWidth, "…"), StyleGameOverTitle)
 	}
 }

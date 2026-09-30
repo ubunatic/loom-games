@@ -37,6 +37,9 @@ func TestViewsRendering(t *testing.T) {
 	if footer := canvas.Row(21); !strings.Contains(footer, "[Space/Enter] Play") {
 		t.Errorf("title footer mismatch: %s", footer)
 	}
+	if footer := canvas.Row(21); !strings.Contains(footer, "[O] Settings") || !strings.Contains(footer, "[M] Render") || !strings.Contains(footer, "[Q] Quit") {
+		t.Errorf("title footer hides controls at the default width: %s", footer)
+	}
 
 	// Test Gameplay screen rendering
 	engine.Start(snake.DifficultyNormal)
@@ -165,5 +168,26 @@ func TestSettingsOverlayUsesSpecCopyAndFitsNarrowCanvas(t *testing.T) {
 	}
 	if !strings.Contains(text.String(), "Options") || !strings.Contains(text.String(), "Difficulty") {
 		t.Fatalf("settings overlay did not use spec labels: %s", text.String())
+	}
+}
+
+func TestNarrowSettingsShowsSelectedDifficulty(t *testing.T) {
+	s, err := spec.LoadSnakeSpec()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, option := range s.Difficulty.Options {
+		t.Run(option.Name, func(t *testing.T) {
+			engine := snake.NewEngine(s, 0)
+			difficulty, _ := snake.ParseDifficulty(option.Name)
+			engine.SetDifficulty(difficulty)
+			widget := tui.NewGameWidget(s, engine)
+			widget.HandleKey(loom.KeyEvent{Text: s.Controls.OpenSettings[0]})
+			canvas := loom.NewCanvas(20, 8)
+			widget.Draw(canvas, canvas.Bounds())
+			if row := canvas.Row(1); !strings.Contains(row, "< "+option.Label+" >") {
+				t.Fatalf("narrow settings hides the selected difficulty: %s", row)
+			}
+		})
 	}
 }

@@ -1,6 +1,6 @@
 # 026 — Add monochrome dithered and grayscale color modes with c cycle hotkey
 
-**Status**: Open
+**Status**: Closed — Implemented grayscale and dithered monochrome color modes with c hotkey and CLI flag support
 **Priority**: P3 (Low)
 **Severity**: Minor
 **Category**: Feature

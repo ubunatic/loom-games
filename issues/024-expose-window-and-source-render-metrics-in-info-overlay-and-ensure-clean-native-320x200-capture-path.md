@@ -1,6 +1,6 @@
 # 024 — Expose window and source render metrics in info overlay and ensure clean native 320x200 capture path
 
-**Status**: Open
+**Status**: Closed — Implemented window and source render metrics in info overlay and verified 320x200 capture path
 **Priority**: P2 (Medium)
 **Severity**: Normal
 **Category**: Feature

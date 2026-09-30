@@ -1,6 +1,6 @@
 # 025 — Add rich status bar with live telemetry and interactive render controls (r, s, f, F10, m)
 
-**Status**: Open
+**Status**: Closed — Implemented rich status bar with live telemetry and render controls (r, s, f, F10, m) with unit tests
 **Priority**: P2 (Medium)
 **Severity**: Normal
 **Category**: Feature

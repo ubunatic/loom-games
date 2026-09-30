@@ -1,6 +1,6 @@
 # 020 — Implement choco, terminal, and hybrid input modes in loom-doom
 
-**Status**: Open
+**Status**: Closed — Implemented SDL_PollEvent injection and terminal keyboard/mouse event translation for choco, terminal, and hybrid modes
 **Priority**: P2 (Medium)
 **Severity**: Normal
 **Category**: Feature

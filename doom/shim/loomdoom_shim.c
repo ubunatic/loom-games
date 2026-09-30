@@ -58,7 +58,10 @@ typedef struct {
     uint32_t pitch;
     uint32_t format;
     uint64_t timestamp_ns;
-    uint8_t reserved[32];
+    uint32_t src_width, src_height;
+    uint32_t win_width, win_height;
+    uint32_t capture_source; /* 0=texture, 1=window backpath, 2=surface */
+    uint8_t reserved[12];
 } frame_header;
 
 _Static_assert(sizeof(frame_header) == HEADER_BYTES, "shared memory header must be 64 bytes");
@@ -73,6 +76,9 @@ static unsigned char *rgba_scratch;
 static unsigned char publish_pixels[PIXEL_BYTES];
 static size_t scratch_size;
 static int initialized;
+static SDL_Window *capture_window;
+static int win_width, win_height;
+static int native_pending;
 
 static void cleanup(void) {
     pthread_mutex_lock(&capture_lock);
@@ -121,10 +127,11 @@ static int pixel_layout(SDL_PixelFormatEnum format, unsigned *r, unsigned *g,
     switch (format) {
     case SDL_PIXELFORMAT_RGB24: *r=0; *g=1; *b=2; *a=3; *published_format=FORMAT_RGB; return 3;
     case SDL_PIXELFORMAT_BGR24: *r=2; *g=1; *b=0; *a=3; *published_format=FORMAT_RGB; return 3;
-    case SDL_PIXELFORMAT_RGBA8888: *r=0; *g=1; *b=2; *a=3; return 4;
-    case SDL_PIXELFORMAT_BGRA8888: *r=2; *g=1; *b=0; *a=3; return 4;
-    case SDL_PIXELFORMAT_ARGB8888: *r=1; *g=2; *b=3; *a=0; return 4;
-    case SDL_PIXELFORMAT_ABGR8888: *r=3; *g=2; *b=1; *a=0; return 4;
+    /* SDL packed formats name bits, not bytes; SHM uses little-endian RGBA. */
+    case SDL_PIXELFORMAT_RGBA8888: *r=3; *g=2; *b=1; *a=0; return 4;
+    case SDL_PIXELFORMAT_BGRA8888: *r=1; *g=2; *b=3; *a=0; return 4;
+    case SDL_PIXELFORMAT_ARGB8888: *r=2; *g=1; *b=0; *a=3; return 4;
+    case SDL_PIXELFORMAT_ABGR8888: *r=0; *g=1; *b=2; *a=3; return 4;
     default: return 0;
     }
 }
@@ -138,20 +145,24 @@ static int ensure_scratch(size_t bytes) {
     return 1;
 }
 
-static void publish_rgba(const unsigned char *src, int width, int height, int pitch,
-                         unsigned r, unsigned g, unsigned b, unsigned a) {
-    if (!src || width <= 0 || height <= 0 || pitch <= 0) return;
-    initialize();
-    if (!header || !pixels) return;
-
+/* Caller holds capture_lock across scratch allocation, sampling and publication. */
+static int publish_rgba(const unsigned char *src, int width, int height, int pitch,
+                        unsigned r, unsigned g, unsigned b, unsigned a, uint32_t source) {
+    if (!src || width <= 0 || height <= 0 || width > 16384 || height > 16384 ||
+        pitch < width * 4 || !header || !pixels) return 0;
     const size_t required = (size_t)width * (size_t)height * 4u;
-    if (required > 128u * 1024u * 1024u) return;
-    pthread_mutex_lock(&capture_lock);
+    if (required > 128u * 1024u * 1024u) return 0;
+    unsigned scale_x = (unsigned)width / TARGET_W;
+    unsigned scale_y = (unsigned)height / TARGET_H;
+    int integer_backpath = source == 1 && scale_x && scale_y &&
+        (unsigned)width % TARGET_W == 0 && (unsigned)height % TARGET_H == 0;
     for (unsigned y = 0; y < TARGET_H; ++y) {
-        unsigned sy = (unsigned)((uint64_t)y * (unsigned)height / TARGET_H);
+        unsigned sy = integer_backpath ? y * scale_y + scale_y / 2u :
+            (unsigned)((uint64_t)y * (unsigned)height / TARGET_H);
         const unsigned char *row = src + (size_t)sy * (size_t)pitch;
         for (unsigned x = 0; x < TARGET_W; ++x) {
-            unsigned sx = (unsigned)((uint64_t)x * (unsigned)width / TARGET_W);
+            unsigned sx = integer_backpath ? x * scale_x + scale_x / 2u :
+                (unsigned)((uint64_t)x * (unsigned)width / TARGET_W);
             const unsigned char *p = row + (size_t)sx * 4u;
             /* Source may alias rgba_scratch; never resample into it. */
             unsigned char *q = publish_pixels + ((size_t)y * TARGET_W + x) * 4u;
@@ -166,36 +177,34 @@ static void publish_rgba(const unsigned char *src, int width, int height, int pi
     header->pitch = TARGET_W * 4u;
     header->format = FORMAT_RGBA;
     header->timestamp_ns = now_ns();
+    header->src_width = integer_backpath ? TARGET_W : (unsigned)width;
+    header->src_height = integer_backpath ? TARGET_H : (unsigned)height;
+    header->win_width = win_width > 0 ? (unsigned)win_width : 0;
+    header->win_height = win_height > 0 ? (unsigned)win_height : 0;
+    header->capture_source = source;
     atomic_store_explicit(&header->seq, odd + 1u, memory_order_release);
-    pthread_mutex_unlock(&capture_lock);
+    return 1;
 }
 
-static void capture_surface(SDL_Surface *surface) {
-    if (!surface || !surface->format || !surface->pixels) return;
+static int capture_buffer(const void *data, int w, int h, int pitch,
+                          uint32_t format, uint32_t source) {
     unsigned r, g, b, a;
     uint32_t out_format;
-    int bpp = pixel_layout(surface->format->format, &r, &g, &b, &a, &out_format);
+    int bpp = pixel_layout(format, &r, &g, &b, &a, &out_format);
     (void)out_format;
-    if (!bpp || surface->pitch < surface->w * bpp) return;
-    if (bpp == 4) {
-        publish_rgba(surface->pixels, surface->w, surface->h, surface->pitch, r, g, b, a);
-        return;
-    }
-    pthread_mutex_lock(&capture_lock);
-    if (!ensure_scratch((size_t)surface->w * (size_t)surface->h * 4u)) {
-        pthread_mutex_unlock(&capture_lock);
-        return;
-    }
-    for (int y = 0; y < surface->h; ++y) {
-        const unsigned char *row = (const unsigned char *)surface->pixels + (size_t)y * (size_t)surface->pitch;
-        for (int x = 0; x < surface->w; ++x) {
+    if (!data || !bpp || w <= 0 || h <= 0 || w > 16384 || h > 16384 || pitch < w * bpp) return 0;
+    if (bpp == 4) return publish_rgba(data, w, h, pitch, r, g, b, a, source);
+    size_t bytes = (size_t)w * (size_t)h * 4u;
+    if (bytes > 128u * 1024u * 1024u || !ensure_scratch(bytes)) return 0;
+    for (int y = 0; y < h; ++y) {
+        const unsigned char *row = (const unsigned char *)data + (size_t)y * (size_t)pitch;
+        for (int x = 0; x < w; ++x) {
             const unsigned char *p = row + (size_t)x * 3u;
-            unsigned char *q = rgba_scratch + ((size_t)y * (size_t)surface->w + (size_t)x) * 4u;
+            unsigned char *q = rgba_scratch + ((size_t)y * (size_t)w + (size_t)x) * 4u;
             q[0]=p[r]; q[1]=p[g]; q[2]=p[b]; q[3]=255;
         }
     }
-    pthread_mutex_unlock(&capture_lock);
-    publish_rgba(rgba_scratch, surface->w, surface->h, surface->w * 4, 0, 1, 2, 3);
+    return publish_rgba(rgba_scratch, w, h, w * 4, 0, 1, 2, 3, source);
 }
 
 typedef void (*render_present_fn)(SDL_Renderer *);
@@ -203,73 +212,98 @@ typedef int (*update_texture_fn)(SDL_Texture *, const SDL_Rect *, const void *, 
 typedef void (*flip_fn)(SDL_Surface *);
 typedef SDL_Window *(*create_window_fn)(const char *, int, int, int, int, uint32_t);
 
+/* SDL_GetWindowSize also keeps texture-only capture useful before first present. */
+static void refresh_window_size(void) {
+    static void (*get_size)(SDL_Window *, int *, int *);
+    if (!get_size) get_size = (void (*)(SDL_Window *, int *, int *))dlsym(RTLD_NEXT, "SDL_GetWindowSize");
+    if (capture_window && get_size) get_size(capture_window, &win_width, &win_height);
+}
+
 void SDL_RenderPresent(SDL_Renderer *renderer) {
     static render_present_fn real_fn;
-    if (!real_fn) real_fn = (render_present_fn)dlsym(RTLD_NEXT, "SDL_RenderPresent");
-    if (real_fn) real_fn(renderer);
-
     typedef int (*read_pixels_fn)(SDL_Renderer *, const SDL_Rect *, SDL_PixelFormatEnum, void *, int);
     static read_pixels_fn read_pixels;
     static int (*get_output_size)(SDL_Renderer *, int *, int *);
+    if (!real_fn) real_fn = (render_present_fn)dlsym(RTLD_NEXT, "SDL_RenderPresent");
     if (!read_pixels) read_pixels = (read_pixels_fn)dlsym(RTLD_NEXT, "SDL_RenderReadPixels");
     if (!get_output_size) get_output_size = (int (*)(SDL_Renderer *, int *, int *))dlsym(RTLD_NEXT, "SDL_GetRendererOutputSize");
-    if (!read_pixels || !get_output_size) return;
+    initialize();
+    pthread_mutex_lock(&capture_lock);
     int w=0, h=0;
-    if (get_output_size(renderer, &w, &h) != 0 || w <= 0 || h <= 0 || w > 16384 || h > 16384) return;
-    size_t pitch=(size_t)w*4u, bytes=pitch*(size_t)h;
-    if (bytes > 128u*1024u*1024u || !ensure_scratch(bytes)) return;
-    if (read_pixels(renderer, NULL, SDL_PIXELFORMAT_ABGR8888, rgba_scratch, (int)pitch) == 0)
-        publish_rgba(rgba_scratch, w, h, (int)pitch, 0, 1, 2, 3);
+    if (get_output_size && get_output_size(renderer, &w, &h) == 0) {
+        win_width = w > 0 ? w : 0;
+        win_height = h > 0 ? h : 0;
+    }
+    /* Do not replace a clean native texture tap with a desktop-sized readback. */
+    if (!native_pending && read_pixels && w > 0 && h > 0 && w <= 16384 && h <= 16384) {
+        size_t pitch = (size_t)w * 4u, bytes = pitch * (size_t)h;
+        if (bytes <= 128u*1024u*1024u && ensure_scratch(bytes) &&
+            read_pixels(renderer, NULL, SDL_PIXELFORMAT_ABGR8888, rgba_scratch, (int)pitch) == 0)
+            publish_rgba(rgba_scratch, w, h, (int)pitch, 0, 1, 2, 3, 1);
+    }
+    native_pending = 0;
+    pthread_mutex_unlock(&capture_lock);
+    /* SDL requires main-target readback before presentation. */
+    if (real_fn) real_fn(renderer);
 }
 
 int SDL_UpdateTexture(SDL_Texture *texture, const SDL_Rect *rect, const void *data, int pitch) {
     static update_texture_fn real_fn;
+    typedef int (*query_texture_fn)(SDL_Texture *, uint32_t *, int *, int *, int *);
+    static query_texture_fn query;
     if (!real_fn) real_fn = (update_texture_fn)dlsym(RTLD_NEXT, "SDL_UpdateTexture");
-    if (real_fn) {
-        int result = real_fn(texture, rect, data, pitch);
-        if (result == 0 && data && !rect) {
-            typedef void (*query_texture_fn)(SDL_Texture *, uint32_t *, int *, int *, int *);
-            static query_texture_fn query;
-            if (!query) query = (query_texture_fn)dlsym(RTLD_NEXT, "SDL_QueryTexture");
-            uint32_t format=0; int access=0, w=0, h=0;
-            if (query) query(texture, &format, &access, &w, &h);
-            unsigned r,g,b,a; uint32_t published;
-            int bpp = pixel_layout(format, &r, &g, &b, &a, &published);
-            (void)access; (void)published;
-            if (bpp && w > 0 && h > 0 && pitch >= w*bpp) {
-                if (bpp == 4) publish_rgba(data, w, h, pitch, r,g,b,a);
-                else {
-                    pthread_mutex_lock(&capture_lock);
-                    int scratch_ok=ensure_scratch((size_t)w*(size_t)h*4u);
-                    if (scratch_ok) {
-                        const unsigned char *src=data;
-                        for (int y=0; y<h; ++y) for (int x=0; x<w; ++x) {
-                            const unsigned char *p=src+(size_t)y*(size_t)pitch+(size_t)x*3u;
-                            unsigned char *q=rgba_scratch+((size_t)y*(size_t)w+(size_t)x)*4u;
-                            q[0]=p[r]; q[1]=p[g]; q[2]=p[b]; q[3]=255;
-                        }
-                    }
-                    pthread_mutex_unlock(&capture_lock);
-                    if (scratch_ok) publish_rgba(rgba_scratch,w,h,w*4,0,1,2,3);
-                }
-            }
-        }
-        return result;
+    if (!query) query = (query_texture_fn)dlsym(RTLD_NEXT, "SDL_QueryTexture");
+    int result = real_fn ? real_fn(texture, rect, data, pitch) : -1;
+    uint32_t format=0;
+    int w=0, h=0;
+    if (result == 0 && data && query && query(texture, &format, NULL, &w, &h) == 0 &&
+        w == (int)TARGET_W && h == (int)TARGET_H &&
+        (!rect || (rect->x == 0 && rect->y == 0 && rect->w == w && rect->h == h))) {
+        initialize();
+        pthread_mutex_lock(&capture_lock);
+        refresh_window_size();
+        if (capture_buffer(data, w, h, pitch, format, 0)) native_pending = 1;
+        pthread_mutex_unlock(&capture_lock);
     }
-    return -1;
+    return result;
 }
 
 void SDL_Flip(SDL_Surface *surface) {
     static flip_fn real_fn;
     if (!real_fn) real_fn = (flip_fn)dlsym(RTLD_NEXT, "SDL_Flip");
     if (real_fn) real_fn(surface);
-    capture_surface(surface);
+    if (!surface || !surface->format) return;
+    initialize();
+    pthread_mutex_lock(&capture_lock);
+    refresh_window_size();
+    capture_buffer(surface->pixels, surface->w, surface->h, surface->pitch, surface->format->format, 2);
+    pthread_mutex_unlock(&capture_lock);
 }
 
 SDL_Window *SDL_CreateWindow(const char *title, int x, int y, int w, int h, uint32_t flags) {
     static create_window_fn real_fn;
     if (!real_fn) real_fn = (create_window_fn)dlsym(RTLD_NEXT, "SDL_CreateWindow");
-    return real_fn ? real_fn(title, x, y, w, h, flags) : NULL;
+    SDL_Window *window = real_fn ? real_fn(title, x, y, w, h, flags) : NULL;
+    if (window) {
+        pthread_mutex_lock(&capture_lock);
+        capture_window = window;
+        win_width = w > 0 ? w : 0;
+        win_height = h > 0 ? h : 0;
+        pthread_mutex_unlock(&capture_lock);
+    }
+    return window;
+}
+
+void SDL_DestroyWindow(SDL_Window *window) {
+    static void (*real_fn)(SDL_Window *);
+    if (!real_fn) real_fn = (void (*)(SDL_Window *))dlsym(RTLD_NEXT, "SDL_DestroyWindow");
+    pthread_mutex_lock(&capture_lock);
+    if (window == capture_window) {
+        capture_window = NULL;
+        win_width = win_height = 0;
+    }
+    pthread_mutex_unlock(&capture_lock);
+    if (real_fn) real_fn(window);
 }
 
 __attribute__((constructor)) static void shim_start(void) {

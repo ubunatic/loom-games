@@ -26,10 +26,35 @@ var (
 
 // Frame is one RGBA framebuffer captured from Chocolate Doom.
 type Frame struct {
-	Width    int
-	Height   int
-	Pixels   []byte
-	Sequence uint64
+	Width               int
+	Height              int
+	Pixels              []byte
+	Sequence            uint64
+	SrcWidth, SrcHeight int
+	WinWidth, WinHeight int
+	CaptureSource       CaptureSource
+}
+
+// CaptureSource identifies the SDL capture path used for a frame.
+type CaptureSource uint32
+
+const (
+	CaptureTexture CaptureSource = iota
+	CaptureWindow
+	CaptureSurface
+)
+
+func (source CaptureSource) String() string {
+	switch source {
+	case CaptureTexture:
+		return "texture"
+	case CaptureWindow:
+		return "window backpath"
+	case CaptureSurface:
+		return "surface"
+	default:
+		return "unknown"
+	}
 }
 
 // SHMReader maps and reads the capture shim's shared framebuffer.
@@ -90,11 +115,22 @@ func (r *SHMReader) readFrame(clone func([]byte) []byte) (Frame, error) {
 		}
 		return Frame{}, fmt.Errorf("invalid doom frame header: %dx%d pitch=%d format=%d", w, h, pitch, format)
 	}
-	pixels := clone(r.mapped[shmHeaderSize:shmSize])
+	frame := Frame{Width: FrameWidth, Height: FrameHeight, Sequence: seq,
+		SrcWidth:      int(binary.LittleEndian.Uint32(r.mapped[32:36])),
+		SrcHeight:     int(binary.LittleEndian.Uint32(r.mapped[36:40])),
+		WinWidth:      int(binary.LittleEndian.Uint32(r.mapped[40:44])),
+		WinHeight:     int(binary.LittleEndian.Uint32(r.mapped[44:48])),
+		CaptureSource: CaptureSource(binary.LittleEndian.Uint32(r.mapped[48:52])),
+	}
+	// Older producers and dummy mappings leave the reserved metadata zeroed.
+	if frame.SrcWidth == 0 || frame.SrcHeight == 0 {
+		frame.SrcWidth, frame.SrcHeight = frame.Width, frame.Height
+	}
+	frame.Pixels = clone(r.mapped[shmHeaderSize:shmSize])
 	if atomic.LoadUint64((*uint64)(unsafe.Pointer(&r.mapped[0]))) != seq {
 		return Frame{}, ErrTornFrame
 	}
-	return Frame{Width: FrameWidth, Height: FrameHeight, Pixels: pixels, Sequence: seq}, nil
+	return frame, nil
 }
 
 // Close unmaps and closes the shared-memory file.

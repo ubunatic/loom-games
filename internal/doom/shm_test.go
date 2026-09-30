@@ -134,3 +134,42 @@ func TestOpenSHMRejectsShortFile(t *testing.T) {
 		t.Fatal("expected short file error")
 	}
 }
+
+func TestReadFrameMetadata(t *testing.T) {
+	for _, tc := range []struct {
+		name                                   string
+		metadata                               [5]uint32
+		wantSrcW, wantSrcH, wantWinW, wantWinH int
+		wantSource                             CaptureSource
+	}{
+		{"legacy", [5]uint32{}, 320, 200, 0, 0, CaptureTexture},
+		{"texture", [5]uint32{320, 200, 1600, 1200, 0}, 320, 200, 1600, 1200, CaptureTexture},
+		{"window", [5]uint32{320, 200, 1600, 1200, 1}, 320, 200, 1600, 1200, CaptureWindow},
+		{"surface", [5]uint32{640, 400, 0, 0, 2}, 640, 400, 0, 0, CaptureSurface},
+		{"partial source", [5]uint32{320, 0, 1600, 0, 99}, 320, 200, 1600, 0, CaptureSource(99)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := makeSHM(t, 2)
+			f, err := os.OpenFile(r.file.Name(), os.O_WRONLY, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			data := make([]byte, 20)
+			for i, value := range tc.metadata {
+				binary.LittleEndian.PutUint32(data[i*4:], value)
+			}
+			if _, err := f.WriteAt(data, 32); err != nil {
+				t.Fatal(err)
+			}
+			frame, err := r.ReadFrame()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if frame.SrcWidth != tc.wantSrcW || frame.SrcHeight != tc.wantSrcH ||
+				frame.WinWidth != tc.wantWinW || frame.WinHeight != tc.wantWinH || frame.CaptureSource != tc.wantSource {
+				t.Fatalf("metadata = %+v", frame)
+			}
+		})
+	}
+}

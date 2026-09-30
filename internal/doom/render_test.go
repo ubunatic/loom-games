@@ -41,12 +41,13 @@ func TestHotkeyModeCycleAndInfoToggle(t *testing.T) {
 }
 
 func TestInfoFormattingAndViewportFit(t *testing.T) {
-	frame := Frame{Width: 320, Height: 200, Pixels: make([]byte, 320*200*4), Sequence: 80}
+	frame := Frame{Width: 320, Height: 200, Pixels: make([]byte, 320*200*4), Sequence: 80,
+		SrcWidth: 320, SrcHeight: 200, WinWidth: 1600, WinHeight: 1200}
 	start := time.Unix(100, 0)
 	for _, mode := range []RenderMode{RenderHalf, RenderQuad, RenderSix} {
 		s := renderState{mode: mode, info: true, started: start, rendered: 70, skipped: 3}
 		line := s.infoLine(frame, 160, 100, 35, start.Add(2*time.Second))
-		for _, want := range []string{"FPS 35.0/35", string(mode), "160x100 cells", "rendered 70 capture 40 skipped 3", "scale"} {
+		for _, want := range []string{"FPS: 35.0/35", "[" + string(mode) + "]", "term: 160x100 cells", "src: 320x200px", "win: 1600x1200px (texture)"} {
 			if !strings.Contains(line, want) {
 				t.Errorf("info %q missing %q", line, want)
 			}
@@ -147,7 +148,7 @@ func TestInfoImmediatelyBelowCenteredViewport(t *testing.T) {
 			t.Fatalf("%v: canvas height %d", size, len(rows))
 		}
 		line := stripColor(rows[v.top+v.rows])
-		if !strings.HasPrefix(line, strings.Repeat(" ", v.left)+"F") {
+		if !strings.HasPrefix(line, strings.Repeat(" ", v.left)+"[") {
 			t.Fatalf("%v: misplaced status: %q", size, line)
 		}
 		for _, row := range rows {
@@ -235,5 +236,30 @@ func TestHalfBlockSeparatesTopAndBottom(t *testing.T) {
 func TestRenderRowsEmptyOnInvalidDimensions(t *testing.T) {
 	if rows := RenderRows(Frame{}, 80, 24, RenderHalf); rows != nil {
 		t.Fatalf("rows = %v, want nil", rows)
+	}
+}
+
+func TestInfoLineCaptureMetadata(t *testing.T) {
+	start := time.Unix(100, 0)
+	s := renderState{rendered: 348, started: start}
+	for _, tc := range []struct {
+		name  string
+		frame Frame
+		want  string
+	}{
+		{"texture", Frame{Width: 320, Height: 200, SrcWidth: 320, SrcHeight: 200, WinWidth: 1600, WinHeight: 1200},
+			"[half] FPS: 34.8/35 | src: 320x200px | win: 1600x1200px (texture) | term: 160x100 cells"},
+		{"unknown window", Frame{Width: 320, Height: 200, CaptureSource: CaptureWindow},
+			"[half] FPS: 34.8/35 | src: 320x200px | win: unknown (window backpath) | term: 160x100 cells"},
+		{"partial window", Frame{Width: 320, Height: 200, WinWidth: 1600, CaptureSource: CaptureSurface},
+			"[half] FPS: 34.8/35 | src: 320x200px | win: unknown (surface) | term: 160x100 cells"},
+		{"unknown capture", Frame{Width: 320, Height: 200, SrcWidth: 640, SrcHeight: 400, CaptureSource: 99},
+			"[half] FPS: 34.8/35 | src: 640x400px | win: unknown (unknown) | term: 160x100 cells"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := s.infoLine(tc.frame, 160, 100, 35, start.Add(10*time.Second)); got != tc.want {
+				t.Fatalf("info = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }

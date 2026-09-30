@@ -267,17 +267,20 @@ func (s renderState) infoLine(frame Frame, cols, rows, target int, now time.Time
 	if elapsed := now.Sub(s.started).Seconds(); elapsed > 0 {
 		measured = float64(s.rendered) / elapsed
 	}
-	glyph := "half-block"
-	x, y := 1, 2
-	switch s.mode {
-	case RenderQuad:
-		glyph, x, y = "quadrant", 2, 2
-	case RenderSix:
-		glyph, x, y = "sextant", 2, 3
+	mode := s.mode
+	if mode == "" {
+		mode = RenderHalf
 	}
-	return fmt.Sprintf("FPS %.1f/%d | %s | %dx%d cells | rendered %d capture %d skipped %d | %s scale %.2fx%.2f",
-		measured, target, s.mode, cols, rows, s.rendered, frame.Sequence/2, s.skipped,
-		glyph, float64(cols*x)/float64(frame.Width), float64(rows*y)/float64(frame.Height))
+	srcW, srcH := frame.SrcWidth, frame.SrcHeight
+	if srcW <= 0 || srcH <= 0 {
+		srcW, srcH = frame.Width, frame.Height
+	}
+	window := "unknown"
+	if frame.WinWidth > 0 && frame.WinHeight > 0 {
+		window = fmt.Sprintf("%dx%dpx", frame.WinWidth, frame.WinHeight)
+	}
+	return fmt.Sprintf("[%s] FPS: %.1f/%d | src: %dx%dpx | win: %s (%s) | term: %dx%d cells",
+		mode, measured, target, srcW, srcH, window, frame.CaptureSource, cols, rows)
 }
 
 // RawScreen.Draw clears below the canvas using row len+1, which clamps to

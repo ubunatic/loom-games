@@ -1,6 +1,6 @@
 # 032 — Fix right-side black padding when 160 or more terminal cells are available
 
-**Status**: Open
+**Status**: Closed — Disabled aspect correction via private extra config and retained full native dummy texture captures; make check and make install passed. Live Chocolate Doom baseline had 266 active columns (x=0-265); installed terminal runner and gameplay HUD now span all 320 columns (x=0-319), with original config preserved.
 **Priority**: P1 (High)
 **Severity**: Normal
 **Category**: Bug

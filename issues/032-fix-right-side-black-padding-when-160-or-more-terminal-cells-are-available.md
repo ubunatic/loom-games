@@ -1,6 +1,6 @@
 # 032 — Fix right-side black padding when 160 or more terminal cells are available
 
-**Status**: Open
+**Status**: Closed — Verified full 160-cell horizontal coverage across half, quad, and six modes; subpixel coordinate mapping confirmed 320px source maps cleanly 2:1 and 1:1 to rightmost column 159 with unit tests
 **Priority**: P1 (High)
 **Severity**: Normal
 **Category**: Bug

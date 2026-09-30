@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestRenderRowsTrueColorAndFit(t *testing.T) {
@@ -23,6 +24,49 @@ func TestRenderRowsTrueColorAndFit(t *testing.T) {
 	}
 	if len(rows) > 24 {
 		t.Fatalf("rows = %d, want at most 24", len(rows))
+	}
+}
+
+func TestHotkeyModeCycleAndInfoToggle(t *testing.T) {
+	for _, keys := range []string{"mmmiix", "MMMIIZ"} {
+		s := renderState{mode: RenderHalf}
+		for i, key := range []byte(keys) {
+			s.handleKey(key)
+			wantMode := []RenderMode{RenderQuad, RenderSix, RenderHalf, RenderHalf, RenderHalf, RenderHalf}[i]
+			if s.mode != wantMode || s.info != (i == 3) {
+				t.Fatalf("key %q: state %+v", key, s)
+			}
+		}
+	}
+}
+
+func TestInfoFormattingAndViewportFit(t *testing.T) {
+	frame := Frame{Width: 320, Height: 200, Pixels: make([]byte, 320*200*4), Sequence: 80}
+	start := time.Unix(100, 0)
+	for _, mode := range []RenderMode{RenderHalf, RenderQuad, RenderSix} {
+		s := renderState{mode: mode, info: true, started: start, rendered: 70, skipped: 3}
+		line := s.infoLine(frame, 160, 100, 35, start.Add(2*time.Second))
+		for _, want := range []string{"FPS 35.0/35", string(mode), "160x100 cells", "rendered 70 capture 40 skipped 3", "scale"} {
+			if !strings.Contains(line, want) {
+				t.Errorf("info %q missing %q", line, want)
+			}
+		}
+		for _, size := range [][2]int{{120, 12}, {1, 1}, {1, 2}, {20, 40}, {0, 0}} {
+			rows := s.frameRows(frame, size[0], size[1], 35, start.Add(time.Second))
+			if len(rows) > size[1] {
+				t.Fatalf("%v overflow: %d rows", size, len(rows))
+			}
+			if size[1] > 1 {
+				last := rows[len(rows)-1]
+				if len([]rune(last)) > size[0] {
+					t.Fatalf("status overflows width: %q", last)
+				}
+			}
+		}
+		s.info = false
+		if rows := s.frameRows(frame, 120, 12, 35, start); strings.Contains(strings.Join(rows, ""), "FPS") {
+			t.Fatal("info remained visible")
+		}
 	}
 }
 

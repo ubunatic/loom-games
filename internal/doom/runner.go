@@ -3,6 +3,7 @@ package doom
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,6 +21,8 @@ type Runner struct {
 	Env    []string
 	Stdout *os.File
 	Stderr *os.File
+	// Stdin optionally supplies child input; nil disconnects terminal input.
+	Stdin io.Reader
 }
 
 // Run launches Chocolate Doom and waits for exit or a termination signal.
@@ -42,7 +45,7 @@ func (r Runner) Run(ctx context.Context) error {
 		return fmt.Errorf("capture shim (run make doom-shim): %w", err)
 	}
 	if err := ctx.Err(); err != nil {
-		return err
+		return nil
 	}
 	args := append([]string(nil), r.Args...)
 	if r.WAD != "" {
@@ -53,7 +56,7 @@ func (r Runner) Run(ctx context.Context) error {
 	}
 	cmd := exec.Command(bin, args...)
 	cmd.Stdout, cmd.Stderr = r.Stdout, r.Stderr
-	cmd.Stdin = os.Stdin
+	cmd.Stdin = r.Stdin
 	cmd.Env = replaceEnv(os.Environ(), "LD_PRELOAD", shim)
 	for _, item := range r.Env {
 		key, value, ok := strings.Cut(item, "=")

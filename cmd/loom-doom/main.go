@@ -41,6 +41,7 @@ func execute(args []string, out io.Writer) error {
 		return doom.RunSession(ctx, runner, doom.Renderer{Out: os.Stdout, Mode: doom.RenderMode(renderMode)}, fps)
 	}}
 	root.SetOut(out)
+	root.Long = root.Short + "\n\nTerminal hotkeys: m/M cycle half -> quad -> six; i/I toggle render info; q/Q or Ctrl-C quit."
 	root.SetArgs(args)
 	root.Flags().StringVar(&mode, "mode", "hybrid", "native window (choco), headless capture (terminal), or native window and terminal (hybrid)")
 	root.Flags().IntVar(&fps, "fps", 35, "terminal frame rate")

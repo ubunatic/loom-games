@@ -1,6 +1,7 @@
 package doom
 
 import (
+	"errors"
 	"fmt"
 	"image"
 	"io"
@@ -27,8 +28,11 @@ const (
 
 // Renderer writes fitted true-color frames to a terminal.
 type Renderer struct {
-	Out  *os.File
+	Out *os.File
+	// In supplies session hotkeys; nil uses terminal stdin.
+	In   *os.File
 	Mode RenderMode
+	keys <-chan byte
 }
 
 // RenderRows scales the entire RGBA frame to fit the terminal, preserving its
@@ -72,7 +76,7 @@ func RenderRows(frame Frame, cols, rows int, mode RenderMode) []string {
 }
 
 // Run renders frames until ctx is canceled, skipping uninitialized or torn samples.
-func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) error {
+func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (result error) {
 	if fps < 1 || fps > 240 {
 		return fmt.Errorf("frame rate must be between 1 and 240")
 	}
@@ -80,7 +84,11 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) error
 		r.Out = os.Stdout
 	}
 	screen := loom.OpenRawScreen(r.Out)
-	defer screen.Close()
+	defer func() { result = errors.Join(result, screen.Close()) }()
+	state := renderState{mode: r.Mode, started: time.Now()}
+	if state.mode == "" {
+		state.mode = RenderHalf
+	}
 	period := time.Second / time.Duration(fps)
 	ticker := time.NewTicker(period)
 	defer ticker.Stop()
@@ -88,10 +96,17 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) error
 		select {
 		case <-ctxDone:
 			return nil
+		case key, ok := <-r.keys:
+			if !ok {
+				r.keys = nil
+				continue
+			}
+			state.handleKey(key)
 		case <-ticker.C:
 			frame, err := reader.ReadFrame()
 			if err != nil {
 				if err == ErrUninitialized || err == ErrTornFrame {
+					state.skipped++
 					continue
 				}
 				return err
@@ -102,11 +117,89 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) error
 					cols, rows = c, h
 				}
 			}
-			if err := screen.Draw(RenderRows(frame, cols, rows, r.Mode)); err != nil {
+			canvas := state.frameRows(frame, cols, rows, fps, time.Now())
+			if err := drawRows(r.Out, screen, canvas, cols, rows); err != nil {
 				return err
 			}
+			state.rendered++
 		}
 	}
+}
+
+type renderState struct {
+	mode              RenderMode
+	info              bool
+	started           time.Time
+	rendered, skipped uint64
+}
+
+func (s *renderState) handleKey(key byte) {
+	switch key {
+	case 'm', 'M':
+		switch s.mode {
+		case RenderHalf, "":
+			s.mode = RenderQuad
+		case RenderQuad:
+			s.mode = RenderSix
+		default:
+			s.mode = RenderHalf
+		}
+	case 'i', 'I':
+		s.info = !s.info
+	}
+}
+
+func (s renderState) frameRows(frame Frame, cols, height, target int, now time.Time) []string {
+	rows := height
+	if s.info && rows > 1 {
+		rows--
+	}
+	canvas := RenderRows(frame, cols, rows, s.mode)
+	if s.info && height > 1 && len(canvas) > 0 {
+		// RenderRows emits one glyph per cell, each terminated by a reset.
+		width := strings.Count(canvas[0], "\x1b[0m")
+		canvas = append(canvas, loom.ClipRow(s.infoLine(frame, width, len(canvas), target, now), cols))
+	}
+	return canvas
+}
+
+func (s renderState) infoLine(frame Frame, cols, rows, target int, now time.Time) string {
+	measured := 0.0
+	if elapsed := now.Sub(s.started).Seconds(); elapsed > 0 {
+		measured = float64(s.rendered) / elapsed
+	}
+	glyph := "half-block"
+	x, y := 1, 2
+	switch s.mode {
+	case RenderQuad:
+		glyph, x, y = "quadrant", 2, 2
+	case RenderSix:
+		glyph, x, y = "sextant", 2, 3
+	}
+	return fmt.Sprintf("FPS %.1f/%d | %s | %dx%d cells | rendered %d capture %d skipped %d | %s scale %.2fx%.2f",
+		measured, target, s.mode, cols, rows, s.rendered, frame.Sequence/2, s.skipped,
+		glyph, float64(cols*x)/float64(frame.Width), float64(rows*y)/float64(frame.Height))
+}
+
+// RawScreen.Draw clears below the canvas using row len+1, which clamps to
+// the last row on a full-height terminal. Avoid erasing the status line there.
+func drawRows(out *os.File, screen *loom.RawScreen, rows []string, cols, height int) error {
+	if !term.IsTerminal(int(out.Fd())) {
+		return screen.Draw(rows)
+	}
+	for i, row := range rows {
+		if i >= height {
+			break
+		}
+		if _, err := fmt.Fprintf(out, "\x1b[%d;1H\x1b[K%s", i+1, loom.ClipRow(row, cols)); err != nil {
+			return err
+		}
+	}
+	if len(rows) < height {
+		_, err := fmt.Fprintf(out, "\x1b[%d;1H\x1b[J", len(rows)+1)
+		return err
+	}
+	return nil
 }
 
 // WriteFrame writes a single frame to an arbitrary writer for noninteractive use.

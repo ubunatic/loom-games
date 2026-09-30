@@ -11,22 +11,33 @@ import (
 // RunSession launches the capture producer, waits for SHM initialization, and
 // renders until cancellation, a rendering error, or the child exits. Every path
 // cancels and reaps the child before returning.
-func RunSession(ctx context.Context, runner Runner, renderer Renderer, fps int) error {
+func RunSession(ctx context.Context, runner Runner, renderer Renderer, fps int) (result error) {
+	if fps < 1 || fps > 240 {
+		return fmt.Errorf("frame rate must be between 1 and 240")
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	keys, closeInput, err := openKeyboard(ctx, renderer.In, cancel)
+	if err != nil {
+		return err
+	}
+	defer func() { result = errors.Join(result, closeInput()) }()
+	renderer.keys = keys
+	// The terminal reader is the sole consumer of stdin. Doom receives native
+	// window input through SDL, and must not steal our terminal hotkeys.
+	runner.Stdin = nil
 	done := make(chan error, 1)
 	go func() {
 		err := runner.Run(ctx)
 		cancel()
 		done <- err
 	}()
-	err := renderStream(ctx, renderer, fps)
+	err = renderStream(ctx, renderer, fps)
 	cancel()
+	// Restore cooked input promptly, even if the child needs its kill grace.
+	_ = closeInput()
 	childErr := <-done
-	if childErr != nil {
-		return childErr
-	}
-	return err
+	return errors.Join(err, childErr)
 }
 
 func renderStream(ctx context.Context, renderer Renderer, fps int) error {

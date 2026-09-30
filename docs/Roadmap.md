@@ -8,16 +8,8 @@
 
 ## Now
 
-Immediate focus on launching the **Loom Doom** real-time pipeline and closing active Snake navigation polish.
+Immediate focus on closing active Snake modernization and gameplay polish.
 
-- **Add SDL2 shared memory frame capture shim for Chocolate Doom** ([018](../issues/018-add-sdl2-shared-memory-frame-capture-shim-for-chocolate-doom.md))
-  - *Theme*: Loom Doom
-  - *Dependencies*: None
-  - *Value*: Unlocks zero-lag, pixel-perfect 320x200 framebuffer extraction from stock Chocolate Doom via `libloomdoom.so` without modifying upstream engine code.
-- **Add loom-doom Cobra CLI and terminal frame renderer** ([019](../issues/019-add-loom-doom-cobra-cli-and-terminal-frame-renderer.md))
-  - *Theme*: Loom Doom
-  - *Dependencies*: 018
-  - *Value*: Delivers the `cmd/loom-doom` entrypoint, managing the engine lifecycle and streaming live 35 FPS half-block/sextant frames to the terminal via `cati` / Loom.
 - **Use current Loom features and arrow key title navigation in Snake** ([016](../issues/016-use-current-loom-features-and-arrow-key-title-navigation-in-snake.md))
   - *Theme*: Snake Modernization
   - *Dependencies*: None
@@ -31,12 +23,8 @@ Immediate focus on launching the **Loom Doom** real-time pipeline and closing ac
 
 ## Next
 
-Expanding control flexibility for Loom Doom and deepening Snake gameplay UI.
+Expanding Snake UI depth and controls.
 
-- **Implement choco, terminal, and hybrid input modes in loom-doom** ([020](../issues/020-implement-choco-terminal-and-hybrid-input-modes-in-loom-doom.md))
-  - *Theme*: Loom Doom
-  - *Dependencies*: 018, 019
-  - *Value*: Gives players full control flexibility: desktop focus mode for raw keyup/keydown responsiveness, pure headless terminal mode (with Kitty keyboard protocol and mouse tracking) for SSH/desktop-free play, and hybrid mode.
 - **Add a right-side Snake game information panel** ([013](../issues/013-add-a-right-side-snake-game-information-panel.md))
   - *Theme*: Snake UI
   - *Dependencies*: 016
@@ -65,6 +53,7 @@ Experimental rendering modes and expanded game titles.
 
 ## Shipped
 
+- **Loom Doom Real-Time Pipeline & Controls** ([018](../issues/018-add-sdl2-shared-memory-frame-capture-shim-for-chocolate-doom.md), [019](../issues/019-add-loom-doom-cobra-cli-and-terminal-frame-renderer.md), [020](../issues/020-implement-choco-terminal-and-hybrid-input-modes-in-loom-doom.md), [021](../issues/021-add-shell-completion-and-flag-completion-functions-to-loom-doom.md), [022](../issues/022-add-live-interactive-hotkeys-in-loom-doom-m-mode-switch-i-render-info-q-quit.md), [023](../issues/023-tune-loom-doom-scaling-grid-with-safe-multiples-and-mode-dependent-downscaling.md), [024](../issues/024-expose-window-and-source-render-metrics-in-info-overlay-and-ensure-clean-native-320x200-capture-path.md), [025](../issues/025-add-rich-status-bar-with-live-telemetry-and-interactive-render-controls-r-s-f-f10-m.md), [026](../issues/026-add-monochrome-dithered-and-grayscale-color-modes-with-c-cycle-hotkey.md), [027](../issues/027-force-320x200-resolution-for-chocolate-doom-backend-in-terminal-mode.md)) — Complete terminal Doom player with zero-latency SDL2 SHM interception, ANSI half/quad/six renderers, safe multiple grid snapping, centered letterboxing, interactive hotkeys (`r`, `s`, `f`, `m`, `c`, `i`, `F10`), live telemetry status bar, grayscale/dithered monochrome palettes, and full terminal/hybrid input translation into SDL events.
 - **Snake v0 Implementation** ([001](../issues/001-implement-snake-game.md), [002](../issues/002-setup-go-module-and-loom-tui-foundation.md), [003](../issues/003-implement-snake-core-engine-and-unit-tests.md), [004](../issues/004-build-snake-tui-views-matching-v0-mockups.md), [005](../issues/005-integrate-game-loop-input-handling-and-end-to-end-playability.md)) — Core engine, ANSI mockups, game loop, and initial playability.
 - **Movement & Spawn Corrections** ([006](../issues/006-snake-food-spawning-can-stop-at-higher-scores.md), [007](../issues/007-snake-v0-movement-speed-differs-by-direction.md)) — Fixed directional timing anomalies and high-score food spawning.
 - **Advanced Render Modes** ([008](../issues/008-use-connected-two-dot-braille-snake-rendering.md), [009](../issues/009-add-half-block-snake-rendering-mode.md)) — Added 2-dot Braille grid and Unicode half-block rendering modes.

@@ -6,12 +6,12 @@ import (
 	"path/filepath"
 )
 
-// SnakeData stores persisted data such as high score.
+// SnakeData is the legacy JSON format used for existing high scores.
 type SnakeData struct {
 	HighScore int `json:"high_score"`
 }
 
-// DefaultConfigDir returns the default user config directory for loom-games.
+// DefaultConfigDir returns the legacy config directory used before config.yaml.
 func DefaultConfigDir() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -20,8 +20,19 @@ func DefaultConfigDir() (string, error) {
 	return filepath.Join(home, ".config", "loom-games"), nil
 }
 
-// LoadHighScore reads the high score from the user config directory.
+// LoadHighScore reads config.yaml, falling back to the legacy JSON file when needed.
 func LoadHighScore() int {
+	config, err := loadUserConfig()
+	if err == nil && config.HighScore != nil {
+		if *config.HighScore < 0 {
+			return 0
+		}
+		return *config.HighScore
+	}
+	return loadLegacyHighScore()
+}
+
+func loadLegacyHighScore() int {
 	dir, err := DefaultConfigDir()
 	if err != nil {
 		return 0
@@ -38,22 +49,14 @@ func LoadHighScore() int {
 	return sd.HighScore
 }
 
-// SaveHighScore writes the high score to the user config directory.
+// SaveHighScore writes the high score to config.yaml without discarding difficulty.
 func SaveHighScore(score int) error {
-	dir, err := DefaultConfigDir()
-	if err != nil {
+	config, err := loadUserConfig()
+	if err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		return err
-	}
-	path := filepath.Join(dir, "snake.json")
-	sd := SnakeData{HighScore: score}
-	data, err := json.MarshalIndent(sd, "", "  ")
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(path, data, 0644)
+	config.HighScore = &score
+	return saveUserConfig(config)
 }
 
 // SaveIfHigher saves the score if it is higher than the currently persisted score.

@@ -65,10 +65,13 @@ func TestDifficultyConfigRoundTrip(t *testing.T) {
 	}
 
 	if got := storage.LoadHighScore(); got != 0 {
-		t.Fatalf("difficulty config affected legacy high score, got %d", got)
+		t.Fatalf("initial high score = %d, want 0", got)
 	}
 	if err := storage.SaveHighScore(350); err != nil {
 		t.Fatalf("SaveHighScore failed: %v", err)
+	}
+	if got := storage.LoadHighScore(); got != 350 {
+		t.Fatalf("saved high score = %d, want 350", got)
 	}
 	if got := storage.LoadDifficulty("normal", options); got != "hard" {
 		t.Fatalf("high score save changed difficulty, got %q", got)

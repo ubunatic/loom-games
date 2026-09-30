@@ -1,6 +1,6 @@
 # 023 — Tune loom-doom scaling grid with safe multiples and mode-dependent downscaling
 
-**Status**: Open
+**Status**: Closed — Implemented safe multiples, mode-dependent downscaling, and centered pillarbox padding with unit tests
 **Priority**: P2 (Medium)
 **Severity**: Normal
 **Category**: Feature

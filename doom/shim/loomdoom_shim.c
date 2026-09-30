@@ -70,6 +70,7 @@ static frame_header *header;
 static uint8_t *pixels;
 static uint64_t frame_seq;
 static unsigned char *rgba_scratch;
+static unsigned char publish_pixels[PIXEL_BYTES];
 static size_t scratch_size;
 static int initialized;
 
@@ -144,7 +145,7 @@ static void publish_rgba(const unsigned char *src, int width, int height, int pi
     if (!header || !pixels) return;
 
     const size_t required = (size_t)width * (size_t)height * 4u;
-    if (required > 128u * 1024u * 1024u || !ensure_scratch(required)) return;
+    if (required > 128u * 1024u * 1024u) return;
     pthread_mutex_lock(&capture_lock);
     for (unsigned y = 0; y < TARGET_H; ++y) {
         unsigned sy = (unsigned)((uint64_t)y * (unsigned)height / TARGET_H);
@@ -152,13 +153,14 @@ static void publish_rgba(const unsigned char *src, int width, int height, int pi
         for (unsigned x = 0; x < TARGET_W; ++x) {
             unsigned sx = (unsigned)((uint64_t)x * (unsigned)width / TARGET_W);
             const unsigned char *p = row + (size_t)sx * 4u;
-            unsigned char *q = rgba_scratch + ((size_t)y * TARGET_W + x) * 4u;
+            /* Source may alias rgba_scratch; never resample into it. */
+            unsigned char *q = publish_pixels + ((size_t)y * TARGET_W + x) * 4u;
             q[0] = p[r]; q[1] = p[g]; q[2] = p[b]; q[3] = p[a];
         }
     }
     uint64_t odd = (frame_seq += 2u) - 1u;
     atomic_store_explicit(&header->seq, odd, memory_order_release);
-    memcpy(pixels, rgba_scratch, PIXEL_BYTES);
+    memcpy(pixels, publish_pixels, PIXEL_BYTES);
     header->width = TARGET_W;
     header->height = TARGET_H;
     header->pitch = TARGET_W * 4u;

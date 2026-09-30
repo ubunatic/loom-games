@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"image"
 	"io"
+	"math"
 	"os"
 	"strings"
 	"time"
@@ -35,32 +36,126 @@ type Renderer struct {
 	keys <-chan byte
 }
 
-// RenderRows scales the entire RGBA frame to fit the terminal, preserving its
-// aspect ratio. cati supplies half-block, quadrant, and sextant cell geometry.
+type viewport struct {
+	width, height, cols, rows, left, top int
+}
+
+func fitViewport(width, height, cols, rows int, mode RenderMode) viewport {
+	x, y := 1, 2
+	switch mode {
+	case "", RenderHalf:
+	case RenderQuad:
+		x = 2
+	case RenderSix:
+		x, y = 2, 3
+	default:
+		return viewport{}
+	}
+	if width <= 0 || height <= 0 || cols <= 0 || rows <= 0 {
+		return viewport{}
+	}
+	w, h := 0, 0
+	if x == 1 && (width+1)/2 <= cols && (height+1)/2 <= rows {
+		// The half-block safe profile averages pairs horizontally while
+		// retaining every source scanline (320x200 -> 160x100 cells).
+		w, h = (width+1)/2, height
+	} else if x == 2 {
+		// Prefer native subpixels, then the integer 2:1 reduction.
+		for _, divisor := range []int{1, 2} {
+			cw, ch := (width+divisor-1)/divisor, (height+divisor-1)/divisor
+			if (cw+x-1)/x <= cols && (ch+y-1)/y <= rows {
+				w, h = cw, ch
+				break
+			}
+		}
+	}
+	if w == 0 {
+		scale := min(1.0, float64(cols)*float64(x)/float64(width), float64(rows)*float64(y)/float64(height))
+		w = max(1, int(math.Floor(float64(width)*scale)))
+		h = max(1, int(math.Floor(float64(height)*scale)))
+	}
+	c, r := (w+x-1)/x, (h+y-1)/y
+	return viewport{w, h, c, r, (cols - c) / 2, (rows - r) / 2}
+}
+
+// scaleFrame area-averages source pixels and composites alpha over black.
+// Complete opaque cell blocks also keep partial bottom rows off terminal defaults.
+func scaleFrame(frame Frame, v viewport, mode RenderMode) *image.RGBA {
+	x, y := 1, 2
+	if mode == RenderQuad {
+		x = 2
+	} else if mode == RenderSix {
+		x, y = 2, 3
+	}
+	img := image.NewRGBA(image.Rect(0, 0, v.cols*x, v.rows*y))
+	for i := 3; i < len(img.Pix); i += 4 {
+		img.Pix[i] = 255
+	}
+	sx, sy := float64(frame.Width)/float64(v.width), float64(frame.Height)/float64(v.height)
+	for dy := 0; dy < v.height; dy++ {
+		y0, y1 := float64(dy)*sy, float64(dy+1)*sy
+		for dx := 0; dx < v.width; dx++ {
+			x0, x1 := float64(dx)*sx, float64(dx+1)*sx
+			var sum [3]float64
+			for iy := int(y0); iy < min(frame.Height, int(math.Ceil(y1))); iy++ {
+				wy := min(y1, float64(iy+1)) - max(y0, float64(iy))
+				for ix := int(x0); ix < min(frame.Width, int(math.Ceil(x1))); ix++ {
+					weight := wy * (min(x1, float64(ix+1)) - max(x0, float64(ix)))
+					p := frame.Pixels[(iy*frame.Width+ix)*4:]
+					for c := range sum {
+						sum[c] += float64(p[c]) * float64(p[3]) / 255 * weight
+					}
+				}
+			}
+			for c := range sum {
+				img.Pix[dy*img.Stride+dx*4+c] = byte(math.Round(sum[c] / ((x1 - x0) * (y1 - y0))))
+			}
+		}
+	}
+	return img
+}
+
+const blackBackground = "\x1b[0m\x1b[48;2;0;0;0m"
+
+func blackRow(cols int) string {
+	return blackBackground + strings.Repeat(" ", cols) + "\x1b[0m"
+}
+
+// RenderRows fits and centers the frame on a fully padded black terminal canvas.
 func RenderRows(frame Frame, cols, rows int, mode RenderMode) []string {
 	if frame.Width <= 0 || frame.Height <= 0 || frame.Width > len(frame.Pixels)/4/frame.Height || cols <= 0 || rows <= 0 {
 		return nil
 	}
-	img := &image.RGBA{Pix: frame.Pixels, Stride: frame.Width * 4, Rect: image.Rect(0, 0, frame.Width, frame.Height)}
+	v := fitViewport(frame.Width, frame.Height, cols, rows, mode)
+	if v.cols == 0 {
+		return nil
+	}
+	img := scaleFrame(frame, v, mode)
 	var grid *core.Grid
 	var err error
 	switch mode {
 	case "", RenderHalf:
-		grid, err = halfblock.RenderToGrid(img, cols, halfblock.Options{Rows: rows})
+		grid, err = halfblock.RenderToGrid(img, 0, halfblock.Options{})
 	case RenderQuad:
-		grid, err = quadblock.RenderToGrid(img, cols, quadblock.Options{Rows: rows})
+		grid, err = quadblock.RenderToGrid(img, 0, quadblock.Options{})
 	case RenderSix:
-		grid, err = sextant.RenderToGrid(img, cols, sextant.Options{Rows: rows})
+		grid, err = sextant.RenderToGrid(img, 0, sextant.Options{})
 	default:
 		return nil
 	}
 	if err != nil {
 		return nil
 	}
-	out := make([]string, grid.Height)
+	out := make([]string, rows)
+	for y := range out {
+		out[y] = blackRow(cols)
+	}
 	for y, cells := range grid.Cells {
 		var b strings.Builder
+		b.WriteString(blackBackground)
+		b.WriteString(strings.Repeat(" ", v.left))
 		for _, c := range cells {
+			b.WriteString(blackBackground)
 			if c.HasFg {
 				fmt.Fprintf(&b, "\x1b[38;2;%d;%d;%dm", c.Fg.R, c.Fg.G, c.Fg.B)
 			}
@@ -70,7 +165,10 @@ func RenderRows(frame Frame, cols, rows int, mode RenderMode) []string {
 			b.WriteRune(c.Ch)
 			b.WriteString("\x1b[0m")
 		}
-		out[y] = b.String()
+		b.WriteString(blackBackground)
+		b.WriteString(strings.Repeat(" ", cols-v.left-grid.Width))
+		b.WriteString("\x1b[0m")
+		out[v.top+y] = b.String()
 	}
 	return out
 }
@@ -156,9 +254,10 @@ func (s renderState) frameRows(frame Frame, cols, height, target int, now time.T
 	}
 	canvas := RenderRows(frame, cols, rows, s.mode)
 	if s.info && height > 1 && len(canvas) > 0 {
-		// RenderRows emits one glyph per cell, each terminated by a reset.
-		width := strings.Count(canvas[0], "\x1b[0m")
-		canvas = append(canvas, loom.ClipRow(s.infoLine(frame, width, len(canvas), target, now), cols))
+		v := fitViewport(frame.Width, frame.Height, cols, rows, s.mode)
+		canvas = append(canvas, blackRow(cols))
+		line := loom.ClipRow(s.infoLine(frame, v.cols, v.rows, target, now), cols-v.left)
+		canvas[v.top+v.rows] = blackBackground + strings.Repeat(" ", v.left) + line + strings.Repeat(" ", cols-v.left-loom.StringWidth(line)) + "\x1b[0m"
 	}
 	return canvas
 }

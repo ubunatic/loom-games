@@ -58,7 +58,7 @@ func TestInfoFormattingAndViewportFit(t *testing.T) {
 			}
 			if size[1] > 1 {
 				last := rows[len(rows)-1]
-				if len([]rune(last)) > size[0] {
+				if len([]rune(stripColor(last))) > size[0] {
 					t.Fatalf("status overflows width: %q", last)
 				}
 			}
@@ -67,6 +67,125 @@ func TestInfoFormattingAndViewportFit(t *testing.T) {
 		if rows := s.frameRows(frame, 120, 12, 35, start); strings.Contains(strings.Join(rows, ""), "FPS") {
 			t.Fatal("info remained visible")
 		}
+	}
+}
+
+func stripColor(row string) string {
+	return regexp.MustCompile(`\x1b\[[0-9;]*m`).ReplaceAllString(row, "")
+}
+
+func TestSafeAndScaledViewports(t *testing.T) {
+	for _, tc := range []struct {
+		name                                   string
+		mode                                   RenderMode
+		height, cols, rows, wantCols, wantRows int
+	}{
+		{"half native", RenderHalf, 200, 160, 100, 160, 100},
+		{"half safe snap", RenderHalf, 240, 200, 121, 160, 120},
+		{"half arbitrary", RenderHalf, 240, 100, 80, 100, 38},
+		{"quad native", RenderQuad, 200, 200, 120, 160, 100},
+		{"quad four by four", RenderQuad, 240, 120, 60, 80, 60},
+		{"six partial", RenderSix, 200, 160, 100, 160, 67},
+		{"six native", RenderSix, 240, 200, 120, 160, 80},
+		{"half small", RenderHalf, 240, 40, 12, 32, 12},
+		{"quad small", RenderQuad, 240, 40, 12, 16, 12},
+		{"six small", RenderSix, 240, 40, 12, 24, 12},
+		{"six odd", RenderSix, 240, 101, 39, 78, 39},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			v := fitViewport(320, tc.height, tc.cols, tc.rows, tc.mode)
+			if v.cols != tc.wantCols || v.rows != tc.wantRows {
+				t.Fatalf("viewport = %+v, want %dx%d cells", v, tc.wantCols, tc.wantRows)
+			}
+			if v.left != (tc.cols-v.cols)/2 || v.top != (tc.rows-v.rows)/2 {
+				t.Fatalf("uncentered viewport: %+v", v)
+			}
+		})
+	}
+}
+
+func TestCenteredCanvasClearsEveryMargin(t *testing.T) {
+	frame := Frame{Width: 320, Height: 200, Pixels: make([]byte, 320*200*4)}
+	for i := 0; i < len(frame.Pixels); i += 4 {
+		frame.Pixels[i], frame.Pixels[i+3] = 255, 255
+	}
+	for _, mode := range []RenderMode{RenderHalf, RenderQuad, RenderSix} {
+		const cols, height = 173, 107
+		v := fitViewport(frame.Width, frame.Height, cols, height, mode)
+		rows := RenderRows(frame, cols, height, mode)
+		if len(rows) != height {
+			t.Fatalf("%s: got %d rows", mode, len(rows))
+		}
+		for y, row := range rows {
+			plain := []rune(stripColor(row))
+			if len(plain) != cols || !strings.HasPrefix(row, blackBackground) {
+				t.Fatalf("%s row %d: missing full-width black canvas", mode, y)
+			}
+			if y < v.top || y >= v.top+v.rows {
+				if string(plain) != strings.Repeat(" ", cols) {
+					t.Fatalf("%s row %d: letterbox contains glyphs", mode, y)
+				}
+			} else {
+				if string(plain[:v.left]) != strings.Repeat(" ", v.left) || string(plain[v.left+v.cols:]) != strings.Repeat(" ", cols-v.left-v.cols) {
+					t.Fatalf("%s row %d: pillarbox contains glyphs", mode, y)
+				}
+				if !strings.Contains(row, "2;255;0;0m") {
+					t.Fatalf("%s row %d: missing active image", mode, y)
+				}
+			}
+		}
+	}
+}
+
+func TestInfoImmediatelyBelowCenteredViewport(t *testing.T) {
+	frame := Frame{Width: 320, Height: 240, Pixels: make([]byte, 320*240*4)}
+	s := renderState{mode: RenderHalf, info: true, started: time.Unix(1, 0)}
+	for _, size := range [][2]int{{201, 151}, {100, 81}, {40, 12}, {1, 2}} {
+		v := fitViewport(320, 240, size[0], size[1]-1, s.mode)
+		rows := s.frameRows(frame, size[0], size[1], 35, time.Unix(2, 0))
+		if len(rows) != size[1] {
+			t.Fatalf("%v: canvas height %d", size, len(rows))
+		}
+		line := stripColor(rows[v.top+v.rows])
+		if !strings.HasPrefix(line, strings.Repeat(" ", v.left)+"F") {
+			t.Fatalf("%v: misplaced status: %q", size, line)
+		}
+		for _, row := range rows {
+			if len([]rune(stripColor(row))) != size[0] {
+				t.Fatalf("%v: row width mismatch", size)
+			}
+		}
+	}
+}
+
+func TestAreaAverageAndBlackPartialRows(t *testing.T) {
+	frame := Frame{Width: 4, Height: 1, Pixels: []byte{255, 0, 0, 255, 0, 0, 255, 255, 255, 0, 0, 255, 0, 0, 255, 255}}
+	v := fitViewport(4, 1, 2, 1, RenderHalf)
+	img := scaleFrame(frame, v, RenderHalf)
+	if got := img.RGBAAt(0, 0); got.R != 128 || got.B != 128 || got.A != 255 {
+		t.Fatalf("area average = %v", got)
+	}
+	if got := img.RGBAAt(0, 1); got.R != 0 || got.B != 0 || got.A != 255 {
+		t.Fatalf("partial row background = %v", got)
+	}
+	frame.Pixels[3] = 0
+	img = scaleFrame(frame, v, RenderHalf)
+	if got := img.RGBAAt(0, 0); got.R != 0 || got.B != 128 {
+		t.Fatalf("transparent source leaked color = %v", got)
+	}
+}
+
+func TestFractionalAreaAverage(t *testing.T) {
+	// At 3:2 reduction, each output includes half of the middle pixel.
+	frame := Frame{Width: 3, Height: 1, Pixels: []byte{255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255}}
+	v := fitViewport(3, 1, 2, 1, RenderHalf)
+	img := scaleFrame(frame, v, RenderHalf)
+	left, right := img.RGBAAt(0, 0), img.RGBAAt(1, 0)
+	if left.R != 170 || left.G != 85 || left.B != 0 || right.R != 0 || right.G != 85 || right.B != 170 {
+		t.Fatalf("fractional average = %v, %v", left, right)
+	}
+	if frame.Pixels[0] != 255 || frame.Pixels[5] != 255 || frame.Pixels[10] != 255 {
+		t.Fatal("resampling overwrote the source")
 	}
 }
 

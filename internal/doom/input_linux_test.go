@@ -250,12 +250,18 @@ func TestRendererPTYInfoAndTerminalCleanup(t *testing.T) {
 			for time.Now().Before(deadline) {
 				poll := []unix.PollFd{{Fd: int32(master.Fd()), Events: unix.POLLIN}}
 				if _, err := unix.Poll(poll, 20); err != nil {
+					if errors.Is(err, unix.EINTR) {
+						continue
+					}
 					t.Fatal(err)
 				}
 				if poll[0].Revents&unix.POLLIN != 0 {
 					buf := make([]byte, 65536)
 					n, err := unix.Read(int(master.Fd()), buf)
 					if err != nil {
+						if errors.Is(err, unix.EINTR) {
+							continue
+						}
 						t.Fatal(err)
 					}
 					output.Write(buf[:n])

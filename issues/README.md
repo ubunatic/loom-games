@@ -18,4 +18,4 @@
 | 014 | [014-detect-held-and-repeated-keyboard-input-in-snake.md](014-detect-held-and-repeated-keyboard-input-in-snake.md) | Detect held and repeated keyboard input in Snake | Open |
 | 015 | [015-add-a-super-easy-snake-mode-with-wall-auto-turning.md](015-add-a-super-easy-snake-mode-with-wall-auto-turning.md) | Add a Super Easy Snake mode with wall auto-turning | Open |
 | 016 | [016-use-current-loom-features-and-arrow-key-title-navigation-in-snake.md](016-use-current-loom-features-and-arrow-key-title-navigation-in-snake.md) | Use current Loom features and arrow key title navigation in Snake | Open |
-| 017 | [017-add-snake-fps-meter-and-persistent-difficulty-settings.md](017-add-snake-fps-meter-and-persistent-difficulty-settings.md) | Add Snake FPS meter and persistent difficulty settings | Open |
+| 017 | [017-add-snake-fps-meter-and-persistent-difficulty-settings.md](017-add-snake-fps-meter-and-persistent-difficulty-settings.md) | Add Snake FPS meter and persistent difficulty settings | Closed — Settings dialog and measured FPS implemented and verified |

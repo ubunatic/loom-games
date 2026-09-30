@@ -1,6 +1,6 @@
 # 017 — Add Snake FPS meter and persistent difficulty settings
 
-**Status**: Open
+**Status**: Closed — Settings dialog and measured FPS implemented and verified
 **Priority**: P2 (Medium)
 **Severity**: Minor
 **Category**: Feature

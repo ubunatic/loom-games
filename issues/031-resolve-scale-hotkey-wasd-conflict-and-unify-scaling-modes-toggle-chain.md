@@ -1,6 +1,6 @@
 # 031 — Resolve scale hotkey WASD conflict and unify scaling modes toggle chain
 
-**Status**: Open
+**Status**: Closed — Rebound scale hotkey away from s/f to v, unified scaling modes (safe -> scaled -> fullwidth -> safe), updated status bar guide and telemetry, ensured WASD/gameplay keys pass cleanly without UI interception, verified with unit tests and make check
 **Priority**: P1 (High)
 **Severity**: Normal
 **Category**: Bug / Ergonomics

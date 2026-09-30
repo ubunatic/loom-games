@@ -19,3 +19,6 @@
 | 015 | [015-add-a-super-easy-snake-mode-with-wall-auto-turning.md](015-add-a-super-easy-snake-mode-with-wall-auto-turning.md) | Add a Super Easy Snake mode with wall auto-turning | Open |
 | 016 | [016-use-current-loom-features-and-arrow-key-title-navigation-in-snake.md](016-use-current-loom-features-and-arrow-key-title-navigation-in-snake.md) | Use current Loom features and arrow key title navigation in Snake | Open |
 | 017 | [017-add-snake-fps-meter-and-persistent-difficulty-settings.md](017-add-snake-fps-meter-and-persistent-difficulty-settings.md) | Add Snake FPS meter and persistent difficulty settings | Closed — Settings dialog and measured FPS implemented and verified |
+| 018 | [018-add-sdl2-shared-memory-frame-capture-shim-for-chocolate-doom.md](018-add-sdl2-shared-memory-frame-capture-shim-for-chocolate-doom.md) | Add SDL2 shared memory frame capture shim for Chocolate Doom | Open |
+| 019 | [019-add-loom-doom-cobra-cli-and-terminal-frame-renderer.md](019-add-loom-doom-cobra-cli-and-terminal-frame-renderer.md) | Add loom-doom Cobra CLI and terminal frame renderer | Open |
+| 020 | [020-implement-choco-terminal-and-hybrid-input-modes-in-loom-doom.md](020-implement-choco-terminal-and-hybrid-input-modes-in-loom-doom.md) | Implement choco, terminal, and hybrid input modes in loom-doom | Open |

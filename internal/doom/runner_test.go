@@ -35,6 +35,15 @@ func TestRunnerHelper(t *testing.T) {
 		}
 	}
 	data := os.Getenv("LD_PRELOAD") + "\n" + strings.Join(os.Args, "\n")
+	for i, arg := range os.Args {
+		if arg == "-extraconfig" && i+1 < len(os.Args) {
+			config, err := os.ReadFile(os.Args[i+1])
+			if err != nil || os.WriteFile(path+".cfg", config, 0600) != nil {
+				os.Exit(3)
+			}
+			break
+		}
+	}
 	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
 		os.Exit(3)
 	}
@@ -133,6 +142,18 @@ func TestRunnerTerminalGeometry(t *testing.T) {
 			got := strings.Split(string(data), "\n")[2:]
 			want := slices.Clone(original)
 			if tc.terminal {
+				if len(got) < 2 || got[len(got)-2] != "-extraconfig" {
+					t.Fatalf("missing terminal extra config: %q", got)
+				}
+				configPath := got[len(got)-1]
+				if _, err := os.Stat(configPath); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("temporary config not removed: %v", err)
+				}
+				config, err := os.ReadFile(path + ".cfg")
+				if err != nil || !strings.Contains(string(config), "aspect_ratio_correct 0\n") {
+					t.Fatalf("terminal config: %q, error: %v", config, err)
+				}
+				got = got[:len(got)-2]
 				want = slices.Clone(original[:2]) // The helper's test flag and --.
 				want = append(want, tc.preserved...)
 				want = append(want, "-geometry", "320x200", "-nogui")
@@ -142,6 +163,49 @@ func TestRunnerTerminalGeometry(t *testing.T) {
 			}
 			if !slices.Equal(r.Args, original) {
 				t.Fatalf("runner modified caller args: %q, want %q", r.Args, original)
+			}
+		})
+	}
+}
+
+func TestRunnerTerminalExtraConfig(t *testing.T) {
+	for _, explicit := range []bool{false, true} {
+		t.Run(strconv.FormatBool(explicit), func(t *testing.T) {
+			dir := t.TempDir()
+			source := filepath.Join(dir, "chocolate-doom", "chocolate-doom.cfg")
+			if err := os.MkdirAll(filepath.Dir(source), 0700); err != nil {
+				t.Fatal(err)
+			}
+			original := "aspect_ratio_correct 1\nplayer_name \"Test Player\"\naspect_ratio_correct 1\n"
+			if err := os.WriteFile(source, []byte(original), 0600); err != nil {
+				t.Fatal(err)
+			}
+			r, path := testRunner(t)
+			r.Mode = "terminal"
+			r.Env = append(r.Env, "XDG_DATA_HOME="+dir)
+			if explicit {
+				r.Args = append(r.Args, "-extraconfig", source, "-extraconfig", "ignored.cfg")
+				r.Env = append(r.Env, "XDG_DATA_HOME="+t.TempDir())
+			}
+			if err := r.Run(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			config, err := os.ReadFile(path + ".cfg")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(config), "aspect_ratio_correct 1") ||
+				strings.Count(string(config), "aspect_ratio_correct 0") != 1 ||
+				!strings.Contains(string(config), "player_name \"Test Player\"") {
+				t.Fatalf("extra settings not preserved/overridden: %q", config)
+			}
+			unchanged, err := os.ReadFile(source)
+			if err != nil || string(unchanged) != original {
+				t.Fatalf("original config changed: %q, %v", unchanged, err)
+			}
+			data, err := os.ReadFile(path)
+			if err != nil || strings.Count(string(data), "-extraconfig\n") != 1 {
+				t.Fatalf("conflicting extra config args: %q, %v", data, err)
 			}
 		})
 	}

@@ -252,6 +252,7 @@ static int initialized;
 static SDL_Window *capture_window;
 static int win_width, win_height;
 static int native_pending;
+static int dummy_native_captured;
 
 static int dummy_video_driver(void) {
     static const char *(*get_driver)(void);
@@ -419,8 +420,10 @@ void SDL_RenderPresent(SDL_Renderer *renderer) {
         win_width = w > 0 ? w : 0;
         win_height = h > 0 ? h : 0;
     }
-    /* Do not replace a clean native texture tap with a desktop-sized readback. */
-    if (!native_pending && read_pixels && w > 0 && h > 0 && w <= 16384 && h <= 16384) {
+    /* Repeated dummy presentations may contain aspect-corrected padding even
+       when the native texture hasn't changed. Keep the last clean texture. */
+    if (!native_pending && !(dummy_native_captured && dummy_video_driver()) &&
+        read_pixels && w > 0 && h > 0 && w <= 16384 && h <= 16384) {
         size_t pitch = (size_t)w * 4u, bytes = pitch * (size_t)h;
         if (bytes <= 128u*1024u*1024u && ensure_scratch(bytes) &&
             read_pixels(renderer, NULL, SDL_PIXELFORMAT_ABGR8888, rgba_scratch, (int)pitch) == 0)
@@ -447,7 +450,10 @@ int SDL_UpdateTexture(SDL_Texture *texture, const SDL_Rect *rect, const void *da
         initialize();
         pthread_mutex_lock(&capture_lock);
         refresh_window_size();
-        if (capture_buffer(data, w, h, pitch, format, 0)) native_pending = 1;
+        if (capture_buffer(data, w, h, pitch, format, 0)) {
+            native_pending = 1;
+            if (dummy_video_driver()) dummy_native_captured = 1;
+        }
         pthread_mutex_unlock(&capture_lock);
     }
     return result;
@@ -512,6 +518,7 @@ void SDL_DestroyWindow(SDL_Window *window) {
     if (window == capture_window) {
         capture_window = NULL;
         win_width = win_height = 0;
+        dummy_native_captured = 0;
     }
     pthread_mutex_unlock(&capture_lock);
     if (real_fn) real_fn(window);

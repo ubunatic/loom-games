@@ -296,6 +296,22 @@ int main(void) {
     refresh_window_size();
     assert(capture_buffer(native, 320, 200, 1280, SDL_PIXELFORMAT_ABGR8888, 1));
     assert(header->win_width == 320 && header->win_height == 200 && header->capture_source == 3);
+    /* A full native dummy texture must survive repeated presentations without
+       falling back to a pillarboxed renderer buffer. Compare every pixel,
+       including x=319, rather than only checking frame dimensions. */
+    assert(SDL_UpdateTexture(NULL, NULL, native, TARGET_W*4) == 0);
+    seq = header->seq;
+    int previous_reads = reads;
+    SDL_RenderPresent(NULL);
+    SDL_RenderPresent(NULL);
+    assert(reads == previous_reads && header->seq == seq);
+    assert(header->capture_source == 0 && !memcmp(output, native, PIXEL_BYTES));
+    native[PIXEL_BYTES-4] = 123;
+    SDL_Rect full = {0, 0, 320, 200};
+    assert(SDL_UpdateTexture(NULL, &full, native, TARGET_W*4) == 0);
+    SDL_RenderPresent(NULL);
+    assert(header->seq > seq && output[PIXEL_BYTES-4] == 123);
+    assert(!memcmp(output, native, PIXEL_BYTES));
     video_driver = NULL;
     assert(setenv("SDL_VIDEODRIVER", "dummy", 1) == 0);
     window = SDL_CreateWindow("Doom", 10, 20, 640, 480, 0);

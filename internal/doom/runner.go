@@ -2,6 +2,7 @@ package doom
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -72,12 +73,17 @@ func (r Runner) Run(ctx context.Context) error {
 		cmd.Env = replaceEnv(cmd.Env, "SDL_RENDER_DRIVER", "software")
 	}
 	if slices.Contains(cmd.Env, "SDL_VIDEODRIVER=dummy") {
+		config, err := terminalConfig(args, cmd.Env)
+		if err != nil {
+			return err
+		}
+		defer os.Remove(config)
 		// Chocolate Doom uses the first occurrence of each size option. Remove
-		// conflicting sizes before appending the native terminal geometry.
+		// conflicting sizes/configs before appending the terminal overrides.
 		terminalArgs := make([]string, 0, len(args)+3)
 		for i := 0; i < len(args); i++ {
 			switch args[i] {
-			case "-geometry", "-width", "-height":
+			case "-geometry", "-width", "-height", "-extraconfig":
 				i++ // Skip the size value as well as its flag.
 			default:
 				terminalArgs = append(terminalArgs, args[i])
@@ -85,6 +91,7 @@ func (r Runner) Run(ctx context.Context) error {
 		}
 		cmd.Args = append([]string{bin}, terminalArgs...)
 		cmd.Args = append(cmd.Args, "-geometry", fmt.Sprintf("%dx%d", FrameWidth, FrameHeight), "-nogui")
+		cmd.Args = append(cmd.Args, "-extraconfig", config)
 	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
@@ -111,6 +118,56 @@ func (r Runner) Run(ctx context.Context) error {
 	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	_ = <-done
 	return nil
+}
+
+// terminalConfig preserves extra settings in a private file: Chocolate Doom
+// saves its configuration on exit, so never point it at the user's original.
+func terminalConfig(args, env []string) (string, error) {
+	var dataHome, home string
+	for _, item := range env {
+		key, value, _ := strings.Cut(item, "=")
+		switch key {
+		case "XDG_DATA_HOME":
+			dataHome = value
+		case "HOME":
+			home = value
+		}
+	}
+	if dataHome == "" {
+		dataHome = filepath.Join(home, ".local", "share")
+	}
+	source := filepath.Join(dataHome, "chocolate-doom", "chocolate-doom.cfg")
+	explicit := false
+	for i := 0; i+1 < len(args); i++ {
+		if args[i] == "-extraconfig" {
+			source, explicit = args[i+1], true
+			break // Chocolate Doom uses the first occurrence.
+		}
+	}
+	data, err := os.ReadFile(source)
+	if err != nil && (explicit || !os.IsNotExist(err)) {
+		return "", fmt.Errorf("read Doom extra config: %w", err)
+	}
+	var config strings.Builder
+	for _, line := range strings.Split(string(data), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) > 0 && fields[0] == "aspect_ratio_correct" {
+			continue
+		}
+		config.WriteString(line + "\n")
+	}
+	config.WriteString("aspect_ratio_correct 0\n")
+	f, err := os.CreateTemp("", "loom-doom-*.cfg")
+	if err != nil {
+		return "", fmt.Errorf("create terminal Doom config: %w", err)
+	}
+	_, writeErr := f.WriteString(config.String())
+	closeErr := f.Close()
+	if writeErr != nil || closeErr != nil {
+		os.Remove(f.Name())
+		return "", fmt.Errorf("write terminal Doom config: %w", errors.Join(writeErr, closeErr))
+	}
+	return f.Name(), nil
 }
 
 func replaceEnv(env []string, key, value string) []string {

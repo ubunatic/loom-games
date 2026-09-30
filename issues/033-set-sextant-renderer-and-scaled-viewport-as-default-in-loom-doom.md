@@ -1,6 +1,6 @@
 # 033 — Set sextant renderer and scaled viewport as default in loom-doom
 
-**Status**: Open
+**Status**: Closed — Set sextant renderer ('six') and scaled viewport ('scaled') as default in CLI and renderer, added --scale flag with shell completions, verified with unit tests, make check, and make install
 **Priority**: P2 (Medium)
 **Severity**: Normal
 **Category**: Ergonomics / Feature

@@ -1,7 +1,11 @@
 package doom
 
 import (
+	"bytes"
+	"context"
+	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -142,7 +146,7 @@ func TestInfoFormattingAndViewportFit(t *testing.T) {
 	for _, mode := range []RenderMode{RenderHalf, RenderQuad, RenderSix} {
 		s := renderState{mode: mode, info: true, started: start, rendered: 70, skipped: 3}
 		line := s.infoLine(frame, 160, 100, 35, start.Add(2*time.Second))
-		for _, want := range []string{"35.0/35 FPS", "[" + string(mode) + "]", "term: 160x100", "src: 320x200px", "win: 1600x1200px (texture)"} {
+		for _, want := range []string{"35.0/35 FPS", "[" + string(mode) + " | truecolor]", "term: 160x100", "src: 320x200px", "win: 1600x1200px (texture)"} {
 			if !strings.Contains(line, want) {
 				t.Errorf("info %q missing %q", line, want)
 			}
@@ -168,6 +172,120 @@ func TestInfoFormattingAndViewportFit(t *testing.T) {
 
 func stripColor(row string) string {
 	return regexp.MustCompile(`\x1b\[[0-9;]*m`).ReplaceAllString(row, "")
+}
+
+func TestPaletteLuminanceAndQuantization(t *testing.T) {
+	for _, tc := range []struct {
+		r, g, b, want byte
+	}{
+		{255, 0, 0, 76}, {0, 255, 0, 150}, {0, 0, 255, 29},
+		{0, 0, 0, 0}, {255, 255, 255, 255},
+	} {
+		r, g, b := paletteRGB(tc.r, tc.g, tc.b, ColorGray256, 0, 0)
+		if r != tc.want || g != r || b != r {
+			t.Errorf("luminance of %+v = %d,%d,%d", tc, r, g, b)
+		}
+	}
+	for i := 0; i < 256; i++ {
+		v := byte(i)
+		r, g, b := paletteRGB(v, v, v, ColorGray256, 0, 0)
+		if r != v || g != v || b != v {
+			t.Fatalf("gray256 lost level %d", i)
+		}
+		r, g, b = paletteRGB(v, v, v, ColorGray16, 0, 0)
+		if r%17 != 0 || g != r || b != r || int(r)-i > 8 || i-int(r) > 8 {
+			t.Fatalf("gray16 level %d = %d,%d,%d", i, r, g, b)
+		}
+	}
+	for _, mode := range []ColorMode{"", ColorTrueColor} {
+		r, g, b := paletteRGB(200, 30, 10, mode, 0, 0)
+		if r != 200 || g != 30 || b != 10 {
+			t.Fatal("truecolor changed RGB")
+		}
+	}
+}
+
+func TestMonoBayerCoverage(t *testing.T) {
+	for _, tc := range []struct{ level, white int }{{0, 0}, {64, 4}, {128, 8}, {192, 12}, {255, 16}} {
+		white := 0
+		for y := 0; y < 4; y++ {
+			for x := 0; x < 4; x++ {
+				v := byte(tc.level)
+				r, g, b := paletteRGB(v, v, v, ColorMono, x, y)
+				r2, _, _ := paletteRGB(v, v, v, ColorMono, x+4, y+4)
+				if (r != 0 && r != 255) || g != r || b != r || r2 != r {
+					t.Fatal("mono is not binary and spatially stable")
+				}
+				if r == 255 {
+					white++
+				}
+			}
+		}
+		if white != tc.white {
+			t.Errorf("level %d: %d white pixels, want %d", tc.level, white, tc.white)
+		}
+	}
+}
+
+func TestColorCycleAndKeyboard(t *testing.T) {
+	for _, key := range []byte{'c', 'C'} {
+		s := renderState{mode: RenderQuad}
+		for _, want := range []ColorMode{ColorGray256, ColorGray16, ColorMono, ColorTrueColor} {
+			s.handleKey(key)
+			if s.color != want || s.mode != RenderQuad {
+				t.Fatalf("cycle: %+v", s)
+			}
+			if line := s.infoLine(Frame{}, 300, 20, 35, time.Now()); !strings.Contains(line, "[quad | "+string(want)+"]") || !strings.Contains(line, "[c] color") {
+				t.Fatalf("missing palette telemetry: %s", line)
+			}
+		}
+	}
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	defer writer.Close()
+	if _, err := writer.Write([]byte("cCq")); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	keys := make(chan byte, 2)
+	if err := readKeys(ctx, int(reader.Fd()), keys, cancel); err != nil {
+		t.Fatal(err)
+	}
+	if len(keys) != 2 || <-keys != 'c' || <-keys != 'C' {
+		t.Fatal("keyboard did not forward c/C")
+	}
+}
+
+func TestPaletteANSIAcrossRenderModes(t *testing.T) {
+	frame := Frame{Width: 16, Height: 12, Pixels: make([]byte, 16*12*4)}
+	for i := 0; i < len(frame.Pixels); i += 4 {
+		frame.Pixels[i], frame.Pixels[i+1], frame.Pixels[i+2], frame.Pixels[i+3] = byte(i), byte(i/3), byte(i/7), 255
+	}
+	original := bytes.Clone(frame.Pixels)
+	ansi := regexp.MustCompile(`\x1b\[(?:38|48);2;(\d+);(\d+);(\d+)m`)
+	for _, mode := range []RenderMode{RenderHalf, RenderQuad, RenderSix} {
+		for _, palette := range []ColorMode{ColorGray256, ColorGray16, ColorMono} {
+			s := renderState{mode: mode, color: palette}
+			rows := s.frameRows(frame, 10, 8, 35, time.Now())
+			matches := ansi.FindAllStringSubmatch(strings.Join(rows, ""), -1)
+			if len(rows) != 8 || len(matches) == 0 {
+				t.Fatal("missing canvas or ANSI colors")
+			}
+			for _, m := range matches {
+				v, _ := strconv.Atoi(m[1])
+				if m[1] != m[2] || m[1] != m[3] || (palette == ColorGray16 && v%17 != 0) || (palette == ColorMono && v != 0 && v != 255) {
+					t.Fatalf("%s/%s: invalid ANSI %q", mode, palette, m[0])
+				}
+			}
+		}
+	}
+	if !bytes.Equal(frame.Pixels, original) {
+		t.Fatal("palette modified shared framebuffer")
+	}
 }
 
 func TestSafeAndScaledViewports(t *testing.T) {
@@ -345,15 +463,15 @@ func TestInfoLineCaptureMetadata(t *testing.T) {
 		want  string
 	}{
 		{"texture", Frame{Width: 320, Height: 200, SrcWidth: 320, SrcHeight: 200, WinWidth: 1600, WinHeight: 1200},
-			"[half] 34.8/35 FPS | src: 320x200px | win: 1600x1200px (texture) | term: 160x100"},
+			"[half | truecolor] 34.8/35 FPS | src: 320x200px | win: 1600x1200px (texture) | term: 160x100"},
 		{"dummy", Frame{Width: 320, Height: 200, WinWidth: 320, WinHeight: 200, CaptureSource: CaptureDummy},
-			"[half] 34.8/35 FPS | src: 320x200px | win: 320x200px (dummy) | term: 160x100"},
+			"[half | truecolor] 34.8/35 FPS | src: 320x200px | win: 320x200px (dummy) | term: 160x100"},
 		{"unknown window", Frame{Width: 320, Height: 200, CaptureSource: CaptureWindow},
-			"[half] 34.8/35 FPS | src: 320x200px | win: unknown (window backpath) | term: 160x100"},
+			"[half | truecolor] 34.8/35 FPS | src: 320x200px | win: unknown (window backpath) | term: 160x100"},
 		{"partial window", Frame{Width: 320, Height: 200, WinWidth: 1600, CaptureSource: CaptureSurface},
-			"[half] 34.8/35 FPS | src: 320x200px | win: unknown (surface) | term: 160x100"},
+			"[half | truecolor] 34.8/35 FPS | src: 320x200px | win: unknown (surface) | term: 160x100"},
 		{"unknown capture", Frame{Width: 320, Height: 200, SrcWidth: 640, SrcHeight: 400, CaptureSource: 99},
-			"[half] 34.8/35 FPS | src: 640x400px | win: unknown (unknown) | term: 160x100"},
+			"[half | truecolor] 34.8/35 FPS | src: 640x400px | win: unknown (unknown) | term: 160x100"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := s.infoLine(tc.frame, 160, 100, 35, start.Add(10*time.Second)); !strings.HasPrefix(got, tc.want+" | used:") {

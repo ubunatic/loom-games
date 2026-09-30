@@ -20,7 +20,7 @@ func main() {
 }
 
 func execute(args []string, out io.Writer) error {
-	var mode, renderMode, wad string
+	var mode, renderMode, colorMode, wad string
 	var fps int
 	root := &cobra.Command{Use: "loom-doom", Short: "Play Doom in Chocolate Doom or render its live framebuffer in the terminal", SilenceUsage: true, SilenceErrors: true, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		if mode != "choco" && mode != "terminal" && mode != "hybrid" {
@@ -32,20 +32,27 @@ func execute(args []string, out io.Writer) error {
 		if fps < 1 || fps > 240 {
 			return fmt.Errorf("--fps must be between 1 and 240")
 		}
+		switch doom.ColorMode(colorMode) {
+		case doom.ColorTrueColor, doom.ColorGray256, doom.ColorGray16, doom.ColorMono:
+		default:
+			return fmt.Errorf("invalid --color/--palette %q: expected truecolor, gray256, gray16, or mono", colorMode)
+		}
 		ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		runner := doom.Runner{WAD: wad, Stdout: os.Stderr, Stderr: os.Stderr}
 		if mode == "terminal" {
 			runner.Env = []string{"SDL_VIDEODRIVER=dummy", "SDL_RENDER_DRIVER=software"}
 		}
-		return doom.RunSession(ctx, runner, doom.Renderer{Out: os.Stdout, Mode: doom.RenderMode(renderMode)}, fps)
+		return doom.RunSession(ctx, runner, doom.Renderer{Out: os.Stdout, Mode: doom.RenderMode(renderMode), Color: doom.ColorMode(colorMode)}, fps)
 	}}
 	root.SetOut(out)
-	root.Long = root.Short + "\n\nTerminal hotkeys: m/M cycle half -> quad -> six; i/I toggle render info; q/Q or Ctrl-C quit."
+	root.Long = root.Short + "\n\nTerminal hotkeys: r/R cycle half -> quad -> six; c/C cycle truecolor -> gray256 -> gray16 -> mono; m/M toggle mouse capture; i/I toggle render info; q/Q or Ctrl-C quit."
 	root.SetArgs(args)
 	root.Flags().StringVar(&mode, "mode", "hybrid", "native window (choco), headless capture (terminal), or native window and terminal (hybrid)")
 	root.Flags().IntVar(&fps, "fps", 35, "terminal frame rate")
 	root.Flags().StringVar(&renderMode, "render-mode", "half", "terminal pixel grouping: half, quad, or six")
+	root.Flags().StringVar(&colorMode, "color", string(doom.ColorTrueColor), "terminal palette: truecolor, gray256, gray16, or mono")
+	root.Flags().StringVar(&colorMode, "palette", string(doom.ColorTrueColor), "alias for --color")
 	root.Flags().StringVar(&wad, "wad", "", "IWAD file to load")
 	for _, completion := range []struct {
 		flag    string
@@ -53,6 +60,8 @@ func execute(args []string, out io.Writer) error {
 	}{
 		{"mode", []string{"choco\tNative Chocolate Doom window", "terminal\tHeadless capture in the terminal", "hybrid\tNative window and terminal"}},
 		{"render-mode", []string{"half\tHalf-block pixels", "quad\tQuadrant-block pixels", "six\tSextant-block pixels"}},
+		{"color", []string{"truecolor\tFull RGB", "gray256\t256 luminance levels", "gray16\t16 grayscale shades", "mono\tDithered black and white"}},
+		{"palette", []string{"truecolor\tFull RGB", "gray256\t256 luminance levels", "gray16\t16 grayscale shades", "mono\tDithered black and white"}},
 	} {
 		choices := completion.choices
 		if err := root.RegisterFlagCompletionFunc(completion.flag, func(_ *cobra.Command, _ []string, prefix string) ([]string, cobra.ShellCompDirective) {

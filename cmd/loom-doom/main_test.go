@@ -15,12 +15,12 @@ func TestHelpAndFlagValidation(t *testing.T) {
 	if err := execute([]string{"--help"}, &out); err != nil {
 		t.Fatal(err)
 	}
-	for _, flag := range []string{"--mode", "--fps", "--render-mode", "--wad", "35", "completion", "m/M", "i/I", "q/Q", "Ctrl-C"} {
+	for _, flag := range []string{"--mode", "--fps", "--render-mode", "--color", "--palette", "--wad", "35", "completion", "m/M", "c/C", "i/I", "q/Q", "Ctrl-C"} {
 		if !strings.Contains(out.String(), flag) {
 			t.Errorf("missing %s in help", flag)
 		}
 	}
-	for _, args := range [][]string{{"--mode=bad"}, {"--render-mode=bad"}, {"--fps=0"}, {"--fps=241"}, {"unexpected"}} {
+	for _, args := range [][]string{{"--mode=bad"}, {"--render-mode=bad"}, {"--color=bad"}, {"--palette=bad"}, {"--color="}, {"--fps=0"}, {"--fps=241"}, {"unexpected"}} {
 		if err := execute(args, &out); err == nil {
 			t.Errorf("accepted %v", args)
 		}
@@ -67,6 +67,8 @@ func TestCommandAndFlagCompletion(t *testing.T) {
 		{"--mo", "--mode"},
 		{"--render", "--render-mode"},
 		{"--wa", "--wad"},
+		{"--col", "--color"},
+		{"--pal", "--palette"},
 	} {
 		t.Run(tc.prefix, func(t *testing.T) {
 			var out bytes.Buffer
@@ -100,6 +102,11 @@ func TestFlagValueCompletion(t *testing.T) {
 		{"render prefix", []string{"--render-mode", "q"}, []string{"quad"}, cobra.ShellCompDirectiveNoFileComp, true},
 		{"render equals", []string{"--render-mode=si"}, []string{"six"}, cobra.ShellCompDirectiveNoFileComp, true},
 		{"render unknown", []string{"--render-mode", "bad"}, nil, cobra.ShellCompDirectiveNoFileComp, true},
+		{"color", []string{"--color", ""}, []string{"truecolor", "gray256", "gray16", "mono"}, cobra.ShellCompDirectiveNoFileComp, true},
+		{"palette", []string{"--palette", ""}, []string{"truecolor", "gray256", "gray16", "mono"}, cobra.ShellCompDirectiveNoFileComp, true},
+		{"color prefix", []string{"--color", "gray"}, []string{"gray256", "gray16"}, cobra.ShellCompDirectiveNoFileComp, true},
+		{"palette equals", []string{"--palette=mo"}, []string{"mono"}, cobra.ShellCompDirectiveNoFileComp, true},
+		{"color unknown", []string{"--color", "bad"}, nil, cobra.ShellCompDirectiveNoFileComp, true},
 		{"wad", []string{"--wad", ""}, []string{"wad", "WAD"}, cobra.ShellCompDirectiveFilterFileExt, false},
 		{"wad path", []string{"--wad", "maps/DO"}, []string{"wad", "WAD"}, cobra.ShellCompDirectiveFilterFileExt, false},
 	} {
@@ -135,6 +142,26 @@ func TestRootStillRunsGame(t *testing.T) {
 		err := execute(args, &out)
 		if err == nil || !strings.Contains(err.Error(), "capture shim") {
 			t.Errorf("execute(%v) = %v, want game startup error", args, err)
+		}
+	}
+}
+
+func TestColorFlagAliases(t *testing.T) {
+	t.Chdir(t.TempDir())
+	for _, flag := range []string{"--color", "--palette"} {
+		for _, mode := range []string{"truecolor", "gray256", "gray16", "mono"} {
+			var out bytes.Buffer
+			err := execute([]string{flag + "=" + mode}, &out)
+			if err == nil || !strings.Contains(err.Error(), "capture shim") {
+				t.Errorf("%s=%s: %v, want game startup error", flag, mode, err)
+			}
+		}
+	}
+	// Both flag names address the same value; the last occurrence wins.
+	for _, args := range [][]string{{"--color=bad", "--palette=mono"}, {"--palette=bad", "--color=gray16"}} {
+		var out bytes.Buffer
+		if err := execute(args, &out); err == nil || !strings.Contains(err.Error(), "capture shim") {
+			t.Errorf("alias order %v: %v", args, err)
 		}
 	}
 }

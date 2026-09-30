@@ -118,7 +118,7 @@ func readKeys(ctx context.Context, fd int, keys chan<- byte, cancel context.Canc
 		case 'q', 'Q':
 			cancel()
 			return nil
-		case 'r', 'R', 's', 'S', 'f', 'F', 'm', 'M', 'i', 'I':
+		case 'r', 'R', 's', 'S', 'f', 'F', 'm', 'M', 'i', 'I', 'c', 'C':
 			// Coalesce excessive key repeats rather than delaying a queued quit.
 			select {
 			case keys <- buf[0]:

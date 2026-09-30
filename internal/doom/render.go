@@ -27,13 +27,46 @@ const (
 	RenderSix  RenderMode = "six"
 )
 
-// Renderer writes fitted true-color frames to a terminal.
+// ColorMode selects the framebuffer palette.
+type ColorMode string
+
+const (
+	ColorTrueColor ColorMode = "truecolor"
+	ColorGray256   ColorMode = "gray256"
+	ColorGray16    ColorMode = "gray16"
+	ColorMono      ColorMode = "mono"
+)
+
+// paletteRGB converts a pixel using rounded linear luminance. The ordered
+// 4x4 Bayer thresholds stay anchored to scaled pixels to avoid temporal flicker.
+func paletteRGB(r, g, b byte, mode ColorMode, x, y int) (byte, byte, byte) {
+	if mode == "" || mode == ColorTrueColor {
+		return r, g, b
+	}
+	luma := (299*int(r) + 587*int(g) + 114*int(b) + 500) / 1000
+	switch mode {
+	case ColorGray16:
+		luma = ((luma + 8) / 17) * 17
+	case ColorMono:
+		bayer := [4][4]int{{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}}
+		if luma*32 > (2*bayer[y%4][x%4]+1)*255 {
+			luma = 255
+		} else {
+			luma = 0
+		}
+	}
+	v := byte(luma)
+	return v, v, v
+}
+
+// Renderer writes fitted frames to a terminal.
 type Renderer struct {
 	Out *os.File
 	// In supplies session hotkeys; nil uses terminal stdin.
-	In   *os.File
-	Mode RenderMode
-	keys <-chan byte
+	In    *os.File
+	Mode  RenderMode
+	Color ColorMode
+	keys  <-chan byte
 }
 
 type viewport struct {
@@ -123,10 +156,10 @@ func blackRow(cols int) string {
 
 // RenderRows fits and centers the frame on a fully padded black terminal canvas.
 func RenderRows(frame Frame, cols, rows int, mode RenderMode) []string {
-	return renderRows(frame, cols, rows, mode, fitViewport(frame.Width, frame.Height, cols, rows, mode))
+	return renderRows(frame, cols, rows, mode, fitViewport(frame.Width, frame.Height, cols, rows, mode), ColorTrueColor)
 }
 
-func renderRows(frame Frame, cols, rows int, mode RenderMode, v viewport) []string {
+func renderRows(frame Frame, cols, rows int, mode RenderMode, v viewport, palette ColorMode) []string {
 	if frame.Width <= 0 || frame.Height <= 0 || frame.Width > len(frame.Pixels)/4/frame.Height || cols <= 0 || rows <= 0 {
 		return nil
 	}
@@ -134,6 +167,17 @@ func renderRows(frame Frame, cols, rows int, mode RenderMode, v viewport) []stri
 		return nil
 	}
 	img := scaleFrame(frame, v, mode)
+	if palette == "" {
+		palette = ColorTrueColor
+	}
+	if palette != ColorTrueColor {
+		for y := 0; y < v.height; y++ {
+			for x := 0; x < v.width; x++ {
+				p := img.Pix[y*img.Stride+x*4:]
+				p[0], p[1], p[2] = paletteRGB(p[0], p[1], p[2], palette, x, y)
+			}
+		}
+	}
 	var grid *core.Grid
 	var err error
 	switch mode {
@@ -158,6 +202,12 @@ func renderRows(frame Frame, cols, rows int, mode RenderMode, v viewport) []stri
 		b.WriteString(blackBackground)
 		b.WriteString(strings.Repeat(" ", v.left))
 		for _, c := range cells {
+			// Block renderers may average cluster colors; keep their ANSI
+			// output on the selected ramp (mono clusters are already binary).
+			if palette == ColorGray16 {
+				c.Fg.R, c.Fg.G, c.Fg.B = paletteRGB(c.Fg.R, c.Fg.G, c.Fg.B, palette, 1, 0)
+				c.Bg.R, c.Bg.G, c.Bg.B = paletteRGB(c.Bg.R, c.Bg.G, c.Bg.B, palette, 1, 0)
+			}
 			b.WriteString(blackBackground)
 			if c.HasFg {
 				fmt.Fprintf(&b, "\x1b[38;2;%d;%d;%dm", c.Fg.R, c.Fg.G, c.Fg.B)
@@ -190,7 +240,7 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 		_, err := io.WriteString(r.Out, mouseTracking(false))
 		result = errors.Join(result, err)
 	}()
-	state := renderState{mode: r.Mode, started: time.Now()}
+	state := renderState{mode: r.Mode, color: r.Color, started: time.Now()}
 	if state.mode == "" {
 		state.mode = RenderHalf
 	}
@@ -238,6 +288,7 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 
 type renderState struct {
 	mode              RenderMode
+	color             ColorMode
 	info              bool
 	scaled, fullwidth bool
 	mouse             bool
@@ -256,6 +307,17 @@ func (s *renderState) recordFrame(now time.Time) {
 
 func (s *renderState) handleKey(key byte) {
 	switch key {
+	case 'c', 'C':
+		switch s.color {
+		case "", ColorTrueColor:
+			s.color = ColorGray256
+		case ColorGray256:
+			s.color = ColorGray16
+		case ColorGray16:
+			s.color = ColorMono
+		default:
+			s.color = ColorTrueColor
+		}
 	case 'r', 'R':
 		switch s.mode {
 		case RenderHalf, "":
@@ -318,7 +380,7 @@ func (s renderState) viewport(width, height, cols, rows int) viewport {
 func (s renderState) frameRows(frame Frame, cols, height, target int, now time.Time) []string {
 	rows := height - s.statusHeight(cols, height)
 	v := s.viewport(frame.Width, frame.Height, cols, rows)
-	canvas := renderRows(frame, cols, rows, s.mode, v)
+	canvas := renderRows(frame, cols, rows, s.mode, v, s.color)
 	if rows > 0 && len(canvas) == 0 {
 		return nil
 	}
@@ -356,6 +418,10 @@ func (s renderState) infoLine(frame Frame, cols, rows, target int, now time.Time
 	if mode == "" {
 		mode = RenderHalf
 	}
+	palette := s.color
+	if palette == "" {
+		palette = ColorTrueColor
+	}
 	srcW, srcH := frame.SrcWidth, frame.SrcHeight
 	if srcW <= 0 || srcH <= 0 {
 		srcW, srcH = frame.Width, frame.Height
@@ -377,8 +443,8 @@ func (s renderState) infoLine(frame Frame, cols, rows, target int, now time.Time
 	if s.mouse {
 		mouse = "captured"
 	}
-	return fmt.Sprintf("[%s] %.1f/%d FPS | src: %dx%dpx | win: %s (%s) | term: %dx%d | used: %dx%d | %s | mouse: %s | [r] mode  [s] scale  [f] fullwidth  [m] mouse  [F10/q] quit  [i] info",
-		mode, measured, target, srcW, srcH, window, frame.CaptureSource, cols, rows, v.cols, v.rows, scale, mouse)
+	return fmt.Sprintf("[%s | %s] %.1f/%d FPS | src: %dx%dpx | win: %s (%s) | term: %dx%d | used: %dx%d | %s | mouse: %s | [r] mode  [s] scale  [f] fullwidth  [m] mouse  [F10/q] quit  [i] info  [c] color",
+		mode, palette, measured, target, srcW, srcH, window, frame.CaptureSource, cols, rows, v.cols, v.rows, scale, mouse)
 }
 
 // RawScreen.Draw clears below the canvas using row len+1, which clamps to

@@ -4,19 +4,26 @@
 **Priority**: P1 (High)
 **Severity**: Normal
 **Category**: Bug
-**Related**: 023, 025, 028
+**Related**: 023, 025, 027, 028
 
 ---
 
 ## 1. Problem & Motivation
-When running in `loom-doom --mode terminal` with 160 or more terminal columns available (e.g. `term: 160x62 | used: 160x50 | safe`), the rendered Doom frame exhibits ~20% black padding / unused horizontal margin on the right side rather than spanning all 160 active columns.
+When running `loom-doom --mode terminal` on a terminal with $\ge 160$ columns, the rendered game frame shows $\approx 20\%$ black padding on the right side ($133$ active columns of HUD/game $+ 27$ columns of black space $= 160$ total columns).
 
-As visible in the status bar HUD rendering, the right section of the frame is truncated or shifted left with trailing black space instead of filling the full 160 character columns.
+### Root Cause
+1. In classic DOS Doom, the engine renders a native $320\times 200$ framebuffer ($1.6:1$ / $16:10$).
+2. Chocolate Doom enables `aspect_ratio_correct 1` by default in its configuration (`chocolate-doom.cfg`).
+3. When running under `-geometry 320x200` with `SDL_VIDEODRIVER=dummy`, Chocolate Doom's SDL renderer scales the internal frame into a $4:3$ area inside the $320\times 200$ target:
+   $$\text{Active Width} = 200 \times \frac{4}{3} = \mathbf{266.6\text{ pixels}} \rightarrow \mathbf{133.3\text{ terminal cells}}$$
+   $$\text{Black Padding} = 320 - 266.6 = \mathbf{53.4\text{ pixels}} \rightarrow \mathbf{26.7\text{ terminal cells}}$$
+4. Because `loom-doom` already handles terminal character aspect ratio ($1:2$ cell ratio $\rightarrow 160\times 50$ cells), Chocolate Doom's internal pillarbox correction is redundant and causes the right-side padding.
 
 ## 2. Technical Specification
-- Investigate `scaleFrame`, `drawRows`, `viewport`, and canvas line buffer generation in `internal/doom/render.go`.
-- Ensure that for a $320\times 200\text{px}$ source frame downscaled to $160\times 100\text{ subpixels}$ (half-block mode), all 320 source horizontal pixels map 2:1 to all 160 target subpixels ($x \in [0, 159]$) without clipping, early line termination, or incorrect centering offset.
-- Verify across quadrant ($320\times 100$) and sextant ($320\times 150$) modes that the right edge of the source frame aligns exactly with the rightmost cell column of the active grid.
+- In `internal/doom/runner.go` (and/or via `chocolate-doom.cfg` parameter overrides / SDL texture hook in `loomdoom_shim.c`):
+  - When `--mode terminal` (or dummy video driver) is used, ensure Chocolate Doom does not apply internal aspect ratio correction (`aspect_ratio_correct 0` or `-nofullscreen -window` or auto-configuring configuration overrides or capturing the raw $320\times 200$ game buffer before renderer pillarboxing).
+  - Also ensure that in `loomdoom_shim.c`, if `SDL_UpdateTexture` or `SDL_RenderPresent` is called, the raw $320\times 200$ frame data is captured across the full $320\times 200$ extent without pillarbox letterboxing.
+- Verify that Doom's active HUD and 3D view span all 320 source pixels ($x \in [0, 319]$) $\rightarrow$ mapping to all 160 terminal cells ($x \in [0, 159]$).
 
 ## 3. Definition of Done & Goal
-/goal Eliminate unexpected right-side padding so the rendered frame utilizes the full target width across all 160 cells, verified by unit tests, or stop and report when blocked on user input or a denied permission.
+/goal Ensure Chocolate Doom renders to the full 320x200 buffer without internal aspect ratio pillarboxing in terminal mode, verified by tests, or stop and report when blocked on user input or a denied permission.

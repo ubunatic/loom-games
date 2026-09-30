@@ -3,6 +3,7 @@ package doom
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"regexp"
 	"strconv"
@@ -129,7 +130,7 @@ func TestInteractiveViewportAndTelemetry(t *testing.T) {
 	// Enough room to display every telemetry field and the guide without clipping.
 	s := renderState{mode: RenderHalf, info: true}
 	rows := s.frameRows(frame, 300, 101, 35, time.Now())
-	for _, want := range []string{"term: 300x101", "used: 160x100", "[F10/q] quit"} {
+	for _, want := range []string{"term: 300x101", "used: 160x50", "[F10/q] quit"} {
 		if !strings.Contains(rows[100], want) {
 			t.Errorf("docked status missing %q", want)
 		}
@@ -294,17 +295,17 @@ func TestSafeAndScaledViewports(t *testing.T) {
 		mode                                   RenderMode
 		height, cols, rows, wantCols, wantRows int
 	}{
-		{"half native", RenderHalf, 200, 160, 100, 160, 100},
-		{"half safe snap", RenderHalf, 240, 200, 121, 160, 120},
-		{"half arbitrary", RenderHalf, 240, 100, 80, 100, 38},
-		{"quad native", RenderQuad, 200, 200, 120, 160, 100},
-		{"quad four by four", RenderQuad, 240, 120, 60, 80, 60},
-		{"six partial", RenderSix, 200, 160, 100, 160, 67},
-		{"six native", RenderSix, 240, 200, 120, 160, 80},
+		{"half safe", RenderHalf, 200, 160, 100, 160, 50},
+		{"half safe snap", RenderHalf, 240, 200, 121, 160, 50},
+		{"half safe smaller", RenderHalf, 240, 100, 80, 80, 25},
+		{"quad safe", RenderQuad, 200, 200, 120, 160, 50},
+		{"quad safe smaller", RenderQuad, 240, 120, 60, 80, 25},
+		{"six safe", RenderSix, 200, 160, 100, 160, 50},
+		{"six safe snap", RenderSix, 240, 200, 120, 160, 50},
 		{"half small", RenderHalf, 240, 40, 12, 32, 12},
 		{"quad small", RenderQuad, 240, 40, 12, 16, 12},
 		{"six small", RenderSix, 240, 40, 12, 24, 12},
-		{"six odd", RenderSix, 240, 101, 39, 78, 39},
+		{"six odd", RenderSix, 240, 101, 39, 80, 25},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			v := fitViewport(320, tc.height, tc.cols, tc.rows, tc.mode)
@@ -315,6 +316,145 @@ func TestSafeAndScaledViewports(t *testing.T) {
 				t.Fatalf("uncentered viewport: %+v", v)
 			}
 		})
+	}
+}
+
+func TestSafeCellGeometryAcrossRenderModes(t *testing.T) {
+	for _, mode := range []RenderMode{"", RenderHalf, RenderQuad, RenderSix} {
+		x, y := 1, 2
+		if mode == RenderQuad {
+			x = 2
+		} else if mode == RenderSix {
+			x, y = 2, 3
+		}
+		for _, tc := range []struct {
+			cols, rows, wantCols, wantRows int
+		}{
+			{169, 53, 160, 50}, {169, 67, 160, 50}, {160, 52, 160, 50},
+			{160, 50, 160, 50}, {159, 50, 80, 25}, {160, 49, 80, 25},
+			{80, 25, 80, 25}, {80, 100, 80, 25}, {320, 100, 320, 100},
+			{320, 99, 160, 50}, {319, 100, 160, 50}, {329, 107, 320, 100},
+		} {
+			t.Run(fmt.Sprintf("%s/%dx%d", mode, tc.cols, tc.rows), func(t *testing.T) {
+				want := viewport{tc.wantCols * x, tc.wantRows * y, tc.wantCols, tc.wantRows,
+					(tc.cols - tc.wantCols) / 2, (tc.rows - tc.wantRows) / 2}
+				if got := fitViewport(320, 200, tc.cols, tc.rows, mode); got != want {
+					t.Fatalf("fitViewport = %+v, want %+v", got, want)
+				}
+				s := renderState{mode: mode}
+				if got := s.viewport(320, 200, tc.cols, tc.rows); got != want {
+					t.Fatalf("interactive viewport = %+v, want %+v", got, want)
+				}
+				s.fullwidth = true
+				want.width, want.cols, want.left = tc.cols*x, tc.cols, 0
+				if got := s.viewport(320, 200, tc.cols, tc.rows); got != want {
+					t.Fatalf("fullwidth viewport = %+v, want %+v", got, want)
+				}
+			})
+		}
+	}
+}
+
+func TestSafeViewportReservesStatusRows(t *testing.T) {
+	frame := Frame{Width: 320, Height: 200, Pixels: make([]byte, 320*200*4)}
+	for _, mode := range []RenderMode{RenderHalf, RenderQuad, RenderSix} {
+		for _, tc := range []struct{ cols, height, wantCols, wantRows int }{
+			{169, 53, 160, 50}, {169, 67, 160, 50}, {160, 52, 160, 50},
+			{160, 51, 80, 25}, {80, 27, 80, 25}, {320, 101, 320, 100},
+		} {
+			s := renderState{mode: mode, info: true}
+			available := tc.height - s.statusHeight(tc.cols, tc.height)
+			v := s.viewport(320, 200, tc.cols, available)
+			if v.cols != tc.wantCols || v.rows != tc.wantRows {
+				t.Fatalf("%s %dx%d with info: %+v", mode, tc.cols, tc.height, v)
+			}
+			rows := s.frameRows(frame, tc.cols, tc.height, 35, time.Unix(100, 0))
+			if len(rows) != tc.height || !strings.HasPrefix(stripColor(rows[available]), "[") {
+				t.Fatalf("%s: status not docked below image", mode)
+			}
+			for _, row := range rows {
+				if len([]rune(stripColor(row))) != tc.cols {
+					t.Fatalf("%s: row width mismatch", mode)
+				}
+			}
+		}
+	}
+}
+
+func TestScaledAndSmallViewportsRemainUnchanged(t *testing.T) {
+	for _, tc := range []struct {
+		mode RenderMode
+		want viewport
+	}{
+		{RenderHalf, viewport{163, 102, 163, 51, 3, 0}},
+		{RenderQuad, viewport{163, 102, 82, 51, 43, 0}},
+		{RenderSix, viewport{244, 153, 122, 51, 23, 0}},
+	} {
+		s := renderState{mode: tc.mode, scaled: true}
+		if got := s.viewport(320, 200, 169, 51); got != tc.want {
+			t.Fatalf("%s scaled = %+v, want %+v", tc.mode, got, tc.want)
+		}
+	}
+	// A small raw image retains its subpixels and opaque partial cell padding.
+	for _, mode := range []RenderMode{RenderHalf, RenderQuad, RenderSix} {
+		for _, got := range []viewport{fitViewport(4, 1, 2, 1, mode), (renderState{mode: mode}).viewport(4, 1, 2, 1)} {
+			if got.cols != 2 || got.rows != 1 || got.height != 1 {
+				t.Fatalf("%s small image changed: %+v", mode, got)
+			}
+		}
+		for _, size := range [][2]int{{0, 50}, {160, 0}, {-1, 50}, {160, -1}} {
+			if got := fitViewport(320, 200, size[0], size[1], mode); got != (viewport{}) {
+				t.Fatalf("invalid terminal produced %+v", got)
+			}
+		}
+	}
+}
+
+func TestScaleFrameSafeSubpixelsAndWholeImage(t *testing.T) {
+	frame := Frame{Width: 320, Height: 200, Pixels: make([]byte, 320*200*4)}
+	for y := 0; y < frame.Height; y++ {
+		for x := 0; x < frame.Width; x++ {
+			p := frame.Pixels[(y*frame.Width+x)*4:]
+			if x >= frame.Width/2 {
+				p[0] = 255
+			}
+			if y >= frame.Height/2 {
+				p[1] = 255
+			}
+			p[3] = 255
+		}
+	}
+	original := bytes.Clone(frame.Pixels)
+	for _, mode := range []RenderMode{RenderHalf, RenderQuad, RenderSix} {
+		for _, cols := range []int{80, 160, 320} {
+			v := fitViewport(320, 200, cols, cols*50/160, mode)
+			img := scaleFrame(frame, v, mode)
+			if img.Bounds().Dx() != v.width || img.Bounds().Dy() != v.height {
+				t.Fatalf("%s: subpixel bounds %v, viewport %+v", mode, img.Bounds(), v)
+			}
+			for y := 0; y < v.height; y++ {
+				for x := 0; x < v.width; x++ {
+					wantR, wantG := byte(0), byte(0)
+					if x >= v.width/2 {
+						wantR = 255
+					}
+					if y >= v.height/2 {
+						wantG = 255
+					}
+					// Odd-height sextant grids average across the middle scanline.
+					if v.height%2 != 0 && y == v.height/2 {
+						wantG = 128
+					}
+					got := img.RGBAAt(x, y)
+					if got.R != wantR || got.G != wantG || got.B != 0 || got.A != 255 {
+						t.Fatalf("%s %d cols pixel %d,%d = %v, want %d,%d,0,255", mode, cols, x, y, got, wantR, wantG)
+					}
+				}
+			}
+		}
+	}
+	if !bytes.Equal(frame.Pixels, original) {
+		t.Fatal("safe scaling modified the source")
 	}
 }
 

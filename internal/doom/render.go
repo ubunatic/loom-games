@@ -73,6 +73,24 @@ type viewport struct {
 	width, height, cols, rows, left, top int
 }
 
+// safeViewport fits the Doom display in character cells, independently of the
+// renderer's subpixels. With roughly 1:2 terminal cells, 160x50 cells gives the
+// same visual aspect as the 320x200 framebuffer (including Doom's pixel aspect).
+func safeViewport(width, height, cols, rows, x, y int) viewport {
+	// Keep small source images and partial cell blocks from being enlarged
+	// to a full Doom display.
+	if width < 80 || height < 50 {
+		return viewport{}
+	}
+	for _, c := range []int{320, 160, 80} {
+		r := c * 50 / 160
+		if c <= cols && r <= rows {
+			return viewport{c * x, r * y, c, r, (cols - c) / 2, (rows - r) / 2}
+		}
+	}
+	return viewport{}
+}
+
 func fitViewport(width, height, cols, rows int, mode RenderMode) viewport {
 	x, y := 1, 2
 	switch mode {
@@ -87,10 +105,13 @@ func fitViewport(width, height, cols, rows int, mode RenderMode) viewport {
 	if width <= 0 || height <= 0 || cols <= 0 || rows <= 0 {
 		return viewport{}
 	}
+	if v := safeViewport(width, height, cols, rows, x, y); v.cols != 0 {
+		return v
+	}
 	w, h := 0, 0
 	if x == 1 && (width+1)/2 <= cols && (height+1)/2 <= rows {
-		// The half-block safe profile averages pairs horizontally while
-		// retaining every source scanline (320x200 -> 160x100 cells).
+		// For smaller images, average horizontal pairs while retaining
+		// source scanlines and any partial bottom cell.
 		w, h = (width+1)/2, height
 	} else if x == 2 {
 		// Prefer native subpixels, then the integer 2:1 reduction.
@@ -141,7 +162,9 @@ func scaleFrame(frame Frame, v viewport, mode RenderMode) *image.RGBA {
 				}
 			}
 			for c := range sum {
-				img.Pix[dy*img.Stride+dx*4+c] = byte(math.Round(sum[c] / ((x1 - x0) * (y1 - y0))))
+				// Fractional sextant boundaries can put exact half ties just
+				// below .5; discard that floating-point noise before rounding.
+				img.Pix[dy*img.Stride+dx*4+c] = byte(math.Round(sum[c]/((x1-x0)*(y1-y0)) + 1e-9))
 			}
 		}
 	}
@@ -358,6 +381,14 @@ func (s renderState) viewport(width, height, cols, rows int) viewport {
 		x, y = 2, 3
 	default:
 		return viewport{}
+	}
+	if !s.scaled {
+		if v := safeViewport(width, height, cols, rows, x, y); v.cols != 0 {
+			if s.fullwidth {
+				v.width, v.cols, v.left = cols*x, cols, 0
+			}
+			return v
+		}
 	}
 	w, h := width, height
 	if s.scaled {

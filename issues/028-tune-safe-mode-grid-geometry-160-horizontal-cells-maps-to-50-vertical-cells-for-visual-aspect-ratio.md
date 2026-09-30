@@ -1,6 +1,6 @@
 # 028 — Tune safe mode grid geometry: 160 horizontal cells maps to 50 vertical cells for visual aspect ratio
 
-**Status**: Open
+**Status**: Closed — Implemented safe 80x25, 160x50 and 320x100 cell grids; full checks pass
 **Priority**: P2 (Medium)
 **Severity**: Normal
 **Category**: Feature

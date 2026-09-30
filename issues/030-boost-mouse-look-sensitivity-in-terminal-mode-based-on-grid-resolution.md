@@ -1,6 +1,6 @@
 # 030 — Boost mouse look sensitivity in terminal mode based on grid resolution
 
-**Status**: Open
+**Status**: Closed — scaled mouse motion deltas based on grid resolution with jitter-free fine tuning and fast sweeps
 **Priority**: P2 (Medium)
 **Severity**: Normal
 **Category**: Bug / Ergonomics

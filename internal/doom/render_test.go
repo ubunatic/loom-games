@@ -44,11 +44,38 @@ func TestHotkeyModeCycleAndInfoToggle(t *testing.T) {
 			}
 		}
 	}
+	// Verify hotkey cycle starting from default unspecified mode (six -> half -> quad -> six)
+	s := renderState{}
+	for i, key := range []byte("rrri") {
+		s.handleKey(key)
+		wantMode := []RenderMode{RenderHalf, RenderQuad, RenderSix, RenderSix}[i]
+		if s.mode != wantMode || s.info != (i == 3) {
+			t.Fatalf("key %q: state %+v", key, s)
+		}
+	}
 }
 
 func TestRenderControlToggles(t *testing.T) {
 	for _, key := range []byte{'v', 'V'} {
-		s := renderState{mode: RenderHalf}
+		// Starting with default unspecified scale (scaled -> fullwidth -> safe -> scaled)
+		s := renderState{mode: RenderSix}
+		if s.scaleMode() != ScaleScaled {
+			t.Fatalf("initial scale = %v, want %v", s.scaleMode(), ScaleScaled)
+		}
+		s.handleKey(key)
+		if s.scaleMode() != ScaleFullWidth {
+			t.Fatalf("after 1 %c: scale = %v, want %v", key, s.scaleMode(), ScaleFullWidth)
+		}
+		s.handleKey(key)
+		if s.scaleMode() != ScaleSafe {
+			t.Fatalf("after 2 %c: scale = %v, want %v", key, s.scaleMode(), ScaleSafe)
+		}
+		s.handleKey(key)
+		if s.scaleMode() != ScaleScaled {
+			t.Fatalf("after 3 %c: scale = %v, want %v", key, s.scaleMode(), ScaleScaled)
+		}
+		// Explicit safe scale (safe -> scaled -> fullwidth -> safe)
+		s = renderState{mode: RenderSix, scale: ScaleSafe}
 		if s.scaleMode() != ScaleSafe {
 			t.Fatalf("initial scale = %v, want %v", s.scaleMode(), ScaleSafe)
 		}
@@ -66,10 +93,10 @@ func TestRenderControlToggles(t *testing.T) {
 		}
 	}
 	// Verify gameplay keys ('s', 'S', 'f', 'F') are not intercepted as UI commands.
-	s := renderState{mode: RenderHalf}
+	s := renderState{}
 	for _, k := range []byte("sSfF") {
 		s.handleKey(k)
-		if s.scaleMode() != ScaleSafe || s.mode != RenderHalf || s.mouse {
+		if s.scaleMode() != ScaleScaled || s.mode != "" || s.mouse {
 			t.Fatalf("gameplay key %c altered render state: %+v", k, s)
 		}
 	}
@@ -111,7 +138,8 @@ func TestInteractiveViewportAndTelemetry(t *testing.T) {
 		cols, rows int
 		label      string
 	}{
-		{"safe", renderState{mode: RenderQuad}, 54, 34, "safe"},
+		{"default", renderState{mode: RenderQuad}, 54, 34, "scaled"},
+		{"safe", renderState{mode: RenderQuad, scale: ScaleSafe}, 54, 34, "safe"},
 		{"scaled", renderState{mode: RenderQuad, scale: ScaleScaled}, 54, 34, "scaled"},
 		{"fullwidth safe", renderState{mode: RenderQuad, scale: ScaleFullWidth}, 169, 53, "fullwidth"},
 		{"fullwidth scaled", renderState{mode: RenderSix, scale: ScaleFullWidth}, 169, 53, "fullwidth"},
@@ -130,7 +158,7 @@ func TestInteractiveViewportAndTelemetry(t *testing.T) {
 			if tc.name == "safe" && (v.width != 80 || v.height != 50) {
 				t.Fatalf("safe scaling did not use integer divisor 4: %+v", v)
 			}
-			if tc.name == "scaled" && (v.width != 102 || v.height != 64) {
+			if (tc.name == "scaled" || tc.name == "default") && (v.width != 102 || v.height != 64) {
 				t.Fatalf("scaled fit = %+v", v)
 			}
 			line := s.infoLine(frame, tc.cols, tc.rows, 35, time.Now())
@@ -151,7 +179,7 @@ func TestInteractiveViewportAndTelemetry(t *testing.T) {
 		})
 	}
 	// Enough room to display every telemetry field and the guide without clipping.
-	s := renderState{mode: RenderHalf, info: true}
+	s := renderState{mode: RenderHalf, scale: ScaleSafe, info: true}
 	rows := s.frameRows(frame, 300, 101, 35, time.Now())
 	for _, want := range []string{"term: 300x101", "used: 160x50", "[F10/q] quit"} {
 		if !strings.Contains(rows[100], want) {
@@ -344,11 +372,11 @@ func TestSafeAndScaledViewports(t *testing.T) {
 
 func TestSafeCellGeometryAcrossRenderModes(t *testing.T) {
 	for _, mode := range []RenderMode{"", RenderHalf, RenderQuad, RenderSix} {
-		x, y := 1, 2
-		if mode == RenderQuad {
-			x = 2
-		} else if mode == RenderSix {
-			x, y = 2, 3
+		x, y := 2, 3
+		if mode == RenderHalf {
+			x, y = 1, 2
+		} else if mode == RenderQuad {
+			x, y = 2, 2
 		}
 		for _, tc := range []struct {
 			cols, rows, wantCols, wantRows int
@@ -364,7 +392,7 @@ func TestSafeCellGeometryAcrossRenderModes(t *testing.T) {
 				if got := fitViewport(320, 200, tc.cols, tc.rows, mode); got != want {
 					t.Fatalf("fitViewport = %+v, want %+v", got, want)
 				}
-				s := renderState{mode: mode}
+				s := renderState{mode: mode, scale: ScaleSafe}
 				if got := s.viewport(320, 200, tc.cols, tc.rows); got != want {
 					t.Fatalf("interactive viewport = %+v, want %+v", got, want)
 				}
@@ -385,7 +413,7 @@ func TestSafeViewportReservesStatusRows(t *testing.T) {
 			{169, 53, 160, 50}, {169, 67, 160, 50}, {160, 52, 160, 50},
 			{160, 51, 80, 25}, {80, 27, 80, 25}, {320, 101, 320, 100},
 		} {
-			s := renderState{mode: mode, info: true}
+			s := renderState{mode: mode, scale: ScaleSafe, info: true}
 			available := tc.height - s.statusHeight(tc.cols, tc.height)
 			v := s.viewport(320, 200, tc.cols, available)
 			if v.cols != tc.wantCols || v.rows != tc.wantRows {
@@ -417,6 +445,17 @@ func TestScaledAndSmallViewportsRemainUnchanged(t *testing.T) {
 		if got := s.viewport(320, 200, 169, 51); got != tc.want {
 			t.Fatalf("%s scaled = %+v, want %+v", tc.mode, got, tc.want)
 		}
+		// Unspecified scale defaults to ScaleScaled
+		sDefault := renderState{mode: tc.mode}
+		if got := sDefault.viewport(320, 200, 169, 51); got != tc.want {
+			t.Fatalf("%s default scale = %+v, want %+v", tc.mode, got, tc.want)
+		}
+	}
+	// Unspecified mode and scale default to RenderSix and ScaleScaled
+	sEmpty := renderState{}
+	wantDefault := viewport{244, 153, 122, 51, 23, 0}
+	if got := sEmpty.viewport(320, 200, 169, 51); got != wantDefault {
+		t.Fatalf("unspecified renderState viewport = %+v, want %+v", got, wantDefault)
 	}
 	// A small raw image retains its subpixels and opaque partial cell padding.
 	for _, mode := range []RenderMode{RenderHalf, RenderQuad, RenderSix} {
@@ -626,19 +665,23 @@ func TestInfoLineCaptureMetadata(t *testing.T) {
 		want  string
 	}{
 		{"texture", Frame{Width: 320, Height: 200, SrcWidth: 320, SrcHeight: 200, WinWidth: 1600, WinHeight: 1200},
-			"[half | truecolor] 34.8/35 FPS | src: 320x200px | win: 1600x1200px (texture) | term: 160x100"},
+			"[six | truecolor] 34.8/35 FPS | src: 320x200px | win: 1600x1200px (texture) | term: 160x100"},
 		{"dummy", Frame{Width: 320, Height: 200, WinWidth: 320, WinHeight: 200, CaptureSource: CaptureDummy},
-			"[half | truecolor] 34.8/35 FPS | src: 320x200px | win: 320x200px (dummy) | term: 160x100"},
+			"[six | truecolor] 34.8/35 FPS | src: 320x200px | win: 320x200px (dummy) | term: 160x100"},
 		{"unknown window", Frame{Width: 320, Height: 200, CaptureSource: CaptureWindow},
-			"[half | truecolor] 34.8/35 FPS | src: 320x200px | win: unknown (window backpath) | term: 160x100"},
+			"[six | truecolor] 34.8/35 FPS | src: 320x200px | win: unknown (window backpath) | term: 160x100"},
 		{"partial window", Frame{Width: 320, Height: 200, WinWidth: 1600, CaptureSource: CaptureSurface},
-			"[half | truecolor] 34.8/35 FPS | src: 320x200px | win: unknown (surface) | term: 160x100"},
+			"[six | truecolor] 34.8/35 FPS | src: 320x200px | win: unknown (surface) | term: 160x100"},
 		{"unknown capture", Frame{Width: 320, Height: 200, SrcWidth: 640, SrcHeight: 400, CaptureSource: 99},
-			"[half | truecolor] 34.8/35 FPS | src: 640x400px | win: unknown (unknown) | term: 160x100"},
+			"[six | truecolor] 34.8/35 FPS | src: 640x400px | win: unknown (unknown) | term: 160x100"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := s.infoLine(tc.frame, 160, 100, 35, start.Add(10*time.Second)); !strings.HasPrefix(got, tc.want+" | used:") {
-				t.Fatalf("info = %q, want %q", got, tc.want)
+			got := s.infoLine(tc.frame, 160, 100, 35, start.Add(10*time.Second))
+			if !strings.HasPrefix(got, tc.want+" | used:") {
+				t.Fatalf("info = %q, want prefix %q", got, tc.want)
+			}
+			if !strings.Contains(got, " | scaled | mouse: released | ") {
+				t.Fatalf("info = %q, missing default scaled viewport telemetry", got)
 			}
 		})
 	}

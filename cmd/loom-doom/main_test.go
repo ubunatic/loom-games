@@ -15,12 +15,18 @@ func TestHelpAndFlagValidation(t *testing.T) {
 	if err := execute([]string{"--help"}, &out); err != nil {
 		t.Fatal(err)
 	}
-	for _, flag := range []string{"--mode", "--fps", "--render-mode", "--color", "--palette", "--wad", "35", "completion", "m/M", "c/C", "i/I", "q/Q", "Ctrl-C"} {
+	for _, flag := range []string{"--mode", "--fps", "--render-mode", "--scale", "--color", "--palette", "--wad", "35", "completion", "m/M", "c/C", "i/I", "q/Q", "Ctrl-C"} {
 		if !strings.Contains(out.String(), flag) {
 			t.Errorf("missing %s in help", flag)
 		}
 	}
-	for _, args := range [][]string{{"--mode=bad"}, {"--render-mode=bad"}, {"--color=bad"}, {"--palette=bad"}, {"--color="}, {"--fps=0"}, {"--fps=241"}, {"unexpected"}} {
+	if !strings.Contains(out.String(), `(default "six")`) {
+		t.Errorf("expected render-mode default six in help: %s", out.String())
+	}
+	if !strings.Contains(out.String(), `(default "scaled")`) {
+		t.Errorf("expected scale default scaled in help: %s", out.String())
+	}
+	for _, args := range [][]string{{"--mode=bad"}, {"--render-mode=bad"}, {"--scale=bad"}, {"--scale="}, {"--color=bad"}, {"--palette=bad"}, {"--color="}, {"--fps=0"}, {"--fps=241"}, {"unexpected"}} {
 		if err := execute(args, &out); err == nil {
 			t.Errorf("accepted %v", args)
 		}
@@ -66,6 +72,7 @@ func TestCommandAndFlagCompletion(t *testing.T) {
 		{"comp", "completion"},
 		{"--mo", "--mode"},
 		{"--render", "--render-mode"},
+		{"--sc", "--scale"},
 		{"--wa", "--wad"},
 		{"--col", "--color"},
 		{"--pal", "--palette"},
@@ -102,6 +109,10 @@ func TestFlagValueCompletion(t *testing.T) {
 		{"render prefix", []string{"--render-mode", "q"}, []string{"quad"}, cobra.ShellCompDirectiveNoFileComp, true},
 		{"render equals", []string{"--render-mode=si"}, []string{"six"}, cobra.ShellCompDirectiveNoFileComp, true},
 		{"render unknown", []string{"--render-mode", "bad"}, nil, cobra.ShellCompDirectiveNoFileComp, true},
+		{"scale", []string{"--scale", ""}, []string{"scaled", "safe", "fullwidth"}, cobra.ShellCompDirectiveNoFileComp, true},
+		{"scale prefix", []string{"--scale", "sa"}, []string{"safe"}, cobra.ShellCompDirectiveNoFileComp, true},
+		{"scale equals", []string{"--scale=fu"}, []string{"fullwidth"}, cobra.ShellCompDirectiveNoFileComp, true},
+		{"scale unknown", []string{"--scale", "bad"}, nil, cobra.ShellCompDirectiveNoFileComp, true},
 		{"color", []string{"--color", ""}, []string{"truecolor", "gray256", "gray16", "mono"}, cobra.ShellCompDirectiveNoFileComp, true},
 		{"palette", []string{"--palette", ""}, []string{"truecolor", "gray256", "gray16", "mono"}, cobra.ShellCompDirectiveNoFileComp, true},
 		{"color prefix", []string{"--color", "gray"}, []string{"gray256", "gray16"}, cobra.ShellCompDirectiveNoFileComp, true},
@@ -162,6 +173,17 @@ func TestColorFlagAliases(t *testing.T) {
 		var out bytes.Buffer
 		if err := execute(args, &out); err == nil || !strings.Contains(err.Error(), "capture shim") {
 			t.Errorf("alias order %v: %v", args, err)
+		}
+	}
+}
+
+func TestScaleFlags(t *testing.T) {
+	t.Chdir(t.TempDir())
+	for _, scale := range []string{"scaled", "safe", "fullwidth"} {
+		var out bytes.Buffer
+		err := execute([]string{"--scale=" + scale}, &out)
+		if err == nil || !strings.Contains(err.Error(), "capture shim") {
+			t.Errorf("--scale=%s: %v, want game startup error", scale, err)
 		}
 	}
 }

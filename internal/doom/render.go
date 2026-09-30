@@ -102,12 +102,13 @@ func safeViewport(width, height, cols, rows, x, y int) viewport {
 }
 
 func fitViewport(width, height, cols, rows int, mode RenderMode) viewport {
-	x, y := 1, 2
+	x, y := 2, 3
 	switch mode {
-	case "", RenderHalf:
+	case RenderHalf:
+		x, y = 1, 2
 	case RenderQuad:
-		x = 2
-	case RenderSix:
+		x, y = 2, 2
+	case "", RenderSix:
 		x, y = 2, 3
 	default:
 		return viewport{}
@@ -123,8 +124,16 @@ func fitViewport(width, height, cols, rows int, mode RenderMode) viewport {
 		// For smaller images, average horizontal pairs while retaining
 		// source scanlines and any partial bottom cell.
 		w, h = (width+1)/2, height
-	} else if x == 2 {
+	} else if x == 2 && y == 2 {
 		// Prefer native subpixels, then the integer 2:1 reduction.
+		for _, divisor := range []int{1, 2} {
+			cw, ch := (width+divisor-1)/divisor, (height+divisor-1)/divisor
+			if (cw+x-1)/x <= cols && (ch+y-1)/y <= rows {
+				w, h = cw, ch
+				break
+			}
+		}
+	} else if x == 2 && y == 3 {
 		for _, divisor := range []int{1, 2} {
 			cw, ch := (width+divisor-1)/divisor, (height+divisor-1)/divisor
 			if (cw+x-1)/x <= cols && (ch+y-1)/y <= rows {
@@ -145,11 +154,11 @@ func fitViewport(width, height, cols, rows int, mode RenderMode) viewport {
 // scaleFrame area-averages source pixels and composites alpha over black.
 // Complete opaque cell blocks also keep partial bottom rows off terminal defaults.
 func scaleFrame(frame Frame, v viewport, mode RenderMode) *image.RGBA {
-	x, y := 1, 2
-	if mode == RenderQuad {
-		x = 2
-	} else if mode == RenderSix {
-		x, y = 2, 3
+	x, y := 2, 3
+	if mode == RenderHalf {
+		x, y = 1, 2
+	} else if mode == RenderQuad {
+		x, y = 2, 2
 	}
 	img := image.NewRGBA(image.Rect(0, 0, v.cols*x, v.rows*y))
 	for i := 3; i < len(img.Pix); i += 4 {
@@ -189,6 +198,9 @@ func blackRow(cols int) string {
 
 // RenderRows fits and centers the frame on a fully padded black terminal canvas.
 func RenderRows(frame Frame, cols, rows int, mode RenderMode) []string {
+	if mode == "" {
+		mode = RenderSix
+	}
 	return renderRows(frame, cols, rows, mode, fitViewport(frame.Width, frame.Height, cols, rows, mode), ColorTrueColor)
 }
 
@@ -214,11 +226,11 @@ func renderRows(frame Frame, cols, rows int, mode RenderMode, v viewport, palett
 	var grid *core.Grid
 	var err error
 	switch mode {
-	case "", RenderHalf:
+	case RenderHalf:
 		grid, err = halfblock.RenderToGrid(img, 0, halfblock.Options{})
 	case RenderQuad:
 		grid, err = quadblock.RenderToGrid(img, 0, quadblock.Options{})
-	case RenderSix:
+	case "", RenderSix:
 		grid, err = sextant.RenderToGrid(img, 0, sextant.Options{})
 	default:
 		return nil
@@ -275,7 +287,10 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 	}()
 	state := renderState{mode: r.Mode, color: r.Color, scale: r.Scale, started: time.Now()}
 	if state.mode == "" {
-		state.mode = RenderHalf
+		state.mode = RenderSix
+	}
+	if state.scale == "" {
+		state.scale = ScaleScaled
 	}
 	period := time.Second / time.Duration(fps)
 	ticker := time.NewTicker(period)
@@ -332,12 +347,12 @@ type renderState struct {
 
 func (s renderState) scaleMode() ScaleMode {
 	switch s.scale {
-	case ScaleScaled:
-		return ScaleScaled
+	case ScaleSafe:
+		return ScaleSafe
 	case ScaleFullWidth:
 		return ScaleFullWidth
 	default:
-		return ScaleSafe
+		return ScaleScaled
 	}
 }
 
@@ -364,7 +379,7 @@ func (s *renderState) handleKey(key byte) {
 		}
 	case 'r', 'R':
 		switch s.mode {
-		case RenderHalf, "":
+		case RenderHalf:
 			s.mode = RenderQuad
 		case RenderQuad:
 			s.mode = RenderSix
@@ -398,12 +413,13 @@ func (s renderState) viewport(width, height, cols, rows int) viewport {
 	if width <= 0 || height <= 0 || cols <= 0 || rows <= 0 {
 		return viewport{}
 	}
-	x, y := 1, 2
+	x, y := 2, 3
 	switch s.mode {
-	case "", RenderHalf:
+	case RenderHalf:
+		x, y = 1, 2
 	case RenderQuad:
-		x = 2
-	case RenderSix:
+		x, y = 2, 2
+	case "", RenderSix:
 		x, y = 2, 3
 	default:
 		return viewport{}
@@ -474,7 +490,7 @@ func (s renderState) infoLine(frame Frame, cols, rows, target int, now time.Time
 	}
 	mode := s.mode
 	if mode == "" {
-		mode = RenderHalf
+		mode = RenderSix
 	}
 	palette := s.color
 	if palette == "" {

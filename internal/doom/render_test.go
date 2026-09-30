@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 func TestRenderRowsTrueColorAndFit(t *testing.T) {
@@ -616,6 +617,188 @@ func TestInfoLineCaptureMetadata(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := s.infoLine(tc.frame, 160, 100, 35, start.Add(10*time.Second)); !strings.HasPrefix(got, tc.want+" | used:") {
 				t.Fatalf("info = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+type testCell struct {
+	ch rune
+	fg string
+	bg string
+}
+
+func parseTestCells(row string) []testCell {
+	var cells []testCell
+	var curFg, curBg string
+	i := 0
+	for i < len(row) {
+		if row[i] == '\x1b' && i+1 < len(row) && row[i+1] == '[' {
+			end := strings.IndexByte(row[i:], 'm')
+			if end != -1 {
+				seq := row[i : i+end+1]
+				if seq == "\x1b[0m" {
+					curFg, curBg = "", ""
+				} else if strings.HasPrefix(seq, "\x1b[38;2;") {
+					curFg = strings.TrimSuffix(strings.TrimPrefix(seq, "\x1b[38;2;"), "m")
+				} else if strings.HasPrefix(seq, "\x1b[48;2;") {
+					curBg = strings.TrimSuffix(strings.TrimPrefix(seq, "\x1b[48;2;"), "m")
+				}
+				i += end + 1
+				continue
+			}
+		}
+		r, size := utf8.DecodeRuneInString(row[i:])
+		cells = append(cells, testCell{ch: r, fg: curFg, bg: curBg})
+		i += size
+	}
+	return cells
+}
+
+func TestFullHorizontalFrameCoverage(t *testing.T) {
+	// Source frame: 320x200
+	// x = 0..1: Blue (0, 0, 255) - leftmost edge (2px wide so 2:1 scaling in half mode is pure Blue)
+	// x = 2..255: Green (0, 255, 0)
+	// x = 256..317: Gold (255, 215, 0) - represents rightmost 20% (Ammo/Keys area)
+	// x = 318..319: Red (255, 0, 0) - rightmost edge (2px wide so 2:1 scaling in half mode is pure Red)
+	frame := Frame{Width: 320, Height: 200, Pixels: make([]byte, 320*200*4)}
+	for y := 0; y < 200; y++ {
+		for x := 0; x < 320; x++ {
+			i := (y*320 + x) * 4
+			switch {
+			case x < 2:
+				frame.Pixels[i+2] = 255 // Blue
+			case x >= 318:
+				frame.Pixels[i] = 255 // Red
+			case x >= 256:
+				frame.Pixels[i] = 255   // Gold: R=255, G=215
+				frame.Pixels[i+1] = 215
+			default:
+				frame.Pixels[i+1] = 255 // Green
+			}
+			frame.Pixels[i+3] = 255
+		}
+	}
+
+	for _, mode := range []RenderMode{RenderHalf, RenderQuad, RenderSix} {
+		t.Run(string(mode), func(t *testing.T) {
+			// 1. Verify subpixel coordinate mapping in scaleFrame for 160-cell width
+			v160 := fitViewport(320, 200, 160, 50, mode)
+			if v160.cols != 160 || v160.rows != 50 || v160.left != 0 || v160.top != 0 {
+				t.Fatalf("%s: unexpected viewport %+v", mode, v160)
+			}
+			img := scaleFrame(frame, v160, mode)
+			if img.Bounds().Dx() != v160.width || img.Bounds().Dy() != v160.height {
+				t.Fatalf("%s: scaled subpixel bounds %v, want %dx%d", mode, img.Bounds(), v160.width, v160.height)
+			}
+
+			// Subpixel x=0 must be Blue
+			firstPixel := img.RGBAAt(0, 0)
+			if firstPixel.B != 255 || firstPixel.R != 0 {
+				t.Fatalf("%s: leftmost subpixel (0,0) is %v, want Blue", mode, firstPixel)
+			}
+
+			// Subpixel x=targetWidth-1 must be Red (source pixel 319 mapped to rightmost subpixel)
+			lastPixel := img.RGBAAt(v160.width-1, 0)
+			if lastPixel.R != 255 || lastPixel.G != 0 || lastPixel.B != 0 {
+				t.Fatalf("%s: rightmost subpixel (%d,0) is %v, want Red", mode, v160.width-1, lastPixel)
+			}
+
+			// Subpixel in the right 20% (source x=256..317) must be Gold
+			goldSubpixelX := v160.width * 260 / 320
+			goldPixel := img.RGBAAt(goldSubpixelX, 0)
+			if goldPixel.R != 255 || goldPixel.G != 215 {
+				t.Fatalf("%s: HUD subpixel (%d,0) is %v, want Gold", mode, goldSubpixelX, goldPixel)
+			}
+
+			// 2. Verify RenderRows for 160x50 has full 160-column coverage with 0 empty margins
+			rows := RenderRows(frame, 160, 50, mode)
+			if len(rows) != 50 {
+				t.Fatalf("%s: got %d rows, want 50", mode, len(rows))
+			}
+			for y, row := range rows {
+				cells := parseTestCells(row)
+				if len(cells) != 160 {
+					t.Fatalf("%s row %d: cell count = %d, want 160", mode, y, len(cells))
+				}
+				// Column 0 must have Blue in foreground or background
+				c0 := cells[0]
+				if c0.fg != "0;0;255" && c0.bg != "0;0;255" {
+					t.Fatalf("%s row %d col 0 missing Blue: fg=%q bg=%q", mode, y, c0.fg, c0.bg)
+				}
+				// Column 140 (HUD area, right 20%) must have Gold
+				cHUD := cells[140]
+				if cHUD.fg != "255;215;0" && cHUD.bg != "255;215;0" {
+					t.Fatalf("%s row %d col 140 missing Gold: fg=%q bg=%q", mode, y, cHUD.fg, cHUD.bg)
+				}
+				// Column 159 (rightmost cell) must have Red
+				c159 := cells[159]
+				if c159.fg != "255;0;0" && c159.bg != "255;0;0" {
+					t.Fatalf("%s row %d col 159 missing Red: fg=%q bg=%q", mode, y, c159.fg, c159.bg)
+				}
+			}
+
+			// 3. Verify RenderRows for 160x62 (terminal taller than 50 rows)
+			// Letterbox margins on top/bottom, but exactly 160 columns spanning 0..159 with 0 pillarbox margins
+			rows62 := RenderRows(frame, 160, 62, mode)
+			if len(rows62) != 62 {
+				t.Fatalf("%s: got %d rows, want 62", mode, len(rows62))
+			}
+			v62 := fitViewport(320, 200, 160, 62, mode)
+			if v62.left != 0 || v62.cols != 160 {
+				t.Fatalf("%s: expected left=0, cols=160 in 160x62, got %+v", mode, v62)
+			}
+			for y, row := range rows62 {
+				cells := parseTestCells(row)
+				if len(cells) != 160 {
+					t.Fatalf("%s row %d: cell count = %d, want 160", mode, y, len(cells))
+				}
+				if y >= v62.top && y < v62.top+v62.rows {
+					c0 := cells[0]
+					if c0.fg != "0;0;255" && c0.bg != "0;0;255" {
+						t.Fatalf("%s active row %d col 0 missing Blue: fg=%q bg=%q", mode, y, c0.fg, c0.bg)
+					}
+					c159 := cells[159]
+					if c159.fg != "255;0;0" && c159.bg != "255;0;0" {
+						t.Fatalf("%s active row %d col 159 missing Red: fg=%q bg=%q", mode, y, c159.fg, c159.bg)
+					}
+				}
+			}
+
+			// 4. Verify pillarbox centering when terminal cols > 160 (e.g. 169x50)
+			rows169 := RenderRows(frame, 169, 50, mode)
+			if len(rows169) != 50 {
+				t.Fatalf("%s: got %d rows, want 50", mode, len(rows169))
+			}
+			v169 := fitViewport(320, 200, 169, 50, mode)
+			if v169.left != 4 || v169.cols != 160 {
+				t.Fatalf("%s: expected left=4, cols=160 in 169x50, got %+v", mode, v169)
+			}
+			for y, row := range rows169 {
+				cells := parseTestCells(row)
+				if len(cells) != 169 {
+					t.Fatalf("%s row %d: cell count = %d, want 169", mode, y, len(cells))
+				}
+				for x := 0; x < 4; x++ {
+					if cells[x].ch != ' ' {
+						t.Fatalf("%s row %d col %d: left margin not space: %q", mode, y, x, cells[x].ch)
+					}
+				}
+				for x := 164; x < 169; x++ {
+					if cells[x].ch != ' ' {
+						t.Fatalf("%s row %d col %d: right margin not space: %q", mode, y, x, cells[x].ch)
+					}
+				}
+				// Image column 0 is at terminal column 4
+				c4 := cells[4]
+				if c4.fg != "0;0;255" && c4.bg != "0;0;255" {
+					t.Fatalf("%s row %d col 4 (img 0) missing Blue: fg=%q bg=%q", mode, y, c4.fg, c4.bg)
+				}
+				// Image column 159 is at terminal column 163 (4 + 160 - 1)
+				c163 := cells[163]
+				if c163.fg != "255;0;0" && c163.bg != "255;0;0" {
+					t.Fatalf("%s row %d col 163 (img 159) missing Red: fg=%q bg=%q", mode, y, c163.fg, c163.bg)
+				}
 			}
 		})
 	}

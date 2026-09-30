@@ -161,7 +161,7 @@ func TestInputMouseTranslation(t *testing.T) {
 			if len(events) != 4 || events[0][16] != 1 || events[3][16] != 3 {
 				t.Fatal("mouse buttons missing")
 			}
-			if int32(binary.LittleEndian.Uint32(events[1][28:32])) != 3 || int32(binary.LittleEndian.Uint32(events[1][32:36])) != -2 {
+			if int32(binary.LittleEndian.Uint32(events[1][28:32])) != 24 || int32(binary.LittleEndian.Uint32(events[1][32:36])) != -16 {
 				t.Fatal("relative motion wrong")
 			}
 			p.toggleMouse()
@@ -169,6 +169,102 @@ func TestInputMouseTranslation(t *testing.T) {
 				t.Fatal("toggle left button held")
 			}
 		})
+	}
+}
+
+func TestInputMouseResolutionScaling(t *testing.T) {
+	for _, tc := range []struct {
+		cols      int
+		override  int
+		wantScale int
+	}{
+		{cols: 0, wantScale: 8},               // default fallback
+		{cols: 80, wantScale: 16},             // coarse grid -> higher sensitivity
+		{cols: 120, wantScale: 10},            // intermediate terminal size
+		{cols: 160, wantScale: 8},             // standard doom terminal resolution
+		{cols: 200, wantScale: 6},
+		{cols: 240, wantScale: 5},
+		{cols: 320, wantScale: 4},             // fine grid -> lower sensitivity
+		{cols: 500, wantScale: 4},             // clamped to minMouseScale (4)
+		{cols: 40, wantScale: 16},             // clamped to maxMouseScale (16)
+		{cols: 160, override: 6, wantScale: 6}, // explicit override
+	} {
+		p := inputTranslator{cols: tc.cols, mouseScale: tc.override}
+		if got := p.sensitivity(); got != tc.wantScale {
+			t.Errorf("cols=%d override=%d: sensitivity = %d, want %d", tc.cols, tc.override, got, tc.wantScale)
+		}
+	}
+}
+
+func TestInputMouseJitterFreeAndSweep(t *testing.T) {
+	var events []sdlEvent
+	p := inputTranslator{
+		mode: "terminal",
+		cols: 160, // standard grid -> scale = 8
+		emit: func(e sdlEvent) error { events = append(events, e); return nil },
+	}
+	now := time.Now()
+	p.toggleMouse()
+
+	// Initial position at (100, 100)
+	if err := p.sequence("\x1b[<0;100;100M", now); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Single-cell fine adjustments: ensure clean, jitter-free delta mapping without deadzones or skips
+	singleCellTests := []struct {
+		seq    string
+		wantDx int32
+		wantDy int32
+	}{
+		{"\x1b[<32;101;100M", 8, 0},   // +1 cell X -> exactly +8 units
+		{"\x1b[<32;100;100M", -8, 0},  // -1 cell X -> exactly -8 units
+		{"\x1b[<32;100;101M", 0, 8},   // +1 cell Y -> exactly +8 units
+		{"\x1b[<32;100;100M", 0, -8},  // -1 cell Y -> exactly -8 units
+		{"\x1b[<32;101;101M", 8, 8},   // diagonal single-cell adjustment
+		{"\x1b[<32;100;100M", -8, -8}, // diagonal single-cell return
+	}
+
+	for _, sc := range singleCellTests {
+		events = nil
+		if err := p.sequence(sc.seq, now); err != nil {
+			t.Fatal(err)
+		}
+		if len(events) != 1 || binary.LittleEndian.Uint32(events[0][:4]) != 0x400 {
+			t.Fatalf("expected 1 motion event, got %d", len(events))
+		}
+		gotDx := int32(binary.LittleEndian.Uint32(events[0][28:32]))
+		gotDy := int32(binary.LittleEndian.Uint32(events[0][32:36]))
+		if gotDx != sc.wantDx || gotDy != sc.wantDy {
+			t.Errorf("seq %s: got dx=%d dy=%d, want dx=%d dy=%d", sc.seq, gotDx, gotDy, sc.wantDx, sc.wantDy)
+		}
+	}
+
+	// 2. Full mouse drags: ensure responsive 90° - 180° turns within terminal bounds
+	// A 20-cell drag produces 160 units (~90° turn)
+	events = nil
+	if err := p.sequence("\x1b[<32;120;100M", now); err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 1 {
+		t.Fatalf("expected motion event for 20-cell drag, got %d", len(events))
+	}
+	turn90Dx := int32(binary.LittleEndian.Uint32(events[0][28:32]))
+	if turn90Dx != 160 {
+		t.Errorf("20-cell drag: got dx=%d, want 160 (quarter-turn / 90° responsiveness)", turn90Dx)
+	}
+
+	// A 40-cell drag produces 320 units (~180° turn)
+	events = nil
+	if err := p.sequence("\x1b[<32;160;100M", now); err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 1 {
+		t.Fatalf("expected motion event for 40-cell drag, got %d", len(events))
+	}
+	turn180Dx := int32(binary.LittleEndian.Uint32(events[0][28:32]))
+	if turn180Dx != 320 {
+		t.Errorf("40-cell drag: got dx=%d, want 320 (half-turn / 180° responsiveness)", turn180Dx)
 	}
 }
 

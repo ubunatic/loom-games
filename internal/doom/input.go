@@ -60,6 +60,12 @@ func readKeys(ctx context.Context, fd int, keys chan<- byte, cancel context.Canc
 		translator = options[0]
 	}
 	if translator != nil {
+		if translator.cols <= 0 && term.IsTerminal(fd) {
+			if w, h, err := term.GetSize(fd); err == nil && w > 0 {
+				translator.cols = w
+				translator.rows = h
+			}
+		}
 		translator.shortcut = func(key byte) error {
 			if key == 'q' || key == 'Q' || key == 3 {
 				cancel()
@@ -248,6 +254,13 @@ type heldKey struct {
 	event    sdlEvent
 	deadline time.Time
 }
+const (
+	defaultMouseScale = 8
+	minMouseScale     = 4
+	maxMouseScale     = 16
+	targetPixelWidth  = 1280
+)
+
 type inputTranslator struct {
 	mode         string
 	emit         func(sdlEvent) error
@@ -258,6 +271,25 @@ type inputTranslator struct {
 	buttons      uint32
 	shortcut     func(byte) error
 	kittyReports bool
+	cols, rows   int
+	mouseScale   int
+}
+
+func (p *inputTranslator) sensitivity() int {
+	if p.mouseScale > 0 {
+		return p.mouseScale
+	}
+	if p.cols <= 0 {
+		return defaultMouseScale
+	}
+	scale := targetPixelWidth / p.cols
+	if scale < minMouseScale {
+		return minMouseScale
+	}
+	if scale > maxMouseScale {
+		return maxMouseScale
+	}
+	return scale
 }
 
 func (p *inputTranslator) key(code, action, mods int, kitty bool, now time.Time) error {
@@ -389,11 +421,12 @@ func (p *inputTranslator) sequence(seq string, now time.Time) error {
 			return nil
 		}
 		if p.position && (x != p.x || y != p.y) {
+			scale := p.sensitivity()
 			e := sdlEvent{}
 			e.put(0, 0x400)
 			e.put(16, int(p.buttons))
-			e.put(28, x-p.x)
-			e.put(32, y-p.y)
+			e.put(28, (x-p.x)*scale)
+			e.put(32, (y-p.y)*scale)
 			if err := p.emit(e); err != nil {
 				return err
 			}

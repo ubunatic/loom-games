@@ -95,11 +95,11 @@ int main(void) {
     assert(SDL_PollEvent(e) == 1 && e[0].type == 0x300 && polls == 0);
     assert(SDL_PeepEvents(NULL, 0, 2, 0x400, 0x402) == 2);
     assert(SDL_PeepEvents(e, 2, 1, 0x400, 0x402) == 2);
-    assert(e[0].type == 0x400 && (int32_t)event_word(e, 28) == 3 && (int32_t)event_word(e, 32) == -2);
+    assert(e[0].type == 0x400 && (int32_t)event_word(e, 28) == 24 && (int32_t)event_word(e, 32) == -16);
     int x, y;
     assert(SDL_GetRelativeMouseState(&x, &y) == 5 && x == 7 && y == 8);
     assert(SDL_PollEvent(e) == 1 && e[0].type == 0x400);
-    assert(SDL_GetRelativeMouseState(&x, &y) == 5 && x == 10 && y == 6);
+    assert(SDL_GetRelativeMouseState(&x, &y) == 5 && x == 31 && y == -8);
     assert(SDL_GetRelativeMouseState(&x, &y) == 5 && x == 7 && y == 8);
     assert(SDL_PeepEvents(e, 1, 2, 0x402, 0x402) == 1 && e[0].type == 0x402);
     assert(SDL_GetRelativeMouseState(&x, &y) == 4);

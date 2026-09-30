@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"time"
+
+	"golang.org/x/term"
 )
 
 // RunSession launches the capture producer, waits for SHM initialization, and
@@ -45,7 +47,13 @@ func RunSession(ctx context.Context, runner Runner, renderer Renderer, fps int) 
 		}
 		defer func() { result = errors.Join(result, queue.close()) }()
 		runner.Env = append(runner.Env, "LOOM_DOOM_INPUT_SHM="+path, "LOOM_DOOM_INPUT_MODE="+mode)
-		translator = &inputTranslator{mode: mode, emit: queue.push}
+		cols, rows := 0, 0
+		if renderer.Out != nil && term.IsTerminal(int(renderer.Out.Fd())) {
+			if w, h, err := term.GetSize(int(renderer.Out.Fd())); err == nil {
+				cols, rows = w, h
+			}
+		}
+		translator = &inputTranslator{mode: mode, emit: queue.push, cols: cols, rows: rows}
 	}
 	keys, closeInput, err := openKeyboard(ctx, renderer.In, cancel, translator)
 	if err != nil {

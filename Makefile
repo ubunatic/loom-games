@@ -4,6 +4,7 @@ _prim := \033[36m
 _rst  := \033[0m
 
 BINARY  := snake
+DOOM_BINARY := loom-doom
 PREFIX  ?= /usr/local
 DOOM_SHIM := libloomdoom.so
 
@@ -14,8 +15,11 @@ help: 🤖  # show this help
 preflight: ⚙️  # check toolchains and dependencies
 	@command -v go >/dev/null || (echo "❌ go is not installed" && exit 1)
 
-build: internal/spec/snake.yaml internal/spec/snake.schema.json doom-shim ⚙️  # build the binary
+build: internal/spec/snake.yaml internal/spec/snake.schema.json doom-shim build-doom ⚙️  # build the applications
 	go build -o $(BINARY) ./cmd/snake
+
+build-doom: doom-shim ⚙️  # build loom-doom
+	go build -o $(DOOM_BINARY) ./cmd/loom-doom
 
 doom-shim: doom/shim/loomdoom_shim.c ⚙️  # build the Chocolate Doom SDL2 capture shim
 	$(CC) -O2 -Wall -Wextra -Werror -std=c11 -shared -fPIC -o $(DOOM_SHIM) $< -ldl -lrt -lpthread
@@ -29,8 +33,12 @@ internal/spec/snake.schema.json: spec/schemas/snake.schema.json
 run: ⚙️ build  # run the application locally
 	./$(BINARY)
 
-install: ⚙️ build  # install to ~/go/bin (user)
+install: ⚙️ build build-doom  # install to ~/go/bin (user)
 	go install ./cmd/snake
+	go install ./cmd/loom-doom
+
+install-doom: ⚙️ build-doom  # install loom-doom to ~/go/bin
+	go install ./cmd/loom-doom
 
 uninstall: ⚙️  # remove installed binary from system and user paths
 	rm -f $(shell which $(BINARY) 2>/dev/null) $(PREFIX)/bin/$(BINARY)
@@ -51,7 +59,7 @@ release: check ⚙️  # release the project using harnez
 	harnez release
 
 clean: ⚙️  # remove build artifacts
-	rm -f $(BINARY) $(DOOM_SHIM)
+	rm -f $(BINARY) $(DOOM_BINARY) $(DOOM_SHIM)
 
 test-q1: 🤖  # run tests under Quota-1 enforcement
 	harnez exec --quota-1 -- $(MAKE) test

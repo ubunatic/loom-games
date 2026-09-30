@@ -42,6 +42,7 @@ const (
 	CaptureTexture CaptureSource = iota
 	CaptureWindow
 	CaptureSurface
+	CaptureDummy
 )
 
 func (source CaptureSource) String() string {
@@ -52,6 +53,8 @@ func (source CaptureSource) String() string {
 		return "window backpath"
 	case CaptureSurface:
 		return "surface"
+	case CaptureDummy:
+		return "dummy"
 	default:
 		return "unknown"
 	}

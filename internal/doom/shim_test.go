@@ -47,6 +47,8 @@ static void *fake_dlsym(void *, const char *);
 #undef dlsym
 static int reads, presents, updates, query_failed, update_failed;
 static int output_w = 1600, output_h = 1200;
+static const char *video_driver = "x11";
+static int minimum_w, minimum_h;
 static int texture_w = 320, texture_h = 200;
 static uint32_t texture_format = SDL_PIXELFORMAT_ABGR8888;
 static unsigned char native[PIXEL_BYTES];
@@ -69,6 +71,20 @@ static int fake_size(SDL_Renderer *r, int *w, int *h) {
 static void fake_window_size(SDL_Window *window, int *w, int *h) {
     (void)window; *w = output_w; *h = output_h;
 }
+static const char *fake_driver(void) { return video_driver; }
+static SDL_Window *fake_create_window(const char *title, int x, int y, int w, int h, uint32_t flags) {
+    assert(!strcmp(title, "Doom") && x == 10 && y == 20 && flags == 0);
+    output_w = w; output_h = h;
+    return (SDL_Window *)1;
+}
+static void fake_set_size(SDL_Window *window, int w, int h) {
+    assert(window == (SDL_Window *)1);
+    output_w = w; output_h = h;
+}
+static void fake_set_minimum(SDL_Window *window, int w, int h) {
+    assert(window == (SDL_Window *)1);
+    minimum_w = w; minimum_h = h;
+}
 static void fake_present(SDL_Renderer *r) { (void)r; ++presents; }
 static int fake_read(SDL_Renderer *r, const SDL_Rect *rect, uint32_t f, void *p, int pitch) {
     (void)r; (void)rect;
@@ -88,6 +104,10 @@ static void *fake_dlsym(void *handle, const char *name) {
     if (!strcmp(name, "SDL_QueryTexture")) return (void *)fake_query;
     if (!strcmp(name, "SDL_GetRendererOutputSize")) return (void *)fake_size;
     if (!strcmp(name, "SDL_GetWindowSize")) return (void *)fake_window_size;
+    if (!strcmp(name, "SDL_GetCurrentVideoDriver")) return (void *)fake_driver;
+    if (!strcmp(name, "SDL_CreateWindow")) return (void *)fake_create_window;
+    if (!strcmp(name, "SDL_SetWindowSize")) return (void *)fake_set_size;
+    if (!strcmp(name, "SDL_SetWindowMinimumSize")) return (void *)fake_set_minimum;
     if (!strcmp(name, "SDL_RenderPresent")) return (void *)fake_present;
     if (!strcmp(name, "SDL_RenderReadPixels")) return (void *)fake_read;
     return NULL;
@@ -146,6 +166,29 @@ int main(void) {
     }
     assert(capture_buffer(argb, 320, 200, 1280, SDL_PIXELFORMAT_ARGB8888, 2));
     assert(header->capture_source == 2 && output[0] == 10 && output[1] == 20 && output[2] == 30 && output[3] == 255);
+    /* Actual SDL driver takes precedence over the requested environment. */
+    assert(setenv("SDL_VIDEODRIVER", "dummy", 1) == 0);
+    SDL_Window *window = SDL_CreateWindow("Doom", 10, 20, 1600, 1200, 0);
+    assert(window && output_w == 1600 && output_h == 1200);
+    SDL_SetWindowMinimumSize(window, 320, 240);
+    assert(minimum_w == 320 && minimum_h == 240);
+    SDL_SetWindowSize(window, 640, 480);
+    assert(output_w == 640 && output_h == 480);
+    video_driver = "dummy";
+    assert(setenv("SDL_VIDEODRIVER", "x11", 1) == 0);
+    window = SDL_CreateWindow("Doom", 10, 20, 1600, 1200, 0);
+    assert(window && output_w == 320 && output_h == 200);
+    SDL_SetWindowMinimumSize(window, 320, 240);
+    assert(minimum_w == 320 && minimum_h == 200);
+    SDL_SetWindowSize(window, 640, 480);
+    assert(output_w == 320 && output_h == 200);
+    refresh_window_size();
+    assert(capture_buffer(native, 320, 200, 1280, SDL_PIXELFORMAT_ABGR8888, 1));
+    assert(header->win_width == 320 && header->win_height == 200 && header->capture_source == 3);
+    video_driver = NULL;
+    assert(setenv("SDL_VIDEODRIVER", "dummy", 1) == 0);
+    window = SDL_CreateWindow("Doom", 10, 20, 640, 480, 0);
+    assert(window && output_w == 320 && output_h == 200);
     free(rgba_scratch);
     return 0;
 }

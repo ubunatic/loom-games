@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -62,6 +63,57 @@ func TestRunnerPreloadAndWAD(t *testing.T) {
 	}
 	if !strings.HasPrefix(string(b), r.Shim+"\n") || !strings.Contains(string(b), "-iwad\ntest.wad") {
 		t.Fatalf("child environment/args: %q", b)
+	}
+}
+
+func TestRunnerTerminalGeometry(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		inherited string
+		env       []string
+		args      []string
+		preserved []string
+		terminal  bool
+	}{
+		{name: "terminal mode", env: []string{"SDL_VIDEODRIVER=dummy", "SDL_RENDER_DRIVER=software"}, terminal: true},
+		{name: "inherited dummy", inherited: "dummy", terminal: true},
+		{name: "dummy overrides desktop", inherited: "x11", env: []string{"SDL_VIDEODRIVER=dummy"}, terminal: true},
+		{name: "desktop overrides dummy", inherited: "dummy", env: []string{"SDL_VIDEODRIVER=x11"}},
+		{name: "cleared dummy", inherited: "dummy", env: []string{"SDL_VIDEODRIVER="}},
+		{name: "last override wins", env: []string{"SDL_VIDEODRIVER=dummy", "SDL_VIDEODRIVER=x11"}},
+		{name: "default desktop"},
+		{name: "desktop geometry preserved", env: []string{"SDL_VIDEODRIVER=x11"}, args: []string{"-geometry", "1600x1200", "-width", "640", "-height", "480"}},
+		{name: "dummy geometry forced", inherited: "dummy", args: []string{"-geometry", "1600x1200", "-width", "640", "-height", "480", "-warp", "1"}, preserved: []string{"-warp", "1"}, terminal: true},
+		{name: "duplicate geometry forced", inherited: "dummy", args: []string{"-geometry", "640x480", "-geometry", "1600x1200", "-nosound"}, preserved: []string{"-nosound"}, terminal: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("SDL_VIDEODRIVER", tc.inherited)
+			r, path := testRunner(t)
+			r.Env = append(r.Env, tc.env...)
+			r.Args = append(r.Args, tc.args...)
+			original := slices.Clone(r.Args)
+			if err := r.Run(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// The helper reports the preload path, executable, then child args.
+			got := strings.Split(string(data), "\n")[2:]
+			want := slices.Clone(original)
+			if tc.terminal {
+				want = slices.Clone(original[:2]) // The helper's test flag and --.
+				want = append(want, tc.preserved...)
+				want = append(want, "-geometry", "320x200", "-nogui")
+			}
+			if !slices.Equal(got, want) {
+				t.Fatalf("child args: %q, want %q", got, want)
+			}
+			if !slices.Equal(r.Args, original) {
+				t.Fatalf("runner modified caller args: %q, want %q", r.Args, original)
+			}
+		})
 	}
 }
 

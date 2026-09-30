@@ -60,7 +60,7 @@ typedef struct {
     uint64_t timestamp_ns;
     uint32_t src_width, src_height;
     uint32_t win_width, win_height;
-    uint32_t capture_source; /* 0=texture, 1=window backpath, 2=surface */
+    uint32_t capture_source; /* 0=texture, 1=window backpath, 2=surface, 3=dummy */
     uint8_t reserved[12];
 } frame_header;
 
@@ -79,6 +79,14 @@ static int initialized;
 static SDL_Window *capture_window;
 static int win_width, win_height;
 static int native_pending;
+
+static int dummy_video_driver(void) {
+    static const char *(*get_driver)(void);
+    if (!get_driver) get_driver = (const char *(*)(void))dlsym(RTLD_NEXT, "SDL_GetCurrentVideoDriver");
+    const char *driver = get_driver ? get_driver() : NULL;
+    if (!driver) driver = getenv("SDL_VIDEODRIVER");
+    return driver && strcmp(driver, "dummy") == 0;
+}
 
 static void cleanup(void) {
     pthread_mutex_lock(&capture_lock);
@@ -181,7 +189,7 @@ static int publish_rgba(const unsigned char *src, int width, int height, int pit
     header->src_height = integer_backpath ? TARGET_H : (unsigned)height;
     header->win_width = win_width > 0 ? (unsigned)win_width : 0;
     header->win_height = win_height > 0 ? (unsigned)win_height : 0;
-    header->capture_source = source;
+    header->capture_source = source == 1 && dummy_video_driver() ? 3 : source;
     atomic_store_explicit(&header->seq, odd + 1u, memory_order_release);
     return 1;
 }
@@ -280,9 +288,19 @@ void SDL_Flip(SDL_Surface *surface) {
     pthread_mutex_unlock(&capture_lock);
 }
 
+static void terminal_window_size(int *w, int *h) {
+    /* Dummy windows only need the native framebuffer, even if Doom's config
+       requests a larger, aspect-corrected desktop window. */
+    if (dummy_video_driver()) {
+        *w = (int)TARGET_W;
+        *h = (int)TARGET_H;
+    }
+}
+
 SDL_Window *SDL_CreateWindow(const char *title, int x, int y, int w, int h, uint32_t flags) {
     static create_window_fn real_fn;
     if (!real_fn) real_fn = (create_window_fn)dlsym(RTLD_NEXT, "SDL_CreateWindow");
+    terminal_window_size(&w, &h);
     SDL_Window *window = real_fn ? real_fn(title, x, y, w, h, flags) : NULL;
     if (window) {
         pthread_mutex_lock(&capture_lock);
@@ -292,6 +310,22 @@ SDL_Window *SDL_CreateWindow(const char *title, int x, int y, int w, int h, uint
         pthread_mutex_unlock(&capture_lock);
     }
     return window;
+}
+
+/* Chocolate Doom sets an aspect-corrected minimum and resizes after window
+   creation. Keep those later requests from growing a dummy window to 320x240. */
+void SDL_SetWindowMinimumSize(SDL_Window *window, int w, int h) {
+    static void (*real_fn)(SDL_Window *, int, int);
+    if (!real_fn) real_fn = (void (*)(SDL_Window *, int, int))dlsym(RTLD_NEXT, "SDL_SetWindowMinimumSize");
+    terminal_window_size(&w, &h);
+    if (real_fn) real_fn(window, w, h);
+}
+
+void SDL_SetWindowSize(SDL_Window *window, int w, int h) {
+    static void (*real_fn)(SDL_Window *, int, int);
+    if (!real_fn) real_fn = (void (*)(SDL_Window *, int, int))dlsym(RTLD_NEXT, "SDL_SetWindowSize");
+    terminal_window_size(&w, &h);
+    if (real_fn) real_fn(window, w, h);
 }
 
 void SDL_DestroyWindow(SDL_Window *window) {

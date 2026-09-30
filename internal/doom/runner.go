@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -63,6 +64,21 @@ func (r Runner) Run(ctx context.Context) error {
 		if ok && key != "LD_PRELOAD" {
 			cmd.Env = replaceEnv(cmd.Env, key, value)
 		}
+	}
+	if slices.Contains(cmd.Env, "SDL_VIDEODRIVER=dummy") {
+		// Chocolate Doom uses the first occurrence of each size option. Remove
+		// conflicting sizes before appending the native terminal geometry.
+		terminalArgs := make([]string, 0, len(args)+3)
+		for i := 0; i < len(args); i++ {
+			switch args[i] {
+			case "-geometry", "-width", "-height":
+				i++ // Skip the size value as well as its flag.
+			default:
+				terminalArgs = append(terminalArgs, args[i])
+			}
+		}
+		cmd.Args = append([]string{bin}, terminalArgs...)
+		cmd.Args = append(cmd.Args, "-geometry", fmt.Sprintf("%dx%d", FrameWidth, FrameHeight), "-nogui")
 	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {

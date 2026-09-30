@@ -249,6 +249,8 @@ func TestInfoLineCaptureMetadata(t *testing.T) {
 	}{
 		{"texture", Frame{Width: 320, Height: 200, SrcWidth: 320, SrcHeight: 200, WinWidth: 1600, WinHeight: 1200},
 			"[half] FPS: 34.8/35 | src: 320x200px | win: 1600x1200px (texture) | term: 160x100 cells"},
+		{"dummy", Frame{Width: 320, Height: 200, WinWidth: 320, WinHeight: 200, CaptureSource: CaptureDummy},
+			"[half] FPS: 34.8/35 | src: 320x200px | win: 320x200px (dummy) | term: 160x100 cells"},
 		{"unknown window", Frame{Width: 320, Height: 200, CaptureSource: CaptureWindow},
 			"[half] FPS: 34.8/35 | src: 320x200px | win: unknown (window backpath) | term: 160x100 cells"},
 		{"partial window", Frame{Width: 320, Height: 200, WinWidth: 1600, CaptureSource: CaptureSurface},

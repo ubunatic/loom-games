@@ -151,12 +151,13 @@ func terminalConfig(args, env []string) (string, error) {
 	var config strings.Builder
 	for _, line := range strings.Split(string(data), "\n") {
 		fields := strings.Fields(line)
-		if len(fields) > 0 && fields[0] == "aspect_ratio_correct" {
+		if len(fields) > 0 && (fields[0] == "aspect_ratio_correct" || fields[0] == "novert") {
 			continue
 		}
 		config.WriteString(line + "\n")
 	}
 	config.WriteString("aspect_ratio_correct 0\n")
+	config.WriteString("novert 0\n")
 	f, err := os.CreateTemp("", "loom-doom-*.cfg")
 	if err != nil {
 		return "", fmt.Errorf("create terminal Doom config: %w", err)

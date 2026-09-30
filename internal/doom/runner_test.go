@@ -150,7 +150,7 @@ func TestRunnerTerminalGeometry(t *testing.T) {
 					t.Fatalf("temporary config not removed: %v", err)
 				}
 				config, err := os.ReadFile(path + ".cfg")
-				if err != nil || !strings.Contains(string(config), "aspect_ratio_correct 0\n") {
+				if err != nil || !strings.Contains(string(config), "aspect_ratio_correct 0\n") || !strings.Contains(string(config), "novert 0\n") {
 					t.Fatalf("terminal config: %q, error: %v", config, err)
 				}
 				got = got[:len(got)-2]
@@ -176,7 +176,7 @@ func TestRunnerTerminalExtraConfig(t *testing.T) {
 			if err := os.MkdirAll(filepath.Dir(source), 0700); err != nil {
 				t.Fatal(err)
 			}
-			original := "aspect_ratio_correct 1\nplayer_name \"Test Player\"\naspect_ratio_correct 1\n"
+			original := "aspect_ratio_correct 1\nnovert 1\nplayer_name \"Test Player\"\naspect_ratio_correct 1\nnovert 1\n"
 			if err := os.WriteFile(source, []byte(original), 0600); err != nil {
 				t.Fatal(err)
 			}
@@ -196,6 +196,8 @@ func TestRunnerTerminalExtraConfig(t *testing.T) {
 			}
 			if strings.Contains(string(config), "aspect_ratio_correct 1") ||
 				strings.Count(string(config), "aspect_ratio_correct 0") != 1 ||
+				strings.Contains(string(config), "novert 1") ||
+				strings.Count(string(config), "novert 0") != 1 ||
 				!strings.Contains(string(config), "player_name \"Test Player\"") {
 				t.Fatalf("extra settings not preserved/overridden: %q", config)
 			}
@@ -208,6 +210,45 @@ func TestRunnerTerminalExtraConfig(t *testing.T) {
 				t.Fatalf("conflicting extra config args: %q, %v", data, err)
 			}
 		})
+	}
+}
+
+func TestRunnerTerminalNovertConfig(t *testing.T) {
+	dir := t.TempDir()
+	source := filepath.Join(dir, "chocolate-doom", "chocolate-doom.cfg")
+	if err := os.MkdirAll(filepath.Dir(source), 0700); err != nil {
+		t.Fatal(err)
+	}
+	original := "novert 1\nsound_volume 15\n"
+	if err := os.WriteFile(source, []byte(original), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfgFile, err := terminalConfig(nil, []string{"XDG_DATA_HOME=" + dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(cfgFile)
+
+	data, err := os.ReadFile(cfgFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := string(data)
+	if strings.Contains(content, "novert 1") {
+		t.Errorf("temporary config contains novert 1: %s", content)
+	}
+	if strings.Count(content, "novert 0\n") != 1 {
+		t.Errorf("temporary config missing or duplicate novert 0: %s", content)
+	}
+	if !strings.Contains(content, "sound_volume 15\n") {
+		t.Errorf("temporary config did not preserve other settings: %s", content)
+	}
+	origAfter, err := os.ReadFile(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(origAfter) != original {
+		t.Fatalf("original config file mutated: %s", origAfter)
 	}
 }
 

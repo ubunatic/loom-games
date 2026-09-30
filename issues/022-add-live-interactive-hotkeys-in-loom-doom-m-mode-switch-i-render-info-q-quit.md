@@ -1,6 +1,6 @@
 # 022 — Add live interactive hotkeys in loom-doom (m mode switch, i render info, q quit)
 
-**Status**: Open
+**Status**: Closed — Implemented live interactive hotkeys (m for mode cycling, i for render info, q for instant quit) with unit tests
 **Priority**: P2 (Medium)
 **Severity**: Normal
 **Category**: Feature

@@ -215,6 +215,25 @@ func (gw *GameWidget) handleKeyTitle(e loom.KeyEvent) (quit bool) {
 		return true
 	}
 
+	options := gw.spec.Difficulty.Options
+	if len(options) > 0 && (e.Is(gw.spec.Controls.SettingsPrevious...) || e.Is(gw.spec.Controls.SettingsNext...)) {
+		current := gw.engine.Snapshot().Difficulty.Name()
+		selected := 0
+		for i, option := range options {
+			if option.Name == current {
+				selected = i
+				break
+			}
+		}
+		if e.Is(gw.spec.Controls.SettingsPrevious...) {
+			selected = (selected + len(options) - 1) % len(options)
+		} else {
+			selected = (selected + 1) % len(options)
+		}
+		gw.selectDifficulty(options[selected].Name)
+		return false
+	}
+
 	for _, option := range gw.spec.Difficulty.Options {
 		if e.Is(option.Key) {
 			gw.selectDifficulty(option.Name)

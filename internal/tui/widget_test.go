@@ -97,6 +97,37 @@ func TestGameWidgetControls(t *testing.T) {
 	}
 }
 
+func TestTitleArrowKeysNavigateDifficulty(t *testing.T) {
+	s, err := spec.LoadSnakeSpec()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", t.TempDir())
+
+	engine := snake.NewEngine(s, 100)
+	widget := tui.NewGameWidget(s, engine)
+
+	widget.HandleKey(loom.KeyEvent{Key: "up"})
+	if got := engine.Snapshot().Difficulty; got != snake.DifficultyEasy {
+		t.Fatalf("difficulty after Up = %v, want Easy", got)
+	}
+	widget.HandleKey(loom.KeyEvent{Key: "right"})
+	if got := engine.Snapshot().Difficulty; got != snake.DifficultyNormal {
+		t.Fatalf("difficulty after Right = %v, want Normal", got)
+	}
+	widget.HandleKey(loom.KeyEvent{Key: "down"})
+	if got := engine.Snapshot().Difficulty; got != snake.DifficultyHard {
+		t.Fatalf("difficulty after Down = %v, want Hard", got)
+	}
+	widget.HandleKey(loom.KeyEvent{Key: "enter"})
+	if snap := engine.Snapshot(); snap.State != snake.StateRunning || snap.Difficulty != snake.DifficultyHard {
+		t.Fatalf("state after Enter = %v at %v, want running at Hard", snap.State, snap.Difficulty)
+	}
+	if got := storage.LoadDifficulty(s.Difficulty.Default, s.DifficultyNames()); got != "hard" {
+		t.Fatalf("saved difficulty = %q, want hard", got)
+	}
+}
+
 func TestSettingsDialogSelectionSaveCancelAndState(t *testing.T) {
 	s, err := spec.LoadSnakeSpec()
 	if err != nil {

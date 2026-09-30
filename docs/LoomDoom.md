@@ -1,0 +1,113 @@
+# Loom Doom Architecture & Engine Guide
+
+`loom-doom` is a high-performance terminal Doom player that pairs a headless instance of Chocolate Doom with a zero-latency POSIX shared memory (SHM) frame interceptor and ANSI subpixel renderers (`six`, `half`, `quad`).
+
+---
+
+## 1. System Architecture
+
+```
++-------------------------------------------------------------+
+|                      loom-doom CLI                          |
+|  (cmd/loom-doom/main.go & internal/doom/session.go)         |
++------------------------------+------------------------------+
+                               |
+            +------------------+------------------+
+            |                                     |
+            v                                     v
++-----------------------+             +-----------------------+
+|  Supervised Process   |             |   Terminal Renderer   |
+|   (Chocolate Doom)    |             |   & Input Handler     |
++-----------+-----------+             +-----------+-----------+
+            |                                     ^
+     LD_PRELOAD shim                              |
+    (libloomdoom.so)                              |
+            |                                     |
+            v                                     |
++-------------------------------------------------+-----------+
+|          POSIX Shared Memory IPC Channels                   |
+|  - Framebuffer: /dev/shm/loom_doom_shm (Lock-free atomic)   |
+|  - Input Ring:  LOOM_DOOM_INPUT_SHM    (SGR -> SDL_Event)   |
++-------------------------------------------------------------+
+```
+
+### Core Packages & Modules
+* **`cmd/loom-doom/`**: Cobra CLI entry point, flag completion (`bash`, `zsh`, `fish`, `powershell`), signal handling, and runtime configuration.
+* **`doom/shim/loomdoom_shim.c`**: C shared library (`libloomdoom.so`) loaded via `LD_PRELOAD` into Chocolate Doom. Intercepts `SDL_UpdateTexture`, `SDL_RenderPresent`, `SDL_PollEvent`, and `SDL_PeepEvents`.
+* **`internal/doom/runner.go`**: Process supervisor that launches `chocolate-doom` under `SDL_VIDEODRIVER=dummy`, creates temporary override configuration (`aspect_ratio_correct 0`, `novert 0`), and manages graceful teardown.
+* **`internal/doom/render.go`**: High-performance frame resampler and ANSI terminal renderer with half-block, quadrant, and sextant glyph modes, Bayer matrix dithering, and telemetry status bar.
+* **`internal/doom/input.go`**: Raw terminal keyboard and SGR mouse event translator that converts terminal stdin into SDL2 keyboard and mouse motion/button events.
+* **`internal/doom/shm.go`**: Reader for the atomic shared memory frame protocol.
+
+---
+
+## 2. Frame Interception & IPC Protocol
+
+### Framebuffer SHM Protocol (`/dev/shm/loom_doom_shm`)
+* **Header Structure** (64 bytes):
+  * `seq` (`uint64` atomic sequence counter: odd during write, even when stable).
+  * `width`, `height`, `pitch`, `format` (`TARGET_W=320`, `TARGET_H=200`, little-endian RGBA).
+  * `timestamp_ns` (`uint64` monotonic clock timestamp).
+  * `src_width`, `src_height`, `win_width`, `win_height`, `capture_source`.
+* **Pixel Buffer** (256,000 bytes): $320 \times 200 \times 4$ bytes RGBA.
+
+### Native Texture Tap vs. Render Readback
+* **Texture Tap (Source 0)**: Intercepts `SDL_UpdateTexture` when Doom writes its internal $320\times 200$ software surface. Captures the raw raster before any window or renderer scaling.
+* **Aspect Ratio Preservation**: In dummy video mode, Chocolate Doom's `aspect_ratio_correct` is disabled (`aspect_ratio_correct 0`) so the game engine does not pillarbox 266px inside the 320px buffer.
+
+### Input Ring Buffer (`LOOM_DOOM_INPUT_SHM`)
+* Lock-free atomic ring buffer holding up to 256 `SDL_Event` structs (56 bytes each).
+* Translates terminal stdin escape sequences into SDL scancodes with automatic release timers (80ms key hold window).
+
+---
+
+## 3. Terminal Geometry & Scaling Mathematics
+
+### Cell Aspect Ratio
+Standard monospace terminal character cells have an approximate **$1:2$ width-to-height ratio** (width $\approx \frac{1}{2}$ height).
+
+### Viewport Modes
+1. **Scaled Mode (`scaled`, default)**:
+   - Proportional box fit that maximizes the game image within terminal bounds while preserving the $1.6:1$ visual aspect ratio.
+2. **Safe Mode (`safe`)**:
+   - Snaps to discrete multiples matching terminal character grid proportions:
+     - **$160\text{ cols} \times 50\text{ rows}$** ($160\times 100\text{px}$ in half, $320\times 100\text{px}$ in quad, $320\times 150\text{px}$ in six).
+     - **$80\text{ cols} \times 25\text{ rows}$** ($80\times 50\text{px}$ in half, $160\times 50\text{px}$ in quad, $160\times 75\text{px}$ in six).
+     - **$320\text{ cols} \times 100\text{ rows}$** ($320\times 200\text{px}$ in half, $640\times 200\text{px}$ in quad, $640\times 300\text{px}$ in six).
+3. **FullWidth Mode (`fullwidth`)**:
+   - Stretches across 100% of available terminal columns.
+
+---
+
+## 4. Render Glyphs & Palettes
+
+| Mode | Subpixels / Cell | Subpixel Grid ($160\times 50\text{ cells}$) | Glyph Block |
+| :--- | :--- | :--- | :--- |
+| **Sextant (`six`, default)** | $2\times 3$ | $320\times 150\text{ px}$ | Unicode Block Sextants (`\u1FB00`–`\u1FB3B`) |
+| **Quadrant (`quad`)** | $2\times 2$ | $320\times 100\text{ px}$ | Unicode Quadrants (`\u2596`–`\u259F`) |
+| **Half-Block (`half`)** | $1\times 2$ | $160\times 100\text{ px}$ | Unicode Upper/Lower Half (`\u2580`, `\u2584`) |
+
+### Color Modes & Palettes
+* **`truecolor` (default)**: Full 24-bit RGB truecolor (`\x1b[38;2;R;G;Bm` / `\x1b[48;2;R;G;Bm`).
+* **`gray256`**: 256-level linear grayscale luminance mapping.
+* **`gray16`**: 16-shade quantized grayscale.
+* **`mono`**: 1-bit monochrome with $4\times 4$ ordered Bayer matrix spatial dithering.
+
+---
+
+## 5. Interactive Hotkeys & Controls
+
+| Key | Function | Scope |
+| :--- | :--- | :--- |
+| **`r` / `R`** | Cycle render glyph density (`six` $\rightarrow$ `half` $\rightarrow$ `quad` $\rightarrow$ `six`) | UI Overlay |
+| **`v` / `V`** | Cycle scaling mode (`scaled` $\rightarrow$ `fullwidth` $\rightarrow$ `safe` $\rightarrow$ `scaled`) | UI Overlay |
+| **`c` / `C`** | Cycle color palette (`truecolor` $\rightarrow$ `gray256` $\rightarrow$ `gray16` $\rightarrow$ `mono`) | UI Overlay |
+| **`m` / `M`** | Toggle SGR mouse tracking capture | UI / Input |
+| **`i` / `I`** | Toggle bottom telemetry status bar | UI Overlay |
+| **`F10` / `q` / `Q`** | Quit session cleanly | Engine / CLI |
+| **`W` `A` `S` `D`** | Player movement (Forward / Strafe Left / Backward / Strafe Right) | Game Input |
+| **`Space`** | Use / Open door | Game Input |
+| **`Ctrl`** | Fire weapon | Game Input |
+| **`1` – `7`** | Switch weapons (Fist/Chainsaw, Pistol, Shotgun, Chaingun, Rocket, Plasma, BFG) | Game Input |
+| **Mouse Motion** | Turn left/right (scaled sensitivity) + walk forward/backward (`novert 0`) | Game Input |
+| **Mouse Left / Right** | Fire weapon / Forward walk | Game Input |

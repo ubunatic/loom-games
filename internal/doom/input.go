@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"sync"
+	"time"
 
 	"golang.org/x/sys/unix"
 	"golang.org/x/term"
@@ -53,7 +54,12 @@ func openKeyboard(ctx context.Context, in *os.File, cancel context.CancelFunc) (
 func readKeys(ctx context.Context, fd int, keys chan<- byte, cancel context.CancelFunc) error {
 	poll := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}
 	var buf [1]byte
+	var sequence []byte
+	var sequenceAt time.Time
 	for ctx.Err() == nil {
+		if len(sequence) > 0 && time.Since(sequenceAt) > 100*time.Millisecond {
+			sequence = nil
+		}
 		n, err := unix.Poll(poll, 20)
 		if errors.Is(err, unix.EINTR) {
 			continue
@@ -80,11 +86,39 @@ func readKeys(ctx context.Context, fd int, keys chan<- byte, cancel context.Canc
 		if n == 0 {
 			return fmt.Errorf("keyboard reached EOF")
 		}
-		switch buf[0] {
-		case 'q', 'Q', 3:
+		key := buf[0]
+		// Interrupt remains immediate even inside an incomplete escape report.
+		if key == 3 {
 			cancel()
 			return nil
-		case 'm', 'M', 'i', 'I':
+		}
+		if len(sequence) > 0 {
+			sequenceAt = time.Now()
+			sequence = append(sequence, key)
+			if len(sequence) == 2 && key != '[' && key != 'O' {
+				sequence = nil
+			} else {
+				if len(sequence) > 2 && key >= 0x40 && key <= 0x7e {
+					if string(sequence) == "\x1b[21~" {
+						cancel()
+						return nil
+					}
+					sequence = nil
+				}
+				if len(sequence) > 64 {
+					sequence = nil
+				}
+				continue
+			}
+		}
+		switch key {
+		case 0x1b:
+			sequence = append(sequence, key)
+			sequenceAt = time.Now()
+		case 'q', 'Q':
+			cancel()
+			return nil
+		case 'r', 'R', 's', 'S', 'f', 'F', 'm', 'M', 'i', 'I':
 			// Coalesce excessive key repeats rather than delaying a queued quit.
 			select {
 			case keys <- buf[0]:

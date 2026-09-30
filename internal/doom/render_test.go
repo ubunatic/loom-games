@@ -28,7 +28,7 @@ func TestRenderRowsTrueColorAndFit(t *testing.T) {
 }
 
 func TestHotkeyModeCycleAndInfoToggle(t *testing.T) {
-	for _, keys := range []string{"mmmiix", "MMMIIZ"} {
+	for _, keys := range []string{"rrriix", "RRRIIZ"} {
 		s := renderState{mode: RenderHalf}
 		for i, key := range []byte(keys) {
 			s.handleKey(key)
@@ -40,6 +40,101 @@ func TestHotkeyModeCycleAndInfoToggle(t *testing.T) {
 	}
 }
 
+func TestRenderControlToggles(t *testing.T) {
+	for _, keys := range []string{"sfm", "SFM"} {
+		s := renderState{mode: RenderHalf}
+		for _, key := range []byte(keys) {
+			s.handleKey(key)
+		}
+		if !s.scaled || !s.fullwidth || !s.mouse || s.mode != RenderHalf {
+			t.Fatalf("controls did not toggle independently: %+v", s)
+		}
+		for _, key := range []byte(keys) {
+			s.handleKey(key)
+		}
+		if s.scaled || s.fullwidth || s.mouse {
+			t.Fatalf("controls did not toggle back: %+v", s)
+		}
+	}
+}
+
+func TestMeasuredFPSUsesRecentFrames(t *testing.T) {
+	start := time.Unix(100, 0)
+	s := renderState{started: start}
+	for i := 1; i <= 10; i++ {
+		s.recordFrame(start.Add(time.Duration(i) * 100 * time.Millisecond))
+	}
+	if s.measured != 10 || s.rendered != 0 {
+		t.Fatalf("first FPS sample: %+v", s)
+	}
+	for i := 1; i <= 35; i++ {
+		s.recordFrame(start.Add(time.Second + time.Duration(i)*time.Second/35))
+	}
+	if s.measured != 35 || s.rendered != 0 {
+		t.Fatalf("FPS retained stale session average: %+v", s)
+	}
+}
+
+func TestInteractiveViewportAndTelemetry(t *testing.T) {
+	frame := Frame{Width: 320, Height: 200, Pixels: make([]byte, 320*200*4), WinWidth: 320, WinHeight: 200, CaptureSource: CaptureDummy}
+	for _, tc := range []struct {
+		name       string
+		state      renderState
+		cols, rows int
+		label      string
+	}{
+		{"safe", renderState{mode: RenderQuad}, 54, 34, "safe"},
+		{"scaled", renderState{mode: RenderQuad, scaled: true}, 54, 34, "scaled"},
+		{"fullwidth safe", renderState{mode: RenderQuad, fullwidth: true}, 169, 53, "fullwidth"},
+		{"fullwidth scaled", renderState{mode: RenderSix, scaled: true, fullwidth: true}, 169, 53, "fullwidth"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := tc.state
+			s.info = true
+			s.measured = 35
+			v := s.viewport(frame.Width, frame.Height, tc.cols, tc.rows-s.statusHeight(tc.cols, tc.rows))
+			if v.cols > tc.cols || v.rows > tc.rows-s.statusHeight(tc.cols, tc.rows) || v.cols < 1 || v.rows < 1 {
+				t.Fatalf("viewport overflow: %+v", v)
+			}
+			if s.fullwidth && (v.cols != tc.cols || v.left != 0) {
+				t.Fatalf("fullwidth did not stretch: %+v", v)
+			}
+			if tc.name == "safe" && (v.width != 80 || v.height != 50) {
+				t.Fatalf("safe scaling did not use integer divisor 4: %+v", v)
+			}
+			if tc.name == "scaled" && (v.width != 102 || v.height != 64) {
+				t.Fatalf("scaled fit = %+v", v)
+			}
+			line := s.infoLine(frame, tc.cols, tc.rows, 35, time.Now())
+			for _, want := range []string{"35.0/35 FPS", "win: 320x200px (dummy)", tc.label, "[r] mode  [s] scale  [f] fullwidth  [m] mouse  [F10/q] quit"} {
+				if !strings.Contains(line, want) {
+					t.Errorf("status %q missing %q", line, want)
+				}
+			}
+			rows := s.frameRows(frame, tc.cols, tc.rows, 35, time.Now())
+			if len(rows) != tc.rows {
+				t.Fatalf("canvas height = %d", len(rows))
+			}
+			for _, row := range rows {
+				if len([]rune(stripColor(row))) != tc.cols {
+					t.Fatal("canvas row width mismatch")
+				}
+			}
+		})
+	}
+	// Enough room to display every telemetry field and the guide without clipping.
+	s := renderState{mode: RenderHalf, info: true}
+	rows := s.frameRows(frame, 300, 101, 35, time.Now())
+	for _, want := range []string{"term: 300x101", "used: 160x100", "[F10/q] quit"} {
+		if !strings.Contains(rows[100], want) {
+			t.Errorf("docked status missing %q", want)
+		}
+	}
+	if rows := s.frameRows(frame, 1, 1, 35, time.Now()); len(rows) != 1 || stripColor(rows[0]) != "[" {
+		t.Fatalf("single-cell status: %q", rows)
+	}
+}
+
 func TestInfoFormattingAndViewportFit(t *testing.T) {
 	frame := Frame{Width: 320, Height: 200, Pixels: make([]byte, 320*200*4), Sequence: 80,
 		SrcWidth: 320, SrcHeight: 200, WinWidth: 1600, WinHeight: 1200}
@@ -47,7 +142,7 @@ func TestInfoFormattingAndViewportFit(t *testing.T) {
 	for _, mode := range []RenderMode{RenderHalf, RenderQuad, RenderSix} {
 		s := renderState{mode: mode, info: true, started: start, rendered: 70, skipped: 3}
 		line := s.infoLine(frame, 160, 100, 35, start.Add(2*time.Second))
-		for _, want := range []string{"FPS: 35.0/35", "[" + string(mode) + "]", "term: 160x100 cells", "src: 320x200px", "win: 1600x1200px (texture)"} {
+		for _, want := range []string{"35.0/35 FPS", "[" + string(mode) + "]", "term: 160x100", "src: 320x200px", "win: 1600x1200px (texture)"} {
 			if !strings.Contains(line, want) {
 				t.Errorf("info %q missing %q", line, want)
 			}
@@ -138,17 +233,16 @@ func TestCenteredCanvasClearsEveryMargin(t *testing.T) {
 	}
 }
 
-func TestInfoImmediatelyBelowCenteredViewport(t *testing.T) {
+func TestInfoDockedAtBottom(t *testing.T) {
 	frame := Frame{Width: 320, Height: 240, Pixels: make([]byte, 320*240*4)}
 	s := renderState{mode: RenderHalf, info: true, started: time.Unix(1, 0)}
 	for _, size := range [][2]int{{201, 151}, {100, 81}, {40, 12}, {1, 2}} {
-		v := fitViewport(320, 240, size[0], size[1]-1, s.mode)
 		rows := s.frameRows(frame, size[0], size[1], 35, time.Unix(2, 0))
 		if len(rows) != size[1] {
 			t.Fatalf("%v: canvas height %d", size, len(rows))
 		}
-		line := stripColor(rows[v.top+v.rows])
-		if !strings.HasPrefix(line, strings.Repeat(" ", v.left)+"[") {
+		line := stripColor(rows[len(rows)-s.statusHeight(size[0], size[1])])
+		if !strings.HasPrefix(line, "[") {
 			t.Fatalf("%v: misplaced status: %q", size, line)
 		}
 		for _, row := range rows {
@@ -237,6 +331,9 @@ func TestRenderRowsEmptyOnInvalidDimensions(t *testing.T) {
 	if rows := RenderRows(Frame{}, 80, 24, RenderHalf); rows != nil {
 		t.Fatalf("rows = %v, want nil", rows)
 	}
+	if rows := (renderState{mode: RenderHalf, info: true}).frameRows(Frame{}, 80, 24, 35, time.Now()); rows != nil {
+		t.Fatalf("invalid frame produced a displaced status bar: %v", rows)
+	}
 }
 
 func TestInfoLineCaptureMetadata(t *testing.T) {
@@ -248,18 +345,18 @@ func TestInfoLineCaptureMetadata(t *testing.T) {
 		want  string
 	}{
 		{"texture", Frame{Width: 320, Height: 200, SrcWidth: 320, SrcHeight: 200, WinWidth: 1600, WinHeight: 1200},
-			"[half] FPS: 34.8/35 | src: 320x200px | win: 1600x1200px (texture) | term: 160x100 cells"},
+			"[half] 34.8/35 FPS | src: 320x200px | win: 1600x1200px (texture) | term: 160x100"},
 		{"dummy", Frame{Width: 320, Height: 200, WinWidth: 320, WinHeight: 200, CaptureSource: CaptureDummy},
-			"[half] FPS: 34.8/35 | src: 320x200px | win: 320x200px (dummy) | term: 160x100 cells"},
+			"[half] 34.8/35 FPS | src: 320x200px | win: 320x200px (dummy) | term: 160x100"},
 		{"unknown window", Frame{Width: 320, Height: 200, CaptureSource: CaptureWindow},
-			"[half] FPS: 34.8/35 | src: 320x200px | win: unknown (window backpath) | term: 160x100 cells"},
+			"[half] 34.8/35 FPS | src: 320x200px | win: unknown (window backpath) | term: 160x100"},
 		{"partial window", Frame{Width: 320, Height: 200, WinWidth: 1600, CaptureSource: CaptureSurface},
-			"[half] FPS: 34.8/35 | src: 320x200px | win: unknown (surface) | term: 160x100 cells"},
+			"[half] 34.8/35 FPS | src: 320x200px | win: unknown (surface) | term: 160x100"},
 		{"unknown capture", Frame{Width: 320, Height: 200, SrcWidth: 640, SrcHeight: 400, CaptureSource: 99},
-			"[half] FPS: 34.8/35 | src: 640x400px | win: unknown (unknown) | term: 160x100 cells"},
+			"[half] 34.8/35 FPS | src: 640x400px | win: unknown (unknown) | term: 160x100"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := s.infoLine(tc.frame, 160, 100, 35, start.Add(10*time.Second)); got != tc.want {
+			if got := s.infoLine(tc.frame, 160, 100, 35, start.Add(10*time.Second)); !strings.HasPrefix(got, tc.want+" | used:") {
 				t.Fatalf("info = %q, want %q", got, tc.want)
 			}
 		})

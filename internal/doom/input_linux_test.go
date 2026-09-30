@@ -42,8 +42,8 @@ func testPTY(t *testing.T) (*os.File, *os.File) {
 }
 
 func TestKeyboardRawKeysQuitAndRestore(t *testing.T) {
-	for _, quit := range []byte{'q', 'Q', 3} {
-		t.Run(fmt.Sprintf("quit-%d", quit), func(t *testing.T) {
+	for _, quit := range []string{"q", "Q", "\x03", "\x1b[21~"} {
+		t.Run(fmt.Sprintf("quit-%q", quit), func(t *testing.T) {
 			master, slave := testPTY(t)
 			before, err := term.GetState(int(slave.Fd()))
 			if err != nil {
@@ -56,10 +56,10 @@ func TestKeyboardRawKeysQuitAndRestore(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer closeInput()
-			if _, err := master.Write([]byte("mMiI")); err != nil {
+			if _, err := master.Write([]byte("rRsSfFmMiI")); err != nil {
 				t.Fatal(err)
 			}
-			for _, want := range []byte("mMiI") {
+			for _, want := range []byte("rRsSfFmMiI") {
 				select {
 				case got := <-keys:
 					if got != want {
@@ -69,7 +69,7 @@ func TestKeyboardRawKeysQuitAndRestore(t *testing.T) {
 					t.Fatal("raw key required Enter or blocked")
 				}
 			}
-			if _, err := master.Write([]byte{quit}); err != nil {
+			if _, err := master.Write([]byte(quit)); err != nil {
 				t.Fatal(err)
 			}
 			select {
@@ -125,6 +125,29 @@ func TestKeyboardIdleCancellationAndNonterminal(t *testing.T) {
 	}
 }
 
+func TestKeyboardInterruptedEscape(t *testing.T) {
+	for _, input := range []string{"\x1bq", "\x1b[\x03"} {
+		t.Run(fmt.Sprintf("input-%q", input), func(t *testing.T) {
+			master, slave := testPTY(t)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			_, closeInput, err := openKeyboard(ctx, slave, cancel)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer closeInput()
+			if _, err := master.Write([]byte(input)); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case <-ctx.Done():
+			case <-time.After(time.Second):
+				t.Fatal("escape delayed quit")
+			}
+		})
+	}
+}
+
 func TestKeyboardQuitBypassesFullEventQueue(t *testing.T) {
 	master, slave := testPTY(t)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -136,13 +159,53 @@ func TestKeyboardQuitBypassesFullEventQueue(t *testing.T) {
 	defer closeInput()
 	// Do not consume mode events: quitting must work even when the renderer
 	// is busy and the event buffer is full.
-	if _, err := master.Write([]byte(strings.Repeat("mI", 128) + "Q")); err != nil {
+	if _, err := master.Write([]byte(strings.Repeat("rIsFm", 128) + "\x1b[21~")); err != nil {
 		t.Fatal(err)
 	}
 	select {
 	case <-ctx.Done():
 	case <-time.After(time.Second):
 		t.Fatal("queued mode/info events delayed quit")
+	}
+}
+
+func TestKeyboardEscapeReportsAndFragmentedF10(t *testing.T) {
+	master, slave := testPTY(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	keys, closeInput, err := openKeyboard(ctx, slave, cancel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeInput()
+	// Mouse releases end in m, and modified keys can contain hotkey letters.
+	if _, err := master.Write([]byte("\x1b[<0;10;20m\x1b[1;2R\x1bOPs")); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-keys:
+		if got != 's' {
+			t.Fatalf("escape report leaked hotkey %q", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("key after escape reports missing")
+	}
+	for _, part := range []string{"\x1b", "[", "2", "1"} {
+		if _, err := master.Write([]byte(part)); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(5 * time.Millisecond)
+		if ctx.Err() != nil {
+			t.Fatal("incomplete F10 canceled session")
+		}
+	}
+	if _, err := master.Write([]byte("~")); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-ctx.Done():
+	case <-time.After(time.Second):
+		t.Fatal("fragmented F10 did not quit")
 	}
 }
 
@@ -239,8 +302,9 @@ func TestRendererPTYInfoAndTerminalCleanup(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 			defer cancel()
-			keys := make(chan byte, 1)
+			keys := make(chan byte, 2)
 			keys <- 'i'
+			keys <- 'm'
 			done := make(chan error, 1)
 			go func() { done <- (Renderer{Out: slave, Mode: RenderHalf, keys: keys}).Run(ctx.Done(), reader, 35) }()
 			var output strings.Builder
@@ -288,12 +352,12 @@ func TestRendererPTYInfoAndTerminalCleanup(t *testing.T) {
 				t.Fatalf("render error = %v", renderErr)
 			}
 			got := output.String()
-			for _, want := range []string{"\x1b[?25l", "\x1b[?7l", "\x1b[?7h", "\x1b[?25h"} {
+			for _, want := range []string{"\x1b[?25l", "\x1b[?7l", "\x1b[?7h", "\x1b[?25h", "\x1b[?1000l", "\x1b[?1006l"} {
 				if !strings.Contains(got, want) {
 					t.Errorf("missing terminal state sequence %q", want)
 				}
 			}
-			if !fail && (!strings.Contains(got, "FPS") || strings.Contains(got, "\x1b[13;1H")) {
+			if !fail && (!strings.Contains(got, "\x1b[?1000h") || !strings.Contains(got, "\x1b[?1006h") || !strings.Contains(got, "FPS") || strings.Contains(got, "\x1b[13;1H")) {
 				t.Fatal("info missing or drawing overflowed height")
 			}
 		})

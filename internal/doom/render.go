@@ -123,10 +123,13 @@ func blackRow(cols int) string {
 
 // RenderRows fits and centers the frame on a fully padded black terminal canvas.
 func RenderRows(frame Frame, cols, rows int, mode RenderMode) []string {
+	return renderRows(frame, cols, rows, mode, fitViewport(frame.Width, frame.Height, cols, rows, mode))
+}
+
+func renderRows(frame Frame, cols, rows int, mode RenderMode, v viewport) []string {
 	if frame.Width <= 0 || frame.Height <= 0 || frame.Width > len(frame.Pixels)/4/frame.Height || cols <= 0 || rows <= 0 {
 		return nil
 	}
-	v := fitViewport(frame.Width, frame.Height, cols, rows, mode)
 	if v.cols == 0 {
 		return nil
 	}
@@ -183,6 +186,10 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 	}
 	screen := loom.OpenRawScreen(r.Out)
 	defer func() { result = errors.Join(result, screen.Close()) }()
+	defer func() {
+		_, err := io.WriteString(r.Out, mouseTracking(false))
+		result = errors.Join(result, err)
+	}()
 	state := renderState{mode: r.Mode, started: time.Now()}
 	if state.mode == "" {
 		state.mode = RenderHalf
@@ -200,6 +207,11 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 				continue
 			}
 			state.handleKey(key)
+			if key == 'm' || key == 'M' {
+				if _, err := io.WriteString(r.Out, mouseTracking(state.mouse)); err != nil {
+					return err
+				}
+			}
 		case <-ticker.C:
 			frame, err := reader.ReadFrame()
 			if err != nil {
@@ -219,7 +231,7 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 			if err := drawRows(r.Out, screen, canvas, cols, rows); err != nil {
 				return err
 			}
-			state.rendered++
+			state.recordFrame(time.Now())
 		}
 	}
 }
@@ -227,13 +239,24 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 type renderState struct {
 	mode              RenderMode
 	info              bool
+	scaled, fullwidth bool
+	mouse             bool
+	measured          float64
 	started           time.Time
 	rendered, skipped uint64
 }
 
+func (s *renderState) recordFrame(now time.Time) {
+	s.rendered++
+	if elapsed := now.Sub(s.started).Seconds(); elapsed >= 1 {
+		s.measured = float64(s.rendered) / elapsed
+		s.started, s.rendered = now, 0
+	}
+}
+
 func (s *renderState) handleKey(key byte) {
 	switch key {
-	case 'm', 'M':
+	case 'r', 'R':
 		switch s.mode {
 		case RenderHalf, "":
 			s.mode = RenderQuad
@@ -244,27 +267,89 @@ func (s *renderState) handleKey(key byte) {
 		}
 	case 'i', 'I':
 		s.info = !s.info
+	case 's', 'S':
+		s.scaled = !s.scaled
+	case 'f', 'F':
+		s.fullwidth = !s.fullwidth
+	case 'm', 'M':
+		s.mouse = !s.mouse
 	}
 }
 
-func (s renderState) frameRows(frame Frame, cols, height, target int, now time.Time) []string {
-	rows := height
-	if s.info && rows > 1 {
-		rows--
+func mouseTracking(enabled bool) string {
+	if enabled {
+		return "\x1b[?1000h\x1b[?1006h"
 	}
-	canvas := RenderRows(frame, cols, rows, s.mode)
-	if s.info && height > 1 && len(canvas) > 0 {
-		v := fitViewport(frame.Width, frame.Height, cols, rows, s.mode)
-		canvas = append(canvas, blackRow(cols))
-		line := loom.ClipRow(s.infoLine(frame, v.cols, v.rows, target, now), cols-v.left)
-		canvas[v.top+v.rows] = blackBackground + strings.Repeat(" ", v.left) + line + strings.Repeat(" ", cols-v.left-loom.StringWidth(line)) + "\x1b[0m"
+	return "\x1b[?1000l\x1b[?1006l"
+}
+
+func (s renderState) viewport(width, height, cols, rows int) viewport {
+	if width <= 0 || height <= 0 || cols <= 0 || rows <= 0 {
+		return viewport{}
+	}
+	x, y := 1, 2
+	switch s.mode {
+	case "", RenderHalf:
+	case RenderQuad:
+		x = 2
+	case RenderSix:
+		x, y = 2, 3
+	default:
+		return viewport{}
+	}
+	w, h := width, height
+	if s.scaled {
+		scale := min(1.0, float64(cols*x)/float64(width), float64(rows*y)/float64(height))
+		w, h = max(1, int(float64(width)*scale)), max(1, int(float64(height)*scale))
+	} else {
+		if x == 1 {
+			w = (width + 1) / 2
+		}
+		divisor := max(1, (w+cols*x-1)/(cols*x), (h+rows*y-1)/(rows*y))
+		w, h = (w+divisor-1)/divisor, (h+divisor-1)/divisor
+	}
+	if s.fullwidth {
+		w = cols * x
+	}
+	c, r := (w+x-1)/x, (h+y-1)/y
+	return viewport{w, h, c, r, (cols - c) / 2, (rows - r) / 2}
+}
+
+func (s renderState) frameRows(frame Frame, cols, height, target int, now time.Time) []string {
+	rows := height - s.statusHeight(cols, height)
+	v := s.viewport(frame.Width, frame.Height, cols, rows)
+	canvas := renderRows(frame, cols, rows, s.mode, v)
+	if rows > 0 && len(canvas) == 0 {
+		return nil
+	}
+	if s.info && height > 0 && cols > 0 {
+		lines := []string{s.infoLine(frame, cols, height, target, now)}
+		if s.statusHeight(cols, height) == 2 {
+			telemetry, guide, _ := strings.Cut(lines[0], " | [r]")
+			lines = []string{telemetry, "[r]" + guide}
+		}
+		for _, text := range lines {
+			line := loom.ClipRow(text, cols)
+			canvas = append(canvas, "\x1b[0;38;2;230;230;230;48;2;35;45;60m"+line+strings.Repeat(" ", cols-loom.StringWidth(line))+"\x1b[0m")
+		}
 	}
 	return canvas
 }
 
+// Keep the guide visible on ordinary terminals, leaving at least one image row.
+func (s renderState) statusHeight(cols, rows int) int {
+	if !s.info || cols <= 0 || rows <= 0 {
+		return 0
+	}
+	if cols < 260 && rows > 2 {
+		return 2
+	}
+	return 1
+}
+
 func (s renderState) infoLine(frame Frame, cols, rows, target int, now time.Time) string {
-	measured := 0.0
-	if elapsed := now.Sub(s.started).Seconds(); elapsed > 0 {
+	measured := s.measured
+	if elapsed := now.Sub(s.started).Seconds(); measured == 0 && elapsed > 0 {
 		measured = float64(s.rendered) / elapsed
 	}
 	mode := s.mode
@@ -279,8 +364,21 @@ func (s renderState) infoLine(frame Frame, cols, rows, target int, now time.Time
 	if frame.WinWidth > 0 && frame.WinHeight > 0 {
 		window = fmt.Sprintf("%dx%dpx", frame.WinWidth, frame.WinHeight)
 	}
-	return fmt.Sprintf("[%s] FPS: %.1f/%d | src: %dx%dpx | win: %s (%s) | term: %dx%d cells",
-		mode, measured, target, srcW, srcH, window, frame.CaptureSource, cols, rows)
+	imageRows := rows - s.statusHeight(cols, rows)
+	v := s.viewport(frame.Width, frame.Height, cols, imageRows)
+	scale := "safe"
+	if s.scaled {
+		scale = "scaled"
+	}
+	if s.fullwidth {
+		scale = "fullwidth"
+	}
+	mouse := "released"
+	if s.mouse {
+		mouse = "captured"
+	}
+	return fmt.Sprintf("[%s] %.1f/%d FPS | src: %dx%dpx | win: %s (%s) | term: %dx%d | used: %dx%d | %s | mouse: %s | [r] mode  [s] scale  [f] fullwidth  [m] mouse  [F10/q] quit  [i] info",
+		mode, measured, target, srcW, srcH, window, frame.CaptureSource, cols, rows, v.cols, v.rows, scale, mouse)
 }
 
 // RawScreen.Draw clears below the canvas using row len+1, which clamps to

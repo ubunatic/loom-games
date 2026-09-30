@@ -72,7 +72,9 @@ func TestSnakeForegroundComposesOverFruitBackground(t *testing.T) {
 			mode := view.renderingMode()
 			cell := snake.CanvasPoint(mode.geometry, tt.snake)
 			want := snake.RenderSnake(snake.RenderMode(mode.Name), mode.geometry, snap.Width, snap.Height, []snake.Point{tt.snake}).CellAt(cell.X, cell.Y)
-			got := loom.ParseANSI(canvas.Row(2 + cell.Y))[1+cell.X]
+			// Assert the composed cell independently of the terminal's color
+			// profile, which may intentionally omit SGR codes in CI.
+			got := canvas.Get(1+cell.X, 2+cell.Y)
 			if got.Text != want {
 				t.Errorf("composed glyph = %q, want snake glyph %q", got.Text, want)
 			}

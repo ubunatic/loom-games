@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -17,6 +17,7 @@ type Runner struct {
 	WAD    string
 	Shim   string
 	Args   []string
+	Env    []string
 	Stdout *os.File
 	Stderr *os.File
 }
@@ -31,30 +32,47 @@ func (r Runner) Run(ctx context.Context) error {
 	if shim == "" {
 		shim = "./libloomdoom.so"
 	}
+	// LD_PRELOAD treats names without a slash as library search names. Resolve
+	// the local shim before launching so it works independently of ld.so paths.
+	shim, err := filepath.Abs(shim)
+	if err != nil {
+		return fmt.Errorf("resolve capture shim: %w", err)
+	}
+	if _, err := os.Stat(shim); err != nil {
+		return fmt.Errorf("capture shim (run make doom-shim): %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	args := append([]string(nil), r.Args...)
 	if r.WAD != "" {
+		if _, err := os.Stat(r.WAD); err != nil {
+			return fmt.Errorf("IWAD file: %w", err)
+		}
 		args = append([]string{"-iwad", r.WAD}, args...)
 	}
 	cmd := exec.Command(bin, args...)
 	cmd.Stdout, cmd.Stderr = r.Stdout, r.Stderr
 	cmd.Stdin = os.Stdin
-	cmd.Env = replaceEnv(os.Environ(), "LD_PRELOAD", filepath.Clean(shim))
+	cmd.Env = replaceEnv(os.Environ(), "LD_PRELOAD", shim)
+	for _, item := range r.Env {
+		key, value, ok := strings.Cut(item, "=")
+		if ok && key != "LD_PRELOAD" {
+			cmd.Env = replaceEnv(cmd.Env, key, value)
+		}
+	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("start chocolate-doom: %w", err)
 	}
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
-	sig := make(chan os.Signal, 1)
-	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
-	defer signal.Stop(sig)
 	select {
 	case err := <-done:
 		if err != nil {
 			return fmt.Errorf("chocolate-doom: %w", err)
 		}
 		return nil
-	case <-sig:
 	case <-ctx.Done():
 	}
 	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)

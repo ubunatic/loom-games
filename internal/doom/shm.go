@@ -1,6 +1,7 @@
 package doom
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -65,6 +66,10 @@ func OpenSHMPath(path string) (*SHMReader, error) {
 
 // ReadFrame copies one stable, initialized frame from the mapping.
 func (r *SHMReader) ReadFrame() (Frame, error) {
+	return r.readFrame(bytes.Clone)
+}
+
+func (r *SHMReader) readFrame(clone func([]byte) []byte) (Frame, error) {
 	if r == nil || len(r.mapped) < shmSize {
 		return Frame{}, ErrUninitialized
 	}
@@ -79,13 +84,13 @@ func (r *SHMReader) ReadFrame() (Frame, error) {
 	h := binary.LittleEndian.Uint32(r.mapped[12:16])
 	pitch := binary.LittleEndian.Uint32(r.mapped[16:20])
 	format := binary.LittleEndian.Uint32(r.mapped[20:24])
-	if w != FrameWidth || h != FrameHeight || pitch < FrameWidth*4 || format != 2 {
+	if w != FrameWidth || h != FrameHeight || pitch != FrameWidth*4 || format != 2 {
+		if atomic.LoadUint64((*uint64)(unsafe.Pointer(&r.mapped[0]))) != seq {
+			return Frame{}, ErrTornFrame
+		}
 		return Frame{}, fmt.Errorf("invalid doom frame header: %dx%d pitch=%d format=%d", w, h, pitch, format)
 	}
-	pixels := make([]byte, shmPixelSize)
-	for y := 0; y < FrameHeight; y++ {
-		copy(pixels[y*FrameWidth*4:(y+1)*FrameWidth*4], r.mapped[shmHeaderSize+y*int(pitch):shmHeaderSize+y*int(pitch)+FrameWidth*4])
-	}
+	pixels := clone(r.mapped[shmHeaderSize:shmSize])
 	if atomic.LoadUint64((*uint64)(unsafe.Pointer(&r.mapped[0]))) != seq {
 		return Frame{}, ErrTornFrame
 	}

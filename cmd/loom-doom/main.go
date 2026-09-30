@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"fmt"
 	"io"
 	"os"
@@ -32,34 +31,17 @@ func execute(args []string, out io.Writer) error {
 		if fps < 1 || fps > 240 {
 			return fmt.Errorf("--fps must be between 1 and 240")
 		}
-		if mode == "choco" {
-			return (doom.Runner{WAD: wad, Stdout: os.Stdout, Stderr: os.Stderr}).Run(context.Background())
-		}
-		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
-		reader, err := doom.OpenSHM()
-		if err != nil {
-			return fmt.Errorf("open capture stream: %w (build and run with libloomdoom.so)", err)
-		}
-		defer reader.Close()
+		runner := doom.Runner{WAD: wad, Stdout: os.Stderr, Stderr: os.Stderr}
 		if mode == "terminal" {
-			return (doom.Renderer{Out: os.Stdout, Mode: doom.RenderMode(renderMode)}).Run(ctx.Done(), reader, fps)
+			runner.Env = []string{"SDL_VIDEODRIVER=dummy", "SDL_RENDER_DRIVER=software"}
 		}
-		runnerCtx, cancel := context.WithCancel(ctx)
-		defer cancel()
-		runErr := make(chan error, 1)
-		go func() { runErr <- (doom.Runner{WAD: wad, Stdout: os.Stdout, Stderr: os.Stderr}).Run(runnerCtx) }()
-		renderErr := (doom.Renderer{Out: os.Stdout, Mode: doom.RenderMode(renderMode)}).Run(ctx.Done(), reader, fps)
-		cancel()
-		childErr := <-runErr
-		if renderErr != nil {
-			return renderErr
-		}
-		return childErr
+		return doom.RunSession(ctx, runner, doom.Renderer{Out: os.Stdout, Mode: doom.RenderMode(renderMode)}, fps)
 	}}
 	root.SetOut(out)
 	root.SetArgs(args)
-	root.Flags().StringVar(&mode, "mode", "hybrid", "run chocolate doom (choco), render existing SHM (terminal), or both (hybrid)")
+	root.Flags().StringVar(&mode, "mode", "hybrid", "native window (choco), headless capture (terminal), or native window and terminal (hybrid)")
 	root.Flags().IntVar(&fps, "fps", 35, "terminal frame rate")
 	root.Flags().StringVar(&renderMode, "render-mode", "half", "terminal pixel grouping: half, quad, or six")
 	root.Flags().StringVar(&wad, "wad", "", "IWAD file to load")

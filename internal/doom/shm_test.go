@@ -1,11 +1,15 @@
 package doom
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"os"
 	"path/filepath"
+	"sync/atomic"
+	"syscall"
 	"testing"
+	"unsafe"
 )
 
 func makeSHM(t *testing.T, seq uint64) *SHMReader {
@@ -27,6 +31,80 @@ func makeSHM(t *testing.T, seq uint64) *SHMReader {
 	}
 	t.Cleanup(func() { _ = r.Close() })
 	return r
+}
+
+func TestReadFrameRejectsChangedSequence(t *testing.T) {
+	r := makeSHM(t, 2)
+	// Use a second writable mapping to mimic an external producer without a
+	// Go data race. Change the sequence exactly during the pixel copy.
+	f, err := os.OpenFile(r.file.Name(), os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	m, err := syscall.Mmap(int(f.Fd()), 0, shmSize, syscall.PROT_READ|syscall.PROT_WRITE, syscall.MAP_SHARED)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer syscall.Munmap(m)
+	_, err = r.readFrame(func(p []byte) []byte {
+		pixels := bytes.Clone(p)
+		atomic.StoreUint64((*uint64)(unsafe.Pointer(&m[0])), 4)
+		return pixels
+	})
+	if !errors.Is(err, ErrTornFrame) {
+		t.Fatalf("got %v, want torn frame", err)
+	}
+}
+
+func TestReadFrameRejectsMalformedHeaders(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		offset int64
+		value  uint32
+	}{
+		{"width", 8, 0}, {"height", 12, 201}, {"short pitch", 16, 1},
+		{"oversized pitch", 16, 0xffffffff}, {"format", 20, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := makeSHM(t, 2)
+			f, err := os.OpenFile(r.file.Name(), os.O_WRONLY, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			data := make([]byte, 4)
+			binary.LittleEndian.PutUint32(data, tc.value)
+			if _, err := f.WriteAt(data, tc.offset); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := r.ReadFrame(); err == nil {
+				t.Fatal("accepted malformed header")
+			}
+		})
+	}
+}
+
+func TestFrameCopyAndClose(t *testing.T) {
+	r := makeSHM(t, 2)
+	a, err := r.ReadFrame()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Pixels[0] = 99
+	b, err := r.ReadFrame()
+	if err != nil || b.Pixels[0] != 10 {
+		t.Fatalf("frame aliases mapping: %v", err)
+	}
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.ReadFrame(); !errors.Is(err, ErrUninitialized) {
+		t.Fatalf("closed reader: %v", err)
+	}
 }
 
 func TestReadFrameSeqlock(t *testing.T) {

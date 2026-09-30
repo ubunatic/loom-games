@@ -92,6 +92,16 @@ func (gw *GameWidget) ContentWidth() int {
 	return 72
 }
 
+// ConsumeKey adapts the game's keyboard handler to Loom's event interface.
+func (gw *GameWidget) ConsumeKey(e loom.KeyEvent) loom.EventResult {
+	return loom.EventResult{Consumed: true, Quit: gw.HandleKey(e)}
+}
+
+// ConsumeMouse adapts the game's mouse handler to Loom's event interface.
+func (gw *GameWidget) ConsumeMouse(e loom.MouseEvent) loom.EventResult {
+	return loom.EventResult{Consumed: true, Quit: gw.HandleMouse(e)}
+}
+
 // HandleKey processes keyboard input. Returns quit=true to exit the game.
 func (gw *GameWidget) HandleKey(e loom.KeyEvent) (quit bool) {
 	snap := gw.engine.Snapshot()

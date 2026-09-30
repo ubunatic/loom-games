@@ -1,6 +1,6 @@
 # 018 — Add SDL2 shared memory frame capture shim for Chocolate Doom
 
-**Status**: Open
+**Status**: Closed — Implemented SDL2 SHM frame capture shim with Makefile integration and verified live frame extraction through an SDL2 renderer probe; Chocolate Doom runtime was installed but Freedoom WAD was unavailable
 **Priority**: P1 (High)
 **Severity**: Normal
 **Category**: Feature

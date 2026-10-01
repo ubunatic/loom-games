@@ -371,6 +371,7 @@ type renderState struct {
 	keyRate, mouseRate  float64
 	lastKeys, lastMouse uint32
 	inputSampleAt       time.Time
+	lastInputTimestamp  uint32
 	latencies           []float64
 	latencyNow          float64
 }
@@ -419,7 +420,7 @@ func (s *renderState) refreshInputMetrics(now time.Time) {
 	}
 	s.inputSampleAt, s.lastKeys, s.lastMouse = now, keys, mouse
 	stamp := s.input.lastInputTimestamp()
-	if stamp != 0 {
+	if stamp != 0 && stamp != s.lastInputTimestamp {
 		if ms, ok := s.input.lastInputLatencyMS(); ok {
 			s.latencyNow = ms
 			s.latencies = append(s.latencies, ms)
@@ -427,6 +428,7 @@ func (s *renderState) refreshInputMetrics(now time.Time) {
 				s.latencies = s.latencies[len(s.latencies)-64:]
 			}
 		}
+		s.lastInputTimestamp = stamp
 	}
 }
 

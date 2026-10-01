@@ -83,7 +83,7 @@ func TestHUDTogglePaintsAndRestoresFrameCells(t *testing.T) {
 		t.Fatal("F12 did not enable HUD")
 	}
 	first := s.frameRows(frame, cols, rows, 35, time.Unix(1, 0))
-	if !strings.Contains(strings.Join(first, "\n"), "GRAB") {
+	if !strings.Contains(stripColor(strings.Join(first, "\n")), "GRAB") {
 		t.Fatal("HUD not drawn")
 	}
 	hudRow := v.top + 1
@@ -105,7 +105,7 @@ func TestHUDTogglePaintsAndRestoresFrameCells(t *testing.T) {
 	}
 	off := s.frameRows(frame, cols, rows, 35, time.Unix(1, 0))
 	changedBase := renderState{mode: RenderSix, info: true}.frameRows(frame, cols, rows, 35, time.Unix(1, 0))
-	if strings.Contains(strings.Join(off, "\n"), "GRAB") || off[hudRow] == changed[hudRow] || off[hudRow] != changedBase[hudRow] || off[hudRow] == base[hudRow] {
+	if strings.Contains(stripColor(strings.Join(off, "\n")), "GRAB") || off[hudRow] == changed[hudRow] || off[hudRow] != changedBase[hudRow] || off[hudRow] == base[hudRow] {
 		t.Fatal("HUD toggle off did not restore the newly rendered underlying frame")
 	}
 }
@@ -223,7 +223,7 @@ func TestHUDInputRatesFromFixedTerminalAndCaptureCounters(t *testing.T) {
 	}
 }
 
-func TestHUDLatencySamplesLatestInputOncePerFrame(t *testing.T) {
+func TestHUDLatencySamplesOnlyOnNewInputStamp(t *testing.T) {
 	queue := &inputQueue{mapped: make([]byte, inputSHMSize)}
 	var event sdlEvent
 	event.put(0, 0x300)
@@ -234,8 +234,8 @@ func TestHUDLatencySamplesLatestInputOncePerFrame(t *testing.T) {
 	flushed := time.Now()
 	state.refreshInputMetrics(flushed)
 	state.refreshInputMetrics(flushed.Add(16 * time.Millisecond))
-	if len(state.latencies) != 2 {
-		t.Fatalf("latency samples per frame=%d, want one for each of two frame flushes", len(state.latencies))
+	if len(state.latencies) != 1 {
+		t.Fatalf("latency samples=%d after two frames with one input stamp, want 1", len(state.latencies))
 	}
 }
 

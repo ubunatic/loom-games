@@ -105,3 +105,14 @@ The approach decides the design of all of these, so it is probed first (`docs/Ca
 2. Harness: run long enough to reach several demo levels (e.g. 3-4 min, sample every ~2 s, default -samples
    accordingly), and mark wipe frames (state tic unchanged across consecutive samples while game_state changed)
    so the scorer reports them separately.
+- M3 pre-work round 2 delivered (`8e56d4e`, masks over changing HUD parts, per-channel palette tolerance 8).
+  Host quota run passed. Host harness run (120 samples, ~4 min of attract demos, 115 in-game, 5 title):
+  status bar 119/120, health 114/115, ammo 114/115. The single miss (frame 78) is a screen melt into the next
+  demo (state already in the new level at health 100 / ammo 50); rejecting it is correct, but the wipe detector
+  flagged 0 wipes, so it does not work. Not covered by these samples: menus, intermission, finale, key icons,
+  palette flashes on purpose (demos had damage but no score per flash).
+
+### M3 Report (developer)
+Write the comparison table and recommendation into this section using the host numbers above and the M1 facts;
+state the gaps (wipe detection, menus/intermission untested for B, menu flag untested for A, key icons not scored)
+honestly. Leave the ticket open.

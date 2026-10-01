@@ -95,3 +95,16 @@ Mockup: `docs/design/loom-doom-hud.ansi` (`cat` it in a 24-bit terminal). Top-le
   rate coverage, and a 194x67 sextant render benchmark. `go vet ./...` passed. The single `make test-q1` run failed
   on the initial fixture/rate assertions; those were corrected afterward, so final test status remains unverified.
   Benchmark medians: HUD off 91.94 ms/frame; HUD on 89.55 ms/frame (within run noise, no optimization indicated).
+- M3 delivered (`4ac9627`, metric fixes): sparkline scaled to 2x the target frame budget with clamped spikes,
+  rate tests, LAT documented. Benchmark at 194x67 sextant: HUD off 91.9 ms, on 89.6 ms per frame (no HUD cost;
+  the ~90 ms base render explains the user's 14 FPS and is outside 037).
+  Host review: quota run fails again, `TestHUDTogglePaintsAndRestoresFrameCells` "HUD not drawn"
+  (render_test.go:87).
+
+### M4 Pre-Work / Required Refinements (exact fixes)
+1. Test bug, not a HUD bug: drawHUD emits an SGR escape before every character, so the string "GRAB" never occurs
+   contiguously in the row. Strip ANSI escapes (CSI `\x1b[` ... final byte) from the rows before the text
+   assertions, in this test and any other HUD test that searches for HUD text.
+2. LAT regression from M3: `refreshInputMetrics` now appends a sample on every frame even without new input, so
+   during idle LAT becomes "time since last input". Restore the new-stamp check (`stamp != s.lastInputTimestamp`)
+   and keep the sample at the flush point; add a test: two refreshes with the same stamp add one sample.

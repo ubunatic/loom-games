@@ -164,3 +164,8 @@ fullscreen surface works, the pointer stays over it, so the lock should persist 
 - Pin SDL3 constants against upstream SDL3 headers (test or `_Static_assert`) like M3 did for SDL2.
 - Live acceptance (user): the terminal is visible through the tint, the cursor is hidden, and the trace shows
   nonzero mouse motion without a click.
+
+**M6 delivered (SDL3 transparency canary)**: commit `042f5a9`. With `LOOM_DOOM_CAPTURE_SDL3=1` the helper
+dlopens `libSDL3.so.0`, creates a fullscreen borderless `SDL_WINDOW_TRANSPARENT` window, fills it with magenta at
+alpha 0x20 via `SDL_MapSurfaceRGBA`, enables relative mouse mode, traces per-second key and motion counts and
+focus/enter/leave events, and exits on Escape or after 15 s. SDL3 constants pinned in tests. `make test-q1` green.

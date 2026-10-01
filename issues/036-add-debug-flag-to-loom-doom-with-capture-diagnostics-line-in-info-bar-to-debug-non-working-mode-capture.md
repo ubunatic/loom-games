@@ -99,3 +99,11 @@ clicking the square `keys 6 | mouse 312` and everything works. Remaining gap: be
 not locked (terminal text cursor still shows), and a click on the terminal takes focus away from the surface.
 Cause: Wayland pointer lock (`zwp_pointer_constraints`) only engages while the pointer is over the locking
 surface, and clients cannot move the pointer, so a 32x32 window needs a click.
+
+## 7. M4 — Canary: semi-transparent capture square
+User request: before trying a transparent fullscreen surface, make the magenta 32x32 square semi-transparent
+(e.g. 50% alpha) to test whether GNOME Wayland composites per-pixel alpha from the SDL window surface.
+- Present an alpha-carrying buffer (ARGB8888 surface with alpha ~0x80), and/or `SDL_SetWindowOpacity` as a
+  second attempt; log in the trace which method was used, the surface pixel format, and any SDL error.
+- Keep everything else unchanged (size, position, focus/grab behavior).
+- Live acceptance (user): the square shows the desktop/terminal through it. Outcome decides the fullscreen step.

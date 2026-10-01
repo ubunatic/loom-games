@@ -1,3 +1,5 @@
+codeberg.org/ubunatic/loom v0.2.17 h1:P5OFL2czTICiYqXUxrI4eG2T2/f/MeNm1R3Ck8SeW9Q=
+codeberg.org/ubunatic/loom v0.2.17/go.mod h1:HkAuRU+3GzLwLX9XzApp5LrqWfAb7LnEaItnnfIg67Q=
 github.com/cpuguy83/go-md2man/v2 v2.0.6/go.mod h1:oOW0eioCTA6cOiMLiUPZOpcVxMig6NIQQ7OS05n1F4g=
 github.com/google/go-cmp v0.7.0 h1:wk8382ETsv4JYUZwIsn6YpYiWiBsYLSJiTsyBybVuN8=
 github.com/google/go-cmp v0.7.0/go.mod h1:pXiqmnSA92OHEEa9HXL2W4E7lf9JzCmGVUdgjX3N/iU=

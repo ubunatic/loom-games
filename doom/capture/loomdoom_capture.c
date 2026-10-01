@@ -413,7 +413,13 @@ static int sdl3_present_surface(SDL_Window *window,
     }
     const SDL3_SurfaceFormatPrefix *surface_info = (const SDL3_SurfaceFormatPrefix *)surface;
     const char *name = pixel_format_name ? pixel_format_name(surface_info->format) : NULL;
-    uint32_t color = map_rgba(surface, 255, 32, 160, alpha);
+    uint32_t color = 0;
+    if (alpha != 0) {
+        const uint8_t red = (uint8_t)((255u * alpha) / 255u);
+        const uint8_t green = (uint8_t)((32u * alpha) / 255u);
+        const uint8_t blue = (uint8_t)((160u * alpha) / 255u);
+        color = map_rgba(surface, red, green, blue, alpha);
+    }
     if (!fill_rect(surface, NULL, color)) {
         const char *error = get_error();
         tracef("SDL3 present reason=%s fill error=%s", reason, error);

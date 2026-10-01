@@ -191,6 +191,17 @@ func TestCaptureSDL2ABIConstants(t *testing.T) {
 	}
 }
 
+func TestSDL3CaptureFillIsTransparentBlackOrPremultipliedTint(t *testing.T) {
+	source, err := os.ReadFile(filepath.Join("..", "..", "doom", "capture", "loomdoom_capture.c"))
+	if err != nil {
+		t.Fatalf("read capture helper source: %v", err)
+	}
+	fill := "uint32_t color = 0;\n    if (alpha != 0) {\n        const uint8_t red = (uint8_t)((255u * alpha) / 255u);\n        const uint8_t green = (uint8_t)((32u * alpha) / 255u);\n        const uint8_t blue = (uint8_t)((160u * alpha) / 255u);\n        color = map_rgba(surface, red, green, blue, alpha);"
+	if !strings.Contains(string(source), fill) {
+		t.Fatal("SDL3 untinted fill must be zero; enabled tint must premultiply every RGB channel by alpha")
+	}
+}
+
 func TestSDL3LoadedFunctionsMatchUpstreamHeaders(t *testing.T) {
 	source, err := os.ReadFile(filepath.Join("..", "..", "doom", "capture", "loomdoom_capture.c"))
 	if err != nil {

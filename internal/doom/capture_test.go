@@ -108,7 +108,7 @@ func TestCaptureSDL2ABIConstants(t *testing.T) {
 		"SDL3_INIT_VIDEO": 0x20, "SDL3_INIT_EVENTS": 0x4000,
 		"SDL3_WINDOW_FULLSCREEN": 0x1, "SDL3_WINDOW_BORDERLESS": 0x10,
 		"SDL3_WINDOW_TRANSPARENT": 0x40000000,
-		"SDL3_EVENT_QUIT": 0x100, "SDL3_EVENT_WINDOW_SHOWN": 0x202,
+		"SDL3_EVENT_QUIT":         0x100, "SDL3_EVENT_WINDOW_SHOWN": 0x202,
 		"SDL3_EVENT_WINDOW_MOUSE_ENTER": 0x20b, "SDL3_EVENT_WINDOW_MOUSE_LEAVE": 0x20c,
 		"SDL3_EVENT_WINDOW_FOCUS_GAINED": 0x20d, "SDL3_EVENT_WINDOW_FOCUS_LOST": 0x20e,
 		"SDL3_EVENT_KEY_DOWN": 0x300, "SDL3_EVENT_KEY_UP": 0x301,
@@ -149,9 +149,58 @@ func TestCaptureSDL2ABIConstants(t *testing.T) {
 		"SDL3 event=FOCUS_LOST",
 		"SDL3 canary exit reason=",
 		"printf(\"READY\\n\")",
+		"SDL3 missing symbol=SDL_",
+		"SDL3_SYM(relative_mode_fn, SetWindowRelativeMouseMode)",
 	} {
 		if !strings.Contains(string(source), assertion) {
 			t.Errorf("capture helper is missing SDL2 ABI assertion %q", assertion)
+		}
+	}
+}
+
+func TestSDL3LoadedFunctionsMatchUpstreamHeaders(t *testing.T) {
+	source, err := os.ReadFile(filepath.Join("..", "..", "doom", "capture", "loomdoom_capture.c"))
+	if err != nil {
+		t.Fatalf("read capture helper source: %v", err)
+	}
+
+	// Declaration names checked against libsdl-org/SDL include/SDL3 headers.
+	upstreamHeaders := map[string]string{
+		"SDL_init.h":    "bool SDL_Init(SDL_InitFlags flags); void SDL_Quit(void);",
+		"SDL_video.h":   "SDL_Window *SDL_CreateWindow(const char *title, int w, int h, SDL_WindowFlags flags); void SDL_DestroyWindow(SDL_Window *window); SDL_WindowFlags SDL_GetWindowFlags(SDL_Window *window); bool SDL_RaiseWindow(SDL_Window *window); SDL_Surface *SDL_GetWindowSurface(SDL_Window *window); bool SDL_UpdateWindowSurface(SDL_Window *window); const char *SDL_GetCurrentVideoDriver(void);",
+		"SDL_mouse.h":   "bool SDL_SetWindowRelativeMouseMode(SDL_Window *window, bool enabled);",
+		"SDL_events.h":  "bool SDL_PollEvent(SDL_Event *event);",
+		"SDL_timer.h":   "void SDL_Delay(Uint32 ms);",
+		"SDL_surface.h": "Uint32 SDL_MapSurfaceRGBA(SDL_Surface *surface, Uint8 r, Uint8 g, Uint8 b, Uint8 a); bool SDL_FillSurfaceRect(SDL_Surface *dst, const SDL_Rect *rect, Uint32 color);",
+		"SDL_error.h":   "const char *SDL_GetError(void);",
+		"SDL_pixels.h":  "const char *SDL_GetPixelFormatName(SDL_PixelFormat format);",
+	}
+	declarationPattern := regexp.MustCompile(`\b(SDL_[A-Za-z0-9_]+)\s*\(`)
+	declared := make(map[string]string)
+	for header, prototypes := range upstreamHeaders {
+		for _, match := range declarationPattern.FindAllStringSubmatch(prototypes, -1) {
+			declared[match[1]] = header
+		}
+	}
+
+	loadedPattern := regexp.MustCompile(`SDL3_SYM\([^,]+,\s*([A-Za-z0-9_]+)\);`)
+	loaded := make(map[string]bool)
+	for _, match := range loadedPattern.FindAllSubmatch(source, -1) {
+		loaded["SDL_"+string(match[1])] = true
+	}
+	if len(loaded) == 0 {
+		t.Fatal("no SDL3 dlsym names found")
+	}
+	for name := range loaded {
+		if header, ok := declared[name]; !ok {
+			t.Errorf("SDL3 helper loads %s, absent from the pinned upstream headers", name)
+		} else if !strings.Contains(upstreamHeaders[header], name+"(") {
+			t.Errorf("SDL3 declaration for %s is not recorded in %s", name, header)
+		}
+	}
+	for name, header := range declared {
+		if !loaded[name] {
+			t.Errorf("pinned SDL3 header declaration %s (%s) is not loaded by the helper", name, header)
 		}
 	}
 }

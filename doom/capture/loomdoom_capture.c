@@ -370,7 +370,7 @@ static int run_sdl3_canary(void) {
     typedef void (*destroy_window_fn)(SDL_Window *);
     typedef uint64_t (*get_window_flags_fn)(SDL_Window *);
     typedef bool (*window_fn)(SDL_Window *);
-    typedef bool (*relative_mode_fn)(bool);
+    typedef bool (*relative_mode_fn)(SDL_Window *, bool);
     typedef bool (*poll_event_fn)(SDL3_Event *);
     typedef void (*delay_fn)(uint32_t);
     typedef void *(*get_surface_fn)(SDL_Window *);
@@ -392,7 +392,7 @@ static int run_sdl3_canary(void) {
     SDL3_SYM(destroy_window_fn, DestroyWindow);
     SDL3_SYM(get_window_flags_fn, GetWindowFlags);
     SDL3_SYM(window_fn, RaiseWindow);
-    SDL3_SYM(relative_mode_fn, SetRelativeMouseMode);
+    SDL3_SYM(relative_mode_fn, SetWindowRelativeMouseMode);
     SDL3_SYM(poll_event_fn, PollEvent);
     SDL3_SYM(delay_fn, Delay);
     SDL3_SYM(get_surface_fn, GetWindowSurface);
@@ -403,11 +403,29 @@ static int run_sdl3_canary(void) {
     SDL3_SYM(string_fn, GetError);
     SDL3_SYM(format_name_fn, GetPixelFormatName);
 #undef SDL3_SYM
-    if (!Init || !Quit || !CreateWindow || !DestroyWindow || !GetWindowFlags ||
-        !RaiseWindow || !SetRelativeMouseMode || !PollEvent || !Delay ||
-        !GetWindowSurface || !MapSurfaceRGBA || !FillSurfaceRect || !UpdateWindowSurface ||
-        !GetError) {
-        tracef("SDL3 symbol error: required API missing");
+    int missing_symbol = 0;
+#define SDL3_REQUIRE(name) do { \
+        if (!(name)) { \
+            tracef("SDL3 missing symbol=SDL_" #name); \
+            missing_symbol = 1; \
+        } \
+    } while (0)
+    SDL3_REQUIRE(Init);
+    SDL3_REQUIRE(Quit);
+    SDL3_REQUIRE(CreateWindow);
+    SDL3_REQUIRE(DestroyWindow);
+    SDL3_REQUIRE(GetWindowFlags);
+    SDL3_REQUIRE(RaiseWindow);
+    SDL3_REQUIRE(SetWindowRelativeMouseMode);
+    SDL3_REQUIRE(PollEvent);
+    SDL3_REQUIRE(Delay);
+    SDL3_REQUIRE(GetWindowSurface);
+    SDL3_REQUIRE(MapSurfaceRGBA);
+    SDL3_REQUIRE(FillSurfaceRect);
+    SDL3_REQUIRE(UpdateWindowSurface);
+    SDL3_REQUIRE(GetError);
+#undef SDL3_REQUIRE
+    if (missing_symbol) {
         dlclose(sdl);
         return 1;
     }
@@ -449,7 +467,9 @@ static int run_sdl3_canary(void) {
         }
     }
     if (!RaiseWindow(window)) tracef("SDL3_RaiseWindow error: %s", GetError());
-    if (!SetRelativeMouseMode(true)) tracef("SDL3_SetRelativeMouseMode error: %s", GetError());
+    if (!SetWindowRelativeMouseMode(window, true)) {
+        tracef("SDL3_SetWindowRelativeMouseMode error: %s", GetError());
+    }
     else tracef("SDL3 relative_mouse_mode=active");
 
     printf("READY\n");
@@ -501,7 +521,7 @@ static int run_sdl3_canary(void) {
         Delay(10);
     }
     tracef("SDL3 canary exit reason=%s", g_running ? "15s timeout" : "Escape/quit/signal");
-    SetRelativeMouseMode(false);
+    SetWindowRelativeMouseMode(window, false);
     DestroyWindow(window);
     Quit();
     dlclose(sdl);

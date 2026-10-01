@@ -280,3 +280,12 @@ Ctrl+Q/F10 the "release" keys; they are quit keys.
 bounds, no fullscreen state (also on regrab); FOCUS_LOST and F12 hide the window and stop relative mode; `m`
 regrabs; Ctrl+Q/F10 in the grabber quit the session (clean helper exit). Hints, help and docs updated.
 `make test-q1` green (one stale M8 assertion updated). Awaiting live check.
+
+**M9 live result (user, GNOME Wayland)**: see-through now; keys and mouse work at once; F12 hides and releases;
+`m` regrabs; Ctrl+Q/F10 quit grabber and app. One defect: a visible magenta tint although the trace says
+`tint=off alpha=0x00`. Cause (host): the SDL3 fill uses RGB 255,32,160 with alpha 0
+(`loomdoom_capture.c:416`); Wayland buffers are premultiplied alpha, so non-zero RGB with alpha 0 is drawn
+additively as a magenta glow.
+
+**M9b Pre-Work / Required Refinements**: fill with RGB 0,0,0 when alpha is 0; for `LOOM_DOOM_CAPTURE_TINT=1`
+premultiply the color (RGB * alpha / 255). Add a test pinning that the untinted fill is all zero.

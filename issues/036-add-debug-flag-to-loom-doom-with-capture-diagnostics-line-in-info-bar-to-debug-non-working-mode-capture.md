@@ -141,3 +141,9 @@ opens fullscreen-desktop, waits up to 2 s for input + mouse focus (flags or FOCU
 relative mouse mode, leaves fullscreen, resizes to 1x1 and re-presents. Timestamped trace: phases, flags,
 events, per-second motion counts after the shrink. Native Wayland gives no global pointer position, so the
 display falls back to the primary one (traced). Default behaviour unchanged. `make test-q1` green.
+
+**M5 live result (user, GNOME Wayland)**: fullscreen flash then terminal back: yes. Keys reach Doom without a
+click: yes. Mouse: no, terminal cursor visible. Trace: focus + ENTER after 12 ms, relative mode on, shrink to
+1x1 ok; 50 ms later LEAVE (then a stray ENTER), and 0 mouse motion events per second for the whole run. As
+predicted: after the shrink the pointer is no longer over the surface, GNOME moves pointer focus away, and the
+pointer lock ends. Keyboard focus survives the shrink. Shrinking is not viable for the mouse on native Wayland.

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"unsafe"
@@ -24,6 +25,14 @@ const (
 const inputCapacity = 256
 const inputEventSize = 56
 const inputSHMSize = 64 + inputCapacity*inputEventSize
+
+const (
+	inputStatusOffset = 8
+	inputKeysOffset   = 12
+	inputMouseOffset  = 16
+	inputErrorOffset  = 20
+	inputErrorSize    = 44
+)
 
 type inputQueue struct {
 	file   *os.File
@@ -60,6 +69,16 @@ func (q *inputQueue) push(event sdlEvent) error {
 	copy(q.mapped[offset:offset+inputEventSize], event[:])
 	atomic.StoreUint32(head, h+1)
 	return nil
+}
+
+func (q *inputQueue) captureStatus() (flags, keys, mouse uint32, lastError string) {
+	flags = atomic.LoadUint32((*uint32)(unsafe.Pointer(&q.mapped[inputStatusOffset])))
+	keys = atomic.LoadUint32((*uint32)(unsafe.Pointer(&q.mapped[inputKeysOffset])))
+	mouse = atomic.LoadUint32((*uint32)(unsafe.Pointer(&q.mapped[inputMouseOffset])))
+	if flags&16 != 0 {
+		lastError = strings.TrimRight(string(q.mapped[inputErrorOffset:inputErrorOffset+inputErrorSize]), "\x00")
+	}
+	return flags, keys, mouse, lastError
 }
 
 func (q *inputQueue) close() error {

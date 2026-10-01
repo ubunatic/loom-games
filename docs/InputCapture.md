@@ -67,7 +67,10 @@ Shared between the Go host process, the `doom-capture` C helper, and `libloomdoo
 | :--- | :--- | :--- | :--- |
 | `head` | 0 | 4 bytes (`uint32`) | Read index |
 | `tail` | 4 | 4 bytes (`uint32`) | Write index |
-| Reserved | 8 | 56 bytes | Alignment padding |
+| Capture status | 8 | 4 bytes | Running, grab, focus, relative mouse, and error flags |
+| Key event count | 12 | 4 bytes | Successfully written key down/up events |
+| Mouse event count | 16 | 4 bytes | Successfully written mouse motion/button/wheel events |
+| Last error | 20 | 44 bytes | First helper error, NUL-padded UTF-8 |
 | Ring slots | 64 | 256 × 56 bytes | `SDL_Event` union |
 
 - **Path**: `/dev/shm/loom_doom_input_*` (unique suffix per session)

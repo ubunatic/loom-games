@@ -22,6 +22,7 @@ func main() {
 func execute(args []string, out io.Writer) error {
 	var mode, renderMode, colorMode, scaleMode, wad, shim string
 	var fps int
+	var debug bool
 	root := &cobra.Command{Use: "loom-doom", Short: "Play Doom in Chocolate Doom or render its live framebuffer in the terminal", SilenceUsage: true, SilenceErrors: true, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		if mode != "choco" && mode != "terminal" && mode != "hybrid" && mode != "capture" {
 			return fmt.Errorf("invalid --mode %q: expected choco, terminal, hybrid, or capture", mode)
@@ -46,13 +47,14 @@ func execute(args []string, out io.Writer) error {
 		if mode == "terminal" || mode == "capture" {
 			runner.Env = []string{"SDL_VIDEODRIVER=dummy", "SDL_RENDER_DRIVER=software"}
 		}
-		return doom.RunSession(ctx, runner, doom.Renderer{Out: os.Stdout, Mode: doom.RenderMode(renderMode), Color: doom.ColorMode(colorMode), Scale: doom.ScaleMode(scaleMode)}, fps)
+		return doom.RunSession(ctx, runner, doom.Renderer{Out: os.Stdout, Mode: doom.RenderMode(renderMode), Color: doom.ColorMode(colorMode), Scale: doom.ScaleMode(scaleMode), Debug: debug}, fps)
 	}}
 	root.SetOut(out)
-	root.Long = root.Short + "\n\nTerminal hotkeys: r/R cycle half -> quad -> six; v/V cycle viewport (scaled -> fullwidth -> safe); c/C cycle truecolor -> gray256 -> gray16 -> mono; m/M toggle mouse capture (or Esc in capture mode); i/I toggle render info; F10, q/Q or Ctrl-C quit. In terminal mode WASD, arrows, Space, Enter, Esc, Tab, 1-7, Y/N and modifiers go to Doom; s/S is gameplay input. Hybrid mode injects terminal mouse input and uses native window keyboard input. Capture mode uses a hidden grab surface for desktop cursor hiding and fine-grained mouse steering."
+	root.Long = root.Short + "\n\nTerminal hotkeys: r/R cycle half -> quad -> six; v/V cycle viewport (scaled -> fullwidth -> safe); c/C cycle truecolor -> gray256 -> gray16 -> mono; m/M toggle mouse capture (or Esc in capture mode); i/I toggle render info; F10, q/Q or Ctrl-C quit. --debug shows the info bar from startup; in capture mode it includes live helper, grab, focus, relative mouse, and input event diagnostics. In terminal mode WASD, arrows, Space, Enter, Esc, Tab, 1-7, Y/N and modifiers go to Doom; s/S is gameplay input. Hybrid mode injects terminal mouse input and uses native window keyboard input. Capture mode uses a hidden grab surface for desktop cursor hiding and fine-grained mouse steering."
 	root.SetArgs(args)
 	root.Flags().StringVar(&mode, "mode", "hybrid", "native window (choco), headless capture (terminal), native window and terminal (hybrid), or hidden grab capture (capture)")
 	root.Flags().IntVar(&fps, "fps", 35, "terminal frame rate")
+	root.Flags().BoolVar(&debug, "debug", false, "show the info bar from startup, including capture diagnostics in capture mode")
 	root.Flags().StringVar(&renderMode, "render-mode", "six", "terminal pixel grouping: half, quad, or six")
 	root.Flags().StringVar(&scaleMode, "scale", string(doom.ScaleScaled), "viewport scaling: scaled, safe, or fullwidth")
 	root.Flags().StringVar(&colorMode, "color", string(doom.ColorTrueColor), "terminal palette: truecolor, gray256, gray16, or mono")

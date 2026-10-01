@@ -3,6 +3,8 @@ package doom
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
+	"errors"
 	"fmt"
 	"os"
 	"regexp"
@@ -52,6 +54,36 @@ func TestHotkeyModeCycleAndInfoToggle(t *testing.T) {
 		if s.mode != wantMode || s.info != (i == 3) {
 			t.Fatalf("key %q: state %+v", key, s)
 		}
+	}
+}
+
+func TestCaptureDiagnosticsInfoLine(t *testing.T) {
+	queue := &inputQueue{mapped: make([]byte, inputSHMSize)}
+	diagnostics := &CaptureDiagnostics{queue: queue}
+	diagnostics.markRunning(true, nil)
+	state := renderState{info: true, capture: diagnostics}
+	frame := Frame{Width: FrameWidth, Height: FrameHeight, Pixels: make([]byte, FrameWidth*FrameHeight*4)}
+	rows := state.frameRows(frame, 160, 12, 35, time.Unix(1, 0))
+	if len(rows) != 12 {
+		t.Fatalf("rendered rows = %d, want 12", len(rows))
+	}
+	if !strings.Contains(strings.Join(rows, "\n"), "capture: helper running") ||
+		!strings.Contains(strings.Join(rows, "\n"), "keys 0 | mouse 0") {
+		t.Fatalf("missing zero-count capture diagnostics: %q", rows)
+	}
+	binary.LittleEndian.PutUint32(queue.mapped[inputStatusOffset:inputStatusOffset+4], 14)
+	binary.LittleEndian.PutUint32(queue.mapped[inputKeysOffset:inputKeysOffset+4], 7)
+	binary.LittleEndian.PutUint32(queue.mapped[inputMouseOffset:inputMouseOffset+4], 9)
+	line := diagnostics.line()
+	for _, part := range []string{"grab on", "focus yes", "rel yes", "keys 7", "mouse 9"} {
+		if !strings.Contains(line, part) {
+			t.Errorf("capture diagnostics %q missing %q", line, part)
+		}
+	}
+	diagnostics.markRunning(false, errors.New("capture surface exited before becoming ready: SDL_Init failed"))
+	line = diagnostics.line()
+	if !strings.Contains(line, "helper stopped") || !strings.Contains(line, "error: capture surface exited") {
+		t.Fatalf("failed helper not reported: %q", line)
 	}
 }
 
@@ -736,7 +768,7 @@ func TestFullHorizontalFrameCoverage(t *testing.T) {
 			case x >= 318:
 				frame.Pixels[i] = 255 // Red
 			case x >= 256:
-				frame.Pixels[i] = 255   // Gold: R=255, G=215
+				frame.Pixels[i] = 255 // Gold: R=255, G=215
 				frame.Pixels[i+1] = 215
 			default:
 				frame.Pixels[i+1] = 255 // Green

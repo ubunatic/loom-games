@@ -16,7 +16,7 @@ func TestHelpAndFlagValidation(t *testing.T) {
 	if err := execute([]string{"--help"}, &out); err != nil {
 		t.Fatal(err)
 	}
-	for _, flag := range []string{"--mode", "--fps", "--render-mode", "--scale", "--color", "--palette", "--wad", "--shim", "35", "completion", "m/M", "c/C", "i/I", "q/Q", "Ctrl-C"} {
+	for _, flag := range []string{"--mode", "--fps", "--debug", "--render-mode", "--scale", "--color", "--palette", "--wad", "--shim", "35", "completion", "m/M", "c/C", "i/I", "q/Q", "Ctrl-C"} {
 		if !strings.Contains(out.String(), flag) {
 			t.Errorf("missing %s in help", flag)
 		}
@@ -153,7 +153,7 @@ func TestRootStillRunsGame(t *testing.T) {
 	// A missing shim proves dispatch reaches the game without launching Doom.
 	t.Chdir(t.TempDir())
 	t.Setenv("LOOM_DOOM_SHIM", filepath.Join(t.TempDir(), "missing.so"))
-	for _, args := range [][]string{nil, {"--mode=terminal", "--render-mode=six", "--fps=60"}} {
+	for _, args := range [][]string{nil, {"--mode=terminal", "--render-mode=six", "--fps=60"}, {"--mode=capture", "--debug"}} {
 		var out bytes.Buffer
 		err := execute(args, &out)
 		if err == nil || !strings.Contains(err.Error(), "capture shim") {

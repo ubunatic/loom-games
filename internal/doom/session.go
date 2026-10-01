@@ -27,6 +27,7 @@ func RunSession(ctx context.Context, runner Runner, renderer Renderer, fps int) 
 		return fmt.Errorf("invalid Doom input mode %q", mode)
 	}
 	var translator *inputTranslator
+	var captureDiagnostics *CaptureDiagnostics
 	if mode != "choco" {
 		// Each session owns a fresh object; never reset another game's queue.
 		file, err := os.CreateTemp("/dev/shm", "loom_doom_input_*")
@@ -48,11 +49,14 @@ func RunSession(ctx context.Context, runner Runner, renderer Renderer, fps int) 
 		defer func() { result = errors.Join(result, queue.close()) }()
 		runner.Env = append(runner.Env, "LOOM_DOOM_INPUT_SHM="+path, "LOOM_DOOM_INPUT_MODE="+mode)
 		if mode == "capture" {
-			stopCapture, err := StartGrabCapture(ctx, path, cancel)
+			captureDiagnostics = &CaptureDiagnostics{queue: queue}
+			renderer.Capture = captureDiagnostics
+			stopCapture, _, err := startGrabCaptureWithCmd(ctx, path, cancel, captureDiagnostics)
 			if err != nil {
-				return err
+				captureDiagnostics.markRunning(false, err)
+			} else {
+				defer func() { result = errors.Join(result, stopCapture()) }()
 			}
-			defer func() { result = errors.Join(result, stopCapture()) }()
 		}
 		cols, rows := 0, 0
 		if renderer.Out != nil && term.IsTerminal(int(renderer.Out.Fd())) {

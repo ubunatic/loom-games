@@ -135,3 +135,8 @@ Benefits over terminal mode:
 
 For full architecture, ABI, C helper internals, and Wayland/X11 notes see
 **[`docs/InputCapture.md`](InputCapture.md)**.
+
+Pass `--debug` to show the info bar from startup. In capture mode, the bar adds a
+diagnostics row with helper process state, grab/focus/relative-mouse state, key and
+mouse events written to the input ring, and the most recent helper error. A helper
+startup failure remains visible in the bar so the rest of the session can be inspected.

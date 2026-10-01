@@ -24,6 +24,11 @@ typedef union SDL_Event {
 
 #define INPUT_CAPACITY 256u
 #define INPUT_BYTES (64u + INPUT_CAPACITY * 56u)
+#define STATUS_RUNNING 1u
+#define STATUS_GRAB_ACTIVE 2u
+#define STATUS_FOCUSED 4u
+#define STATUS_RELATIVE 8u
+#define STATUS_ERROR 16u
 typedef struct {
     _Atomic uint32_t head, tail;
     unsigned char reserved[56];
@@ -68,8 +73,26 @@ typedef int (*sdl_set_relative_mouse_mode_fn)(SDL_bool);
 typedef int (*sdl_poll_event_fn)(SDL_Event *);
 typedef void (*sdl_delay_fn)(uint32_t);
 typedef void (*sdl_raise_window_fn)(SDL_Window *);
+typedef uint32_t (*sdl_get_window_flags_fn)(SDL_Window *);
+typedef const char *(*sdl_get_error_fn)(void);
 
 static volatile sig_atomic_t g_running = 1;
+
+static void set_status(input_ring *ring, uint32_t flags) {
+	uint32_t error = atomic_load_explicit((_Atomic uint32_t *)(void *)(ring->reserved), memory_order_relaxed) & STATUS_ERROR;
+	atomic_store_explicit((_Atomic uint32_t *)(void *)(ring->reserved), flags | error, memory_order_release);
+}
+
+static void set_capture_error(input_ring *ring, const char *message) {
+    uint32_t flags = atomic_load_explicit((_Atomic uint32_t *)(void *)(ring->reserved), memory_order_relaxed);
+    if (flags & STATUS_ERROR) return;
+    if (!message || !*message) message = "unspecified SDL2 error";
+    size_t len = strlen(message);
+    if (len > 44u) len = 44u;
+    memset(ring->reserved + 12, 0, 44u);
+    memcpy(ring->reserved + 12, message, len);
+    atomic_fetch_or_explicit((_Atomic uint32_t *)(void *)(ring->reserved), STATUS_ERROR, memory_order_release);
+}
 
 static void handle_signal(int sig) {
     (void)sig;
@@ -84,6 +107,10 @@ static int push_event(input_ring *ring, const SDL_Event *ev) {
     }
     ring->events[head % INPUT_CAPACITY] = *ev;
     atomic_store_explicit(&ring->head, head + 1, memory_order_release);
+    _Atomic uint32_t *counter = NULL;
+    if (ev->type == 0x300u || ev->type == 0x301u) counter = (_Atomic uint32_t *)(void *)(ring->reserved + 4);
+    if (ev->type >= 0x400u && ev->type <= 0x403u) counter = (_Atomic uint32_t *)(void *)(ring->reserved + 8);
+    if (counter) atomic_fetch_add_explicit(counter, 1, memory_order_relaxed);
     return 1;
 }
 
@@ -157,9 +184,12 @@ int main(int argc, char **argv) {
     sdl_poll_event_fn poll_event_fn = (sdl_poll_event_fn)dlsym(sdl, "SDL_PollEvent");
     sdl_delay_fn delay_fn = (sdl_delay_fn)dlsym(sdl, "SDL_Delay");
     sdl_raise_window_fn raise_window_fn = (sdl_raise_window_fn)dlsym(sdl, "SDL_RaiseWindow");
+    sdl_get_window_flags_fn get_window_flags_fn = (sdl_get_window_flags_fn)dlsym(sdl, "SDL_GetWindowFlags");
+    sdl_get_error_fn get_error_fn = (sdl_get_error_fn)dlsym(sdl, "SDL_GetError");
 
     if (!init_fn || !quit_fn || !create_window_fn || !destroy_window_fn ||
         !show_cursor_fn || !set_relative_mouse_mode_fn || !poll_event_fn) {
+        set_capture_error(ring, "missing required SDL2 symbols");
         fprintf(stderr, "Missing required SDL2 symbols\n");
         dlclose(sdl);
         munmap(ring, INPUT_BYTES);
@@ -167,6 +197,8 @@ int main(int argc, char **argv) {
     }
 
     if (init_fn(SDL_INIT_VIDEO | SDL_INIT_EVENTS) < 0) {
+        const char *message = get_error_fn ? get_error_fn() : "SDL_Init failed";
+        set_capture_error(ring, message);
         fprintf(stderr, "SDL_Init failed\n");
         dlclose(sdl);
         munmap(ring, INPUT_BYTES);
@@ -181,6 +213,8 @@ int main(int argc, char **argv) {
     );
 
     if (!win) {
+        const char *message = get_error_fn ? get_error_fn() : "Failed to create grab window";
+        set_capture_error(ring, message);
         fprintf(stderr, "Failed to create grab window\n");
         quit_fn();
         dlclose(sdl);
@@ -200,7 +234,12 @@ int main(int argc, char **argv) {
 
     int grab_active = 1;
     show_cursor_fn(SDL_DISABLE);
-    set_relative_mouse_mode_fn(1);
+    int relative_active = set_relative_mouse_mode_fn(1) == 0;
+    uint32_t focused = get_window_flags_fn && (get_window_flags_fn(win) & SDL_WINDOW_INPUT_FOCUS);
+    uint32_t status = STATUS_RUNNING | (grab_active ? STATUS_GRAB_ACTIVE : 0u) |
+                      (focused ? STATUS_FOCUSED : 0u) | (relative_active ? STATUS_RELATIVE : 0u);
+    if (!relative_active && get_error_fn) set_capture_error(ring, get_error_fn());
+    set_status(ring, status);
 
     struct sigaction sa;
     memset(&sa, 0, sizeof(sa));
@@ -243,11 +282,21 @@ int main(int argc, char **argv) {
                     release_held_keys(ring);
                     set_relative_mouse_mode_fn(0);
                     show_cursor_fn(SDL_ENABLE);
+                    status &= ~STATUS_FOCUSED;
+                    status &= ~STATUS_RELATIVE;
+                    set_status(ring, status);
                 } else if (event_id == SDL_WINDOWEVENT_FOCUS_GAINED) {
+                    status |= STATUS_FOCUSED;
                     /* Regained focus: re-enable relative mode if grab is active */
                     if (grab_active) {
                         show_cursor_fn(SDL_DISABLE);
-                        set_relative_mouse_mode_fn(1);
+                        relative_active = set_relative_mouse_mode_fn(1) == 0;
+                        if (relative_active) status |= STATUS_RELATIVE;
+                        else {
+                            status &= ~STATUS_RELATIVE;
+                            if (get_error_fn) set_capture_error(ring, get_error_fn());
+                        }
+                        set_status(ring, status);
                     }
                 }
                 continue;
@@ -269,12 +318,21 @@ int main(int argc, char **argv) {
                         grab_active = !grab_active;
                         if (grab_active) {
                             show_cursor_fn(SDL_DISABLE);
-                            set_relative_mouse_mode_fn(1);
+                            relative_active = set_relative_mouse_mode_fn(1) == 0;
+                            if (relative_active) status |= STATUS_RELATIVE;
+                            else {
+                                status &= ~STATUS_RELATIVE;
+                                if (get_error_fn) set_capture_error(ring, get_error_fn());
+                            }
                         } else {
                             release_held_keys(ring);
                             set_relative_mouse_mode_fn(0);
                             show_cursor_fn(SDL_ENABLE);
+                            status &= ~STATUS_RELATIVE;
                         }
+                        if (grab_active) status |= STATUS_GRAB_ACTIVE;
+                        else status &= ~STATUS_GRAB_ACTIVE;
+                        set_status(ring, status);
                     }
 
                     /* Ctrl-Q or F10 or Ctrl-C hotkey to quit */
@@ -297,7 +355,14 @@ int main(int argc, char **argv) {
                     /* Click re-engages grab */
                     grab_active = 1;
                     show_cursor_fn(SDL_DISABLE);
-                    set_relative_mouse_mode_fn(1);
+                    relative_active = set_relative_mouse_mode_fn(1) == 0;
+                    if (relative_active) status |= STATUS_RELATIVE;
+                    else {
+                        status &= ~STATUS_RELATIVE;
+                        if (get_error_fn) set_capture_error(ring, get_error_fn());
+                    }
+                    status |= STATUS_GRAB_ACTIVE;
+                    set_status(ring, status);
                 }
                 if (grab_active) {
                     push_event(ring, &ev);
@@ -312,6 +377,7 @@ int main(int argc, char **argv) {
 
     release_held_keys(ring);
     set_relative_mouse_mode_fn(0);
+    set_status(ring, 0);
     show_cursor_fn(SDL_ENABLE);
     if (set_window_grab_fn) {
         set_window_grab_fn(win, 0);

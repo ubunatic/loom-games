@@ -72,11 +72,13 @@ func paletteRGB(r, g, b byte, mode ColorMode, x, y int) (byte, byte, byte) {
 type Renderer struct {
 	Out *os.File
 	// In supplies session hotkeys; nil uses terminal stdin.
-	In    *os.File
-	Mode  RenderMode
-	Color ColorMode
-	Scale ScaleMode
-	keys  <-chan byte
+	In      *os.File
+	Mode    RenderMode
+	Color   ColorMode
+	Scale   ScaleMode
+	Debug   bool
+	Capture *CaptureDiagnostics
+	keys    <-chan byte
 }
 
 type viewport struct {
@@ -285,7 +287,7 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 		_, err := io.WriteString(r.Out, mouseTracking(false))
 		result = errors.Join(result, err)
 	}()
-	state := renderState{mode: r.Mode, color: r.Color, scale: r.Scale, started: time.Now()}
+	state := renderState{mode: r.Mode, color: r.Color, scale: r.Scale, info: r.Debug, capture: r.Capture, started: time.Now()}
 	if state.mode == "" {
 		state.mode = RenderSix
 	}
@@ -340,6 +342,7 @@ type renderState struct {
 	scale             ScaleMode
 	info              bool
 	mouse             bool
+	capture           *CaptureDiagnostics
 	measured          float64
 	started           time.Time
 	rendered, skipped uint64
@@ -460,9 +463,12 @@ func (s renderState) frameRows(frame Frame, cols, height, target int, now time.T
 	}
 	if s.info && height > 0 && cols > 0 {
 		lines := []string{s.infoLine(frame, cols, height, target, now)}
-		if s.statusHeight(cols, height) == 2 {
+		if cols < 260 && height > 2 {
 			telemetry, guide, _ := strings.Cut(lines[0], " | [r]")
 			lines = []string{telemetry, "[r]" + guide}
+		}
+		if s.capture != nil {
+			lines = append(lines, s.capture.line())
 		}
 		for _, text := range lines {
 			line := loom.ClipRow(text, cols)
@@ -478,6 +484,12 @@ func (s renderState) statusHeight(cols, rows int) int {
 		return 0
 	}
 	if cols < 260 && rows > 2 {
+		if s.capture != nil {
+			return 3
+		}
+		return 2
+	}
+	if s.capture != nil {
 		return 2
 	}
 	return 1

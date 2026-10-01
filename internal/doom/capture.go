@@ -21,6 +21,54 @@ import (
 //go:embed doom-capture
 var embeddedCapture []byte
 
+// CaptureDiagnostics combines helper lifecycle state with the helper's live
+// shared-ring status and event counters.
+type CaptureDiagnostics struct {
+	queue     *inputQueue
+	mu        sync.RWMutex
+	running   bool
+	lastError string
+}
+
+func (d *CaptureDiagnostics) markRunning(running bool, err error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.running = running
+	if err != nil {
+		d.lastError = err.Error()
+	}
+}
+
+func (d *CaptureDiagnostics) line() string {
+	d.mu.RLock()
+	running, lastError := d.running, d.lastError
+	d.mu.RUnlock()
+	flags, keys, mouse, helperError := d.queue.captureStatus()
+	if helperError != "" {
+		lastError = helperError
+	}
+	helper := "stopped"
+	if running {
+		helper = "running"
+	}
+	grab, focus, relative := "off", "no", "no"
+	if flags&2 != 0 {
+		grab = "on"
+	}
+	if flags&4 != 0 {
+		focus = "yes"
+	}
+	if flags&8 != 0 {
+		relative = "yes"
+	}
+	line := fmt.Sprintf("capture: helper %s | grab %s | focus %s | rel %s | keys %d | mouse %d", helper, grab, focus, relative, keys, mouse)
+	if lastError != "" {
+		lastError = strings.ReplaceAll(strings.ReplaceAll(lastError, "\n", " "), "\r", " ")
+		line = fmt.Sprintf("capture: error: %s | helper %s | keys %d | mouse %d", lastError, helper, keys, mouse)
+	}
+	return line
+}
+
 // EnsureCapturePath resolves the path to the doom-capture binary:
 //  1. Explicit runner override if configured
 //  2. LOOM_DOOM_CAPTURE environment variable
@@ -132,7 +180,7 @@ func StartGrabCapture(ctx context.Context, shmPath string, cancel context.Cancel
 	return closeFn, err
 }
 
-func startGrabCaptureWithCmd(ctx context.Context, shmPath string, cancel context.CancelFunc) (func() error, *exec.Cmd, error) {
+func startGrabCaptureWithCmd(ctx context.Context, shmPath string, cancel context.CancelFunc, diagnostics ...*CaptureDiagnostics) (func() error, *exec.Cmd, error) {
 	captureBin, err := EnsureCapturePath()
 	if err != nil {
 		return nil, nil, err
@@ -150,6 +198,9 @@ func startGrabCaptureWithCmd(ctx context.Context, shmPath string, cancel context
 
 	if err := cmd.Start(); err != nil {
 		return nil, nil, fmt.Errorf("start doom-capture: %w", err)
+	}
+	if len(diagnostics) > 0 && diagnostics[0] != nil {
+		diagnostics[0].markRunning(true, nil)
 	}
 
 	readyCh := make(chan error, 1)
@@ -205,11 +256,18 @@ func startGrabCaptureWithCmd(ctx context.Context, shmPath string, cancel context
 	go func() {
 		waitErr := cmd.Wait()
 		exitCh <- waitErr
+		if len(diagnostics) > 0 && diagnostics[0] != nil {
+			diagnosticErr := waitErr
+			if detail := strings.TrimSpace(stderrBuf.String()); detail != "" && waitErr != nil {
+				diagnosticErr = fmt.Errorf("%w: %s", waitErr, detail)
+			}
+			diagnostics[0].markRunning(false, diagnosticErr)
+		}
 		select {
 		case <-stopped:
 			// intentional teardown via closeFn
 		default:
-			if cancel != nil {
+			if waitErr == nil && cancel != nil {
 				cancel()
 			}
 		}

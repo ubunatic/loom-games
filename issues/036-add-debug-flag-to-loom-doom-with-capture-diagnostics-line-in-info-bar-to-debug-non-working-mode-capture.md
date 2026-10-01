@@ -169,3 +169,13 @@ fullscreen surface works, the pointer stays over it, so the lock should persist 
 dlopens `libSDL3.so.0`, creates a fullscreen borderless `SDL_WINDOW_TRANSPARENT` window, fills it with magenta at
 alpha 0x20 via `SDL_MapSurfaceRGBA`, enables relative mouse mode, traces per-second key and motion counts and
 focus/enter/leave events, and exits on Escape or after 15 s. SDL3 constants pinned in tests. `make test-q1` green.
+
+**M6 live result (user)**: `capture surface exited before becoming ready`; trace: `SDL3 symbol error: required
+API missing`. Host check against `nm -D /usr/lib64/libSDL3.so.0`: `SDL_SetRelativeMouseMode` does not exist in
+SDL3; it is `SDL_SetWindowRelativeMouseMode(SDL_Window *, bool)`. All other loaded names exist.
+
+**M6b Pre-Work / Required Refinements**:
+- Use `SDL_SetWindowRelativeMouseMode(win, true)`.
+- The symbol error trace must name each missing symbol.
+- Add a test that every SDL3 name the helper loads is declared in the upstream SDL3 headers (the M6 test pinned
+  constants and layouts but not function names). Same check for the SDL2 path if cheap.

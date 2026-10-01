@@ -111,3 +111,27 @@ Standard monospace terminal character cells have an approximate **$1:2$ width-to
 | **`1` – `7`** | Switch weapons (Fist/Chainsaw, Pistol, Shotgun, Chaingun, Rocket, Plasma, BFG) | Game Input |
 | **Mouse Motion** | Turn left/right (scaled sensitivity) + walk forward/backward (`novert 0`) | Game Input |
 | **Mouse Left / Right** | Fire weapon / Forward walk | Game Input |
+
+---
+
+## 6. Capture Mode (`--mode capture`)
+
+`loom-doom --mode capture` replaces the terminal SGR/keyboard translator with a transparent
+SDL2 grab surface (`doom-capture`) that captures raw OS-level key and mouse events.
+
+Benefits over terminal mode:
+
+- True `SDL_KEYUP` events (no synthetic 80 ms release timer)
+- Sub-pixel `SDL_MOUSEMOTION` xrel/yrel deltas
+- OS cursor hidden at compositor level (Wayland `zwp_pointer_constraints` or X11 `XGrabPointer`)
+- No `root` or `/dev/input` group membership required
+
+### Additional Hotkeys in Capture Mode
+
+| Key | Function |
+| :--- | :--- |
+| `Esc` / `M` | Release grab — cursor visible; any key re-grabs |
+| `F10` / `Ctrl-Q` | Quit capture helper → session ends |
+
+For full architecture, ABI, C helper internals, and Wayland/X11 notes see
+**[`docs/InputCapture.md`](InputCapture.md)**.

@@ -1,0 +1,202 @@
+# Input Capture Architecture — `loom-doom --mode capture`
+
+`loom-doom --mode capture` replaces the terminal-based SGR/keyboard translator with a
+transparent SDL2 grab surface that captures raw OS-level key and mouse events. This mode
+delivers sub-frame latency, true key-up events (solving the synthetic-release limitation of
+terminal input), and sub-pixel mouse delta accuracy — all without requiring `root`,
+`/dev/input` access, or exotic kernel drivers.
+
+---
+
+## 1. Why Capture Mode?
+
+| Concern | Terminal Mode | Capture Mode |
+| :--- | :--- | :--- |
+| Key-up events | Synthetic (80 ms timer) | True SDL `SDL_KEYUP` |
+| Mouse delta | SGR pixel approximation | `SDL_MOUSEMOTION` xrel/yrel |
+| Cursor visibility | Visible in host terminal | Hidden (grab surface) |
+| Distro requirements | None | SDL2 (already present) |
+| Root / `/dev/input` | Not needed | Not needed |
+| Wayland / X11 | Works | Works (SDL2 abstracts both) |
+
+The hidden-grab-surface approach was chosen over two alternatives:
+
+- **evdev (`/dev/input/event*`)** — requires `root` or `input` group membership; brittle
+  device enumeration across distros; does not hide the OS cursor.
+- **Wayland `libei` / XDG InputCapture portal** — portal-gated (user must approve), still
+  in flux on Fedora/GNOME 46, does not work on X11.
+
+---
+
+## 2. Process Architecture
+
+```
+Terminal (Tilix / Foot)
+  └── loom-doom (Go)           [cmd/loom-doom/main.go]
+        └── RunSession()       [internal/doom/session.go]
+              ├── createInputQueue()     → /dev/shm/loom_doom_input_*  (SHM ring)
+              ├── StartGrabCapture()     → doom-capture process
+              │     [doom/capture/loomdoom_capture.c]
+              │       ├── Creates 16×16 transparent borderless SDL window
+              │       ├── SDL_ShowCursor(0) + SDL_SetRelativeMouseMode(1)
+              │       │     Wayland: zwp_pointer_constraints hides OS cursor
+              │       │     X11:     XGrabPointer hides OS cursor
+              │       ├── Writes "READY\n" to stdout → Go unblocks
+              │       ├── Polls SDL events: KEYDOWN/KEYUP/MOUSEMOTION/BUTTONS
+              │       ├── Writes SDL_Event structs into SHM input ring (sole writer)
+              │       ├── Grab toggle: Esc or M → releases grab, restores cursor
+              │       ├── Focus tracking: releases held keys on FOCUS_LOST
+              │       └── Quit: F10 or Ctrl-Q → exits → Go cancel() propagates
+              ├── Runner.Run()           [internal/doom/runner.go]
+              │     └── chocolate-doom  (SDL_VIDEODRIVER=dummy, LD_PRELOAD=libloomdoom.so)
+              │           └── libloomdoom.so shim  [doom/shim/loomdoom_shim.c]
+              │                 ├── SDL_PollEvent      → reads from SHM input ring
+              │                 ├── SDL_GetRelativeMouseState → reads from SHM
+              │                 └── SDL_RenderPresent  → writes framebuffer to SHM
+              └── renderStream()        [internal/doom/render.go]
+                    └── reads SHM framebuffer → ANSI terminal output
+```
+
+---
+
+## 3. Input Ring Buffer ABI
+
+Shared between the Go host process, the `doom-capture` C helper, and `libloomdoom.so`.
+
+| Field | Offset | Size | Notes |
+| :--- | :--- | :--- | :--- |
+| `head` | 0 | 4 bytes (`uint32`) | Read index |
+| `tail` | 4 | 4 bytes (`uint32`) | Write index |
+| Reserved | 8 | 56 bytes | Alignment padding |
+| Ring slots | 64 | 256 × 56 bytes | `SDL_Event` union |
+
+- **Path**: `/dev/shm/loom_doom_input_*` (unique suffix per session)
+- **Total size**: `64 + 256 × 56 = 14 464 bytes`
+- **Event size**: 56 bytes — matches `sizeof(SDL_Event)` on 64-bit Linux
+- **Writer in terminal mode**: `inputTranslator` goroutine in `input.go`
+- **Writer in capture mode**: `doom-capture` C process only (SGR mouse push suppressed)
+- **Reader**: `libloomdoom.so` shim intercepting `SDL_PollEvent`
+
+> [!IMPORTANT]
+> The single-writer invariant is enforced by disabling SGR mouse injection in `input.go`
+> when `mode == "capture"`. Both writer paths sharing the ring without a mutex would
+> corrupt events. Only `doom-capture` writes in capture mode.
+
+---
+
+## 4. Go Lifecycle Manager (`capture.go`)
+
+`StartGrabCapture(ctx, binPath, cancel)` in [`internal/doom/capture.go`](file:///home/uwe/projects/loom-games/internal/doom/capture.go):
+
+1. **Extract**: `doom-capture` binary is embedded via `//go:embed doom-capture`; extracted to
+   a temp path with `chmod 0700` if not already present at `binPath`.
+2. **Start**: `exec.CommandContext` with `cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}`
+   — places the helper in its own process group for clean kill.
+3. **READY handshake**: reads stdout line-by-line; blocks until `"READY"` is received (or
+   process exits). Guarantees grab is active before the game starts.
+4. **Monitor goroutine**: `cmd.Wait()` result is sent on `exitCh chan error` (buffered 1).
+   If the exit was unexpected (not via `closeFn`), `cancel()` is called to propagate
+   session teardown.
+5. **Teardown (`closeFn`)**: sets `stopped` flag, sends `SIGTERM` to the process group
+   (`syscall.Kill(-pid, SIGTERM)`), waits up to 1 s, then `SIGKILL`. `sync.Once`
+   prevents double teardown.
+
+### Path Resolution (mirrors shim pattern)
+
+1. Explicit `--doom-capture` flag (if provided)
+2. `LOOM_DOOM_CAPTURE` environment variable
+3. `./doom-capture` in CWD
+4. Embedded binary (extracted on first use)
+
+---
+
+## 5. C Helper (`loomdoom_capture.c`)
+
+Source: [`doom/capture/loomdoom_capture.c`](file:///home/uwe/projects/loom-games/doom/capture/loomdoom_capture.c)
+
+Built with: `gcc -O2 -Wall -Wextra -Werror -std=c11`
+
+SDL2 is loaded at runtime via `dlopen("libSDL2-2.0.so.0", RTLD_LAZY)` — no compile-time
+SDL2 dev headers required. Symbols are resolved with `dlsym` before `SDL_Init`.
+
+Key behaviors:
+
+| Event | Action |
+| :--- | :--- |
+| `SDL_KEYDOWN` / `SDL_KEYUP` | Written verbatim to SHM ring |
+| `SDL_MOUSEMOTION` | Written as `SDL_MOUSEMOTION` with `xrel`/`yrel` |
+| `SDL_MOUSEBUTTONDOWN/UP` | Written verbatim to SHM ring |
+| `SDL_WINDOWEVENT_FOCUS_LOST` | Synthetic key-up for every currently held key |
+| `Esc` or `M` key | Releases grab; `SDL_SetRelativeMouseMode(0)`, restores cursor |
+| `F10` or `Ctrl-Q` | Calls `SDL_Quit()` and exits with code 0 |
+
+---
+
+## 6. Compile & Embed
+
+```makefile
+DOOM_CAPTURE    := doom-capture
+INTERNAL_CAPTURE := internal/doom/doom-capture
+
+$(DOOM_CAPTURE): doom/capture/loomdoom_capture.c
+	gcc -O2 -Wall -Wextra -Werror -std=c11 -o $@ $<
+
+$(INTERNAL_CAPTURE): $(DOOM_CAPTURE)
+	cp $(DOOM_CAPTURE) $(INTERNAL_CAPTURE)
+```
+
+Run `make doom-shim` (which rebuilds both the shim and capture binary) after editing
+`loomdoom_capture.c`. The compiled binary is committed to `internal/doom/doom-capture`
+and embedded at build time, so end-users need no C toolchain.
+
+---
+
+## 7. Grab Hotkeys
+
+| Key | Effect |
+| :--- | :--- |
+| `Esc` | Release grab; cursor visible; press any key to re-grab |
+| `M` | Same as Esc — toggle |
+| `F10` | Quit capture helper → session ends |
+| `Ctrl-Q` | Same as F10 |
+
+---
+
+## 8. Wayland vs. X11 Notes
+
+`SDL_SetRelativeMouseMode(1)` is the single cross-platform API call that:
+- On **Wayland/GNOME**: triggers `zwp_pointer_constraints_v1` (pointer lock) — cursor is
+  hidden and confined to the surface by the compositor.
+- On **X11**: calls `XGrabPointer` — cursor is hidden and confined to the SDL window.
+
+The 16×16 transparent borderless window is never visible to the user; it exists only to
+provide a valid `wl_surface` or X11 window handle for the grab protocol.
+
+The grab surface approach is tested and confirmed working on:
+- Fedora 40 + GNOME 46 (Wayland, `wayland-0`)
+- Ubuntu 24.04 (X11 fallback via XWayland)
+
+---
+
+## 9. Research Notes
+
+The following alternatives were evaluated and ruled out during the design phase:
+
+### `evdev` / `libevdev`
+- Reads from `/dev/input/event*` kernel device nodes.
+- **Pros**: kernel-level, distro-independent, true raw events.
+- **Cons**: requires `root` or `input` group; device node enumeration is fragile;
+  does not interact with the compositor cursor stack.
+
+### Wayland `libei` / XDG InputCapture Portal
+- D-Bus portal (`org.freedesktop.portal.InputCapture`) + `libei` for event stream.
+- **Pros**: Wayland-native, compositor-endorsed.
+- **Cons**: portal-gated (requires user approval dialog); only available on Wayland;
+  unstable API on Fedora 40 / GNOME 46 at time of research; no X11 fallback.
+
+### Chosen: SDL2 Grab Surface
+- Transparent 16×16 SDL borderless window + `SDL_SetRelativeMouseMode`.
+- **Pros**: works on both Wayland and X11; no permissions needed; SDL2 already present;
+  cursor hidden at compositor level; clean release via hotkey.
+- **Cons**: visible window in `wmctrl -l` (but invisible to user); requires a display
+  connection (cannot run in SSH-only headless).

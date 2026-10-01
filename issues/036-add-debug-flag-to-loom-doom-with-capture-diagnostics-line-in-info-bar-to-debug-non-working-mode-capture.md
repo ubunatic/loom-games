@@ -147,3 +147,20 @@ click: yes. Mouse: no, terminal cursor visible. Trace: focus + ENTER after 12 ms
 1x1 ok; 50 ms later LEAVE (then a stray ENTER), and 0 mouse motion events per second for the whole run. As
 predicted: after the shrink the pointer is no longer over the surface, GNOME moves pointer focus away, and the
 pointer lock ends. Keyboard focus survives the shrink. Shrinking is not viable for the mouse on native Wayland.
+
+**M5 X11 retry (user)**: `SDL_VIDEODRIVER=x11` (XWayland) did not help either.
+
+## 9. M6 — Canary: real transparency via SDL3
+Why M4 stayed opaque: Fedora 44 ships `sdl2-compat` (SDL2 API on top of SDL3, `libSDL2-2.0.so.0` 2.32.72) and
+SDL3 3.4.16. SDL3 only composites alpha for windows created with `SDL_WINDOW_TRANSPARENT`; the SDL2 API has no
+such flag and sdl2-compat has no transparency hint (its binary has no "transparen" string). If a transparent
+fullscreen surface works, the pointer stays over it, so the lock should persist without shrinking.
+- Behind opt-in env `LOOM_DOOM_CAPTURE_SDL3=1` (default path unchanged): dlopen `libSDL3.so.0` directly, create
+  a borderless fullscreen window with `SDL_WINDOW_TRANSPARENT`, fill it with a faint tint (e.g. magenta alpha
+  ~0x20, so it is visibly see-through, not invisible), present, raise, enable relative mouse mode.
+- Brief canary: trace only (video driver, window flags, surface format, SDL errors, per-second key and mouse
+  motion counts, LEAVE/FOCUS events). Forwarding input to the ring is not required in this milestone.
+- Exit on Escape or after 15 s, so the user cannot get stuck behind a fullscreen window.
+- Pin SDL3 constants against upstream SDL3 headers (test or `_Static_assert`) like M3 did for SDL2.
+- Live acceptance (user): the terminal is visible through the tint, the cursor is hidden, and the trace shows
+  nonzero mouse motion without a click.

@@ -1,3 +1,3 @@
-package loom-games
+package loomgames
 
 var Version = "0.1.1"

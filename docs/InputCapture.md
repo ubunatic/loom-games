@@ -1,7 +1,7 @@
 # Input Capture Architecture — `loom-doom --mode capture`
 
 `loom-doom --mode capture` replaces the terminal-based SGR/keyboard translator with a
-transparent SDL2 grab surface that captures raw OS-level key and mouse events. This mode
+small visible SDL2 grab surface that captures raw OS-level key and mouse events. This mode
 delivers sub-frame latency, true key-up events (solving the synthetic-release limitation of
 terminal input), and sub-pixel mouse delta accuracy — all without requiring `root`,
 `/dev/input` access, or exotic kernel drivers.
@@ -19,7 +19,7 @@ terminal input), and sub-pixel mouse delta accuracy — all without requiring `r
 | Root / `/dev/input` | Not needed | Not needed |
 | Wayland / X11 | Works | Works (SDL2 abstracts both) |
 
-The hidden-grab-surface approach was chosen over two alternatives:
+The small-grab-surface approach was chosen over two alternatives:
 
 - **evdev (`/dev/input/event*`)** — requires `root` or `input` group membership; brittle
   device enumeration across distros; does not hide the OS cursor.
@@ -37,7 +37,7 @@ Terminal (Tilix / Foot)
               ├── createInputQueue()     → /dev/shm/loom_doom_input_*  (SHM ring)
               ├── StartGrabCapture()     → doom-capture process
               │     [doom/capture/loomdoom_capture.c]
-              │       ├── Creates 16×16 transparent borderless SDL window
+              │       ├── Creates 32×32 visible borderless SDL window and requests focus
               │       ├── SDL_ShowCursor(0) + SDL_SetRelativeMouseMode(1)
               │       │     Wayland: zwp_pointer_constraints hides OS cursor
               │       │     X11:     XGrabPointer hides OS cursor
@@ -172,8 +172,9 @@ and embedded at build time, so end-users need no C toolchain.
   hidden and confined to the surface by the compositor.
 - On **X11**: calls `XGrabPointer` — cursor is hidden and confined to the SDL window.
 
-The 16×16 transparent borderless window is never visible to the user; it exists only to
-provide a valid `wl_surface` or X11 window handle for the grab protocol.
+The 32×32 borderless window is intentionally visible so Wayland compositors can focus it.
+The helper raises the window and explicitly requests input focus; a compositor may still
+deny activation, in which case the info bar reports `focus no` and SDL's focus error.
 
 The grab surface approach is tested and confirmed working on:
 - Fedora 40 + GNOME 46 (Wayland, `wayland-0`)

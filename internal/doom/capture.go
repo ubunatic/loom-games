@@ -39,6 +39,17 @@ func (d *CaptureDiagnostics) markRunning(running bool, err error) {
 	}
 }
 
+func (d *CaptureDiagnostics) failed() bool {
+	d.mu.RLock()
+	failed := d.lastError != ""
+	d.mu.RUnlock()
+	if failed {
+		return true
+	}
+	_, _, _, lastError := d.queue.captureStatus()
+	return lastError != ""
+}
+
 func (d *CaptureDiagnostics) line() string {
 	d.mu.RLock()
 	running, lastError := d.running, d.lastError

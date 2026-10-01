@@ -54,6 +54,9 @@ func RunSession(ctx context.Context, runner Runner, renderer Renderer, fps int) 
 			stopCapture, _, err := startGrabCaptureWithCmd(ctx, path, cancel, captureDiagnostics)
 			if err != nil {
 				captureDiagnostics.markRunning(false, err)
+				if !renderer.Debug {
+					return err
+				}
 			} else {
 				defer func() { result = errors.Join(result, stopCapture()) }()
 			}

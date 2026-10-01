@@ -71,6 +71,14 @@ func TestEnsureCapturePath(t *testing.T) {
 	}
 }
 
+func TestCaptureStartupFailureReturnsWithoutDebug(t *testing.T) {
+	t.Setenv("LOOM_DOOM_CAPTURE", filepath.Join(t.TempDir(), "missing-doom-capture"))
+	err := RunSession(context.Background(), Runner{Mode: "capture"}, Renderer{}, 35)
+	if err == nil || !strings.Contains(err.Error(), "capture helper") {
+		t.Fatalf("RunSession error = %v, want capture helper startup error", err)
+	}
+}
+
 func TestStartGrabCaptureLifecycle(t *testing.T) {
 	if os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" {
 		t.Skip("skipping graphical grab capture test in headless environment")

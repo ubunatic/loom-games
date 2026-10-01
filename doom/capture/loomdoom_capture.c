@@ -39,6 +39,7 @@ _Static_assert(sizeof(input_ring) == INPUT_BYTES, "input ring ABI");
 enum {
     SDL_INIT_VIDEO = 0x00000020u,
     SDL_INIT_EVENTS = 0x00004000u,
+    SDL_WINDOW_SHOWN = 0x00000004u,
     SDL_WINDOW_BORDERLESS = 0x00000010u,
     SDL_WINDOW_INPUT_FOCUS = 0x00000200u,
     SDL_WINDOW_ALWAYS_ON_TOP = 0x00008000u,
@@ -66,13 +67,13 @@ typedef int (*sdl_init_fn)(uint32_t);
 typedef void (*sdl_quit_fn)(void);
 typedef SDL_Window *(*sdl_create_window_fn)(const char *, int, int, int, int, uint32_t);
 typedef void (*sdl_destroy_window_fn)(SDL_Window *);
-typedef int (*sdl_set_window_opacity_fn)(SDL_Window *, float);
 typedef void (*sdl_set_window_grab_fn)(SDL_Window *, SDL_bool);
 typedef int (*sdl_show_cursor_fn)(int);
 typedef int (*sdl_set_relative_mouse_mode_fn)(SDL_bool);
 typedef int (*sdl_poll_event_fn)(SDL_Event *);
 typedef void (*sdl_delay_fn)(uint32_t);
 typedef void (*sdl_raise_window_fn)(SDL_Window *);
+typedef int (*sdl_set_window_input_focus_fn)(SDL_Window *);
 typedef uint32_t (*sdl_get_window_flags_fn)(SDL_Window *);
 typedef const char *(*sdl_get_error_fn)(void);
 
@@ -177,13 +178,13 @@ int main(int argc, char **argv) {
     sdl_quit_fn quit_fn = (sdl_quit_fn)dlsym(sdl, "SDL_Quit");
     sdl_create_window_fn create_window_fn = (sdl_create_window_fn)dlsym(sdl, "SDL_CreateWindow");
     sdl_destroy_window_fn destroy_window_fn = (sdl_destroy_window_fn)dlsym(sdl, "SDL_DestroyWindow");
-    sdl_set_window_opacity_fn set_window_opacity_fn = (sdl_set_window_opacity_fn)dlsym(sdl, "SDL_SetWindowOpacity");
     sdl_set_window_grab_fn set_window_grab_fn = (sdl_set_window_grab_fn)dlsym(sdl, "SDL_SetWindowGrab");
     sdl_show_cursor_fn show_cursor_fn = (sdl_show_cursor_fn)dlsym(sdl, "SDL_ShowCursor");
     sdl_set_relative_mouse_mode_fn set_relative_mouse_mode_fn = (sdl_set_relative_mouse_mode_fn)dlsym(sdl, "SDL_SetRelativeMouseMode");
     sdl_poll_event_fn poll_event_fn = (sdl_poll_event_fn)dlsym(sdl, "SDL_PollEvent");
     sdl_delay_fn delay_fn = (sdl_delay_fn)dlsym(sdl, "SDL_Delay");
     sdl_raise_window_fn raise_window_fn = (sdl_raise_window_fn)dlsym(sdl, "SDL_RaiseWindow");
+    sdl_set_window_input_focus_fn set_window_input_focus_fn = (sdl_set_window_input_focus_fn)dlsym(sdl, "SDL_SetWindowInputFocus");
     sdl_get_window_flags_fn get_window_flags_fn = (sdl_get_window_flags_fn)dlsym(sdl, "SDL_GetWindowFlags");
     sdl_get_error_fn get_error_fn = (sdl_get_error_fn)dlsym(sdl, "SDL_GetError");
 
@@ -208,8 +209,8 @@ int main(int argc, char **argv) {
     SDL_Window *win = create_window_fn(
         "loom-doom capture surface",
         SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED,
-        16, 16,
-        SDL_WINDOW_BORDERLESS | SDL_WINDOW_INPUT_FOCUS | SDL_WINDOW_ALWAYS_ON_TOP
+        32, 32,
+        SDL_WINDOW_SHOWN | SDL_WINDOW_BORDERLESS | SDL_WINDOW_ALWAYS_ON_TOP
     );
 
     if (!win) {
@@ -222,11 +223,11 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    if (set_window_opacity_fn) {
-        set_window_opacity_fn(win, 0.0f);
-    }
     if (raise_window_fn) {
         raise_window_fn(win);
+    }
+    if (set_window_input_focus_fn && set_window_input_focus_fn(win) < 0) {
+        set_capture_error(ring, get_error_fn ? get_error_fn() : "SDL_SetWindowInputFocus failed");
     }
     if (set_window_grab_fn) {
         set_window_grab_fn(win, 1);
@@ -296,8 +297,8 @@ int main(int argc, char **argv) {
                             status &= ~STATUS_RELATIVE;
                             if (get_error_fn) set_capture_error(ring, get_error_fn());
                         }
-                        set_status(ring, status);
                     }
+                    set_status(ring, status);
                 }
                 continue;
             }

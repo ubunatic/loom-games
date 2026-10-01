@@ -85,6 +85,11 @@ func TestCaptureDiagnosticsInfoLine(t *testing.T) {
 	if !strings.Contains(line, "helper stopped") || !strings.Contains(line, "error: capture surface exited") {
 		t.Fatalf("failed helper not reported: %q", line)
 	}
+	state.info = false
+	rows = state.frameRows(frame, 160, 12, 35, time.Unix(1, 0))
+	if !strings.Contains(strings.Join(rows, "\n"), "error: capture surface exited") {
+		t.Fatalf("capture failure did not force the info bar on: %q", rows)
+	}
 }
 
 func TestRenderControlToggles(t *testing.T) {

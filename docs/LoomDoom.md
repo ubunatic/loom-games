@@ -116,8 +116,9 @@ Standard monospace terminal character cells have an approximate **$1:2$ width-to
 
 ## 6. Capture Mode (`--mode capture`)
 
-`loom-doom --mode capture` replaces the terminal SGR/keyboard translator with a transparent
-SDL2 grab surface (`doom-capture`) that captures raw OS-level key and mouse events.
+`loom-doom --mode capture` replaces the terminal SGR/keyboard translator with a small visible,
+borderless SDL2 grab surface (`doom-capture`) that requests input focus and captures raw OS-level
+key and mouse events. The surface must be visible for Wayland compositors to focus it.
 
 Benefits over terminal mode:
 

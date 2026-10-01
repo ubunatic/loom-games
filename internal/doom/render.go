@@ -461,7 +461,7 @@ func (s renderState) frameRows(frame Frame, cols, height, target int, now time.T
 	if rows > 0 && len(canvas) == 0 {
 		return nil
 	}
-	if s.info && height > 0 && cols > 0 {
+	if s.infoVisible() && height > 0 && cols > 0 {
 		lines := []string{s.infoLine(frame, cols, height, target, now)}
 		if cols < 260 && height > 2 {
 			telemetry, guide, _ := strings.Cut(lines[0], " | [r]")
@@ -480,7 +480,7 @@ func (s renderState) frameRows(frame Frame, cols, height, target int, now time.T
 
 // Keep the guide visible on ordinary terminals, leaving at least one image row.
 func (s renderState) statusHeight(cols, rows int) int {
-	if !s.info || cols <= 0 || rows <= 0 {
+	if !s.infoVisible() || cols <= 0 || rows <= 0 {
 		return 0
 	}
 	if cols < 260 && rows > 2 {
@@ -493,6 +493,10 @@ func (s renderState) statusHeight(cols, rows int) int {
 		return 2
 	}
 	return 1
+}
+
+func (s renderState) infoVisible() bool {
+	return s.info || s.capture != nil && s.capture.failed()
 }
 
 func (s renderState) infoLine(frame Frame, cols, rows, target int, now time.Time) string {

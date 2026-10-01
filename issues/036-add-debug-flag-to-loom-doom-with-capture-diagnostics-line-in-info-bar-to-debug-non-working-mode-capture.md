@@ -312,3 +312,14 @@ drop the `LOOM_DOOM_CAPTURE_SDL3=1` switch).
 **M10b Pre-Work / Required Refinements (user note)**: without `--debug`, the `i` info bar must not show the
 `capture: ...` line (and must not reserve a row for it). With `--debug` unchanged (line shown, info bar open at
 start). Add a render test for both cases.
+
+**M10 delivered (SDL3 default)**: commit `781d55e`. SDL3 path when `libSDL3.so.0` loads, SDL2 fallback otherwise;
+`LOOM_DOOM_CAPTURE_SDL3`, the M5 shrink path and the M4 opacity fallback removed (a test checks they stay gone);
+`m` checks the live backend before requesting a regrab; docs describe the final design.
+**M10b delivered (capture line only with --debug)**: commit `e7dffe8`, with a render test for both cases.
+`make test-q1` green (one stale help-text assertion fixed on the authorized rerun).
+
+**M10c Pre-Work (host review)**: `infoVisible()` (`render.go:507`) still opens the info bar on a capture failure
+without `--debug`, but M10b hides the capture line there, so the bar opens with no reason shown. Without
+`--debug`, a failed capture should show its error line (errors are not debug output); healthy diagnostics stay
+debug-only. Extend the render test.

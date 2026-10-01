@@ -90,3 +90,18 @@ The approach decides the design of all of these, so it is probed first (`docs/Ca
    on palette index or a tolerance, not exact RGBA, and say which in the report.
 3. Menu detection only checks the main-menu logo `M_DOOM`; note in the report which menus/screens it misses.
 4. Then M3 report as planned, with the real-frame numbers from the host's harness run, not the stand-ins.
+- M3 pre-work delivered (`092e2ff`, ground-truth harness and palette-tolerant matching). Host ran
+  `probes/041/ground-truth.sh -samples 60`: frames are now native full width (geometry fixed by the runner config).
+  Scores: status bar 30/47 same-tic, health 0/17, ammo 0/17. Breakdown of the 18 in-game pairs: 12 are the screen
+  melt (wipe) from title into the level (tic stuck at 171, frame still shows the title melting), the rest are
+  normal E1M1 frames that the matcher still rejects with "no status bar". Example committed as a fixture:
+  `probes/041/probe-b/testdata/real-e1m1-h100-a50.png` (hook: health 100, ammo 50; the picture clearly shows
+  the status bar with 50 / 100%), plus `real-title.png`.
+
+### M3 Pre-Work Round 2
+1. Unit test first: `real-e1m1-h100-a50.png` must give status bar true, health 100, ammo 50; `real-title.png`
+   no status bar. Find why STBAR scores below the threshold on a real frame (overdrawn parts: numbers, face,
+   arms panel, ammo table; or a color/offset mismatch) and fix the matcher, not the threshold alone.
+2. Harness: run long enough to reach several demo levels (e.g. 3-4 min, sample every ~2 s, default -samples
+   accordingly), and mark wipe frames (state tic unchanged across consecutive samples while game_state changed)
+   so the scorer reports them separately.

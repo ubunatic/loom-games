@@ -289,3 +289,6 @@ additively as a magenta glow.
 
 **M9b Pre-Work / Required Refinements**: fill with RGB 0,0,0 when alpha is 0; for `LOOM_DOOM_CAPTURE_TINT=1`
 premultiply the color (RGB * alpha / 255). Add a test pinning that the untinted fill is all zero.
+
+**M9b delivered (premultiplied fill)**: commit `bda9773`. Untinted fill is pixel value 0; tint uses premultiplied
+RGB (alpha 0x20 gives 32,4,20). Test pins both. `make test-q1` green. Awaiting the user's live check.

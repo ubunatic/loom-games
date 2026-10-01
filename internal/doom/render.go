@@ -501,7 +501,7 @@ func (s renderState) statusHeight(cols, rows int) int {
 }
 
 func (s renderState) captureDiagnosticsVisible() bool {
-	return s.debug && s.capture != nil
+	return s.capture != nil && (s.debug || s.capture.failed())
 }
 
 func (s renderState) infoVisible() bool {

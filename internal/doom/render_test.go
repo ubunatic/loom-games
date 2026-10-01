@@ -105,6 +105,15 @@ func TestCaptureDiagnosticsInfoBarRequiresDebug(t *testing.T) {
 	if withoutDebug.statusHeight(160, 12) != plain.statusHeight(160, 12) {
 		t.Fatalf("capture row reserved without --debug: got status height %d, baseline %d", withoutDebug.statusHeight(160, 12), plain.statusHeight(160, 12))
 	}
+	withoutDebug.info = false
+	diagnostics.markRunning(false, errors.New("capture helper failed to start: SDL_Init failed"))
+	failedRows := withoutDebug.frameRows(frame, 160, 12, 35, time.Unix(1, 0))
+	if !strings.Contains(strings.Join(failedRows, "\n"), "error: capture helper failed to start: SDL_Init failed") {
+		t.Fatalf("capture failure not shown without --debug: %q", failedRows)
+	}
+	if !withoutDebug.infoVisible() || withoutDebug.statusHeight(160, 12) == 0 {
+		t.Fatal("capture failure did not open the info bar and reserve its diagnostic line")
+	}
 	withDebug := renderState{debug: true, info: true, capture: diagnostics}
 	withDebugRows := withDebug.frameRows(frame, 160, 12, 35, time.Unix(1, 0))
 	if !strings.Contains(strings.Join(withDebugRows, "\n"), "capture: backend starting") {

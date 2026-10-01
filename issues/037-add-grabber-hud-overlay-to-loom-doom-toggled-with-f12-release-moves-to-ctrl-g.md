@@ -1,6 +1,6 @@
 # 037 — Add grabber HUD overlay to loom-doom, toggled with F12, release moves to Ctrl+G
 
-**Status**: Open
+**Status**: Closed — HUD overlay works live: F12 toggles it in the terminal and while grabbed (not forwarded to Doom), Ctrl+G releases the grab, rows show grab state, FPS, frame-time sparkline (0-200 ms), key/mouse rates, LAT and terminal info; small-terminal fallback; user-verified. See-through background deferred to 038.
 **Priority**: P2 (Medium)
 **Severity**: Minor
 **Category**: Feature

@@ -255,3 +255,23 @@ default (`LOOM_DOOM_CAPTURE_TINT=1` for the tint), trace counter deltas fixed, f
 F10/Ctrl+Q hides the SDL3 surface and stops relative mode; `m` in the TUI writes a regrab request into the new
 SHM header word at offset 20 (error text moved to 24..63, still inside the 64-byte header). `m` keeps its old
 TUI meaning outside the SDL3 capture path. `make test-q1` green.
+
+**M8 live result (user, GNOME Wayland)**: the fullscreen grabber is opaque (alpha 0 presented at 3072x1728 per
+trace, so GNOME does not composite transparency for fullscreen-state windows). Ctrl+Q/F10 in the grabber hides it
+but leaves the app running; the user expects Ctrl+Q/F10 to quit like `q`/F10 in the terminal do. `m` in the
+terminal reopens the (opaque) grabber, so the regrab request works. Note: the M8 ticket text wrongly called
+Ctrl+Q/F10 the "release" keys; they are quit keys.
+
+## 12. M9 — Windowed fullscreen, quit keys quit, release on focus loss
+- Do not use the fullscreen window state. Create a borderless `SDL_WINDOW_TRANSPARENT` window sized to the
+  display bounds (`SDL_GetDisplayBounds`; try `SDL_MaximizeWindow` too if bounds alone leave gaps) — "windowed
+  fullscreen". Trace final position/size; keep re-present on resize/expose. Same on regrab.
+- Ctrl+Q / F10 in the grabber quit the whole app, same as `q` / F10 in the terminal (clean helper exit and session
+  cancel, terminal restored).
+- Release: on FOCUS_LOST (Alt-Tab, Super, clicking elsewhere) hide the window and stop relative mode, so the
+  invisible surface never blocks other apps; plus an explicit release key F12 in the grabber. `m` in the terminal
+  regrabs (unchanged). Update the info line hint and help text (`m` grab, F12 release, Ctrl+Q/F10 quit).
+- Trace startup focus events so a spurious early FOCUS_LOST is visible; if one occurs before the first
+  FOCUS_GAINED, ignore it.
+- Live acceptance (user): nothing visible, keys and mouse work at once; F12 or Alt-Tab releases and other windows
+  take clicks; `m` regrabs; Ctrl+Q/F10 quit the app.

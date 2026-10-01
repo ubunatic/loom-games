@@ -92,3 +92,10 @@ but no surface was ever presented; it now fills and presents a magenta 32x32 sur
 hand-written SDL2 constants, event size and field offsets match upstream SDL2 headers (now pinned by a test
 and `_Static_assert`s). H3 open. Opt-in trace: `LOOM_DOOM_CAPTURE_TRACE=<file>` logs the video driver, window
 flags, surface presentation and raw events. `make test-q1` green. Awaiting the user's live check with trace.
+
+**M3 live result (user, GNOME Wayland)**: magenta square visible; trace shows `video_driver=wayland` (H3
+answered) and SHOWN, EXPOSED, FOCUS_GAINED at start. Status at start `focus yes | keys 0 | mouse 0`; after
+clicking the square `keys 6 | mouse 312` and everything works. Remaining gap: before the click the pointer is
+not locked (terminal text cursor still shows), and a click on the terminal takes focus away from the surface.
+Cause: Wayland pointer lock (`zwp_pointer_constraints`) only engages while the pointer is over the locking
+surface, and clients cannot move the pointer, so a 32x32 window needs a click.

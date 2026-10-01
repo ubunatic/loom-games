@@ -1,6 +1,6 @@
 # 036 — Add --debug flag to loom-doom with capture diagnostics line in info bar to debug non-working --mode capture
 
-**Status**: Draft
+**Status**: Open
 **Priority**: P1 (High)
 **Severity**: Major
 **Category**: Bug

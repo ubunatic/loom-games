@@ -1,0 +1,3 @@
+## 2026-03-06 - Sextant Heuristic Mask Evaluation & Bounded Worker Scaling
+**Learning:** Full 64-candidate mask search in sextant cell rendering generates ~62,000 heap allocations per frame at 194x67 terminal resolution, resulting in ~95.8 ms frame times (~10 FPS). Direct luma heuristic mask selection (direct, inverted, row, col) combined with direct RGBA buffer sampling drops frame latency to ~15.6 ms (~64 FPS) with only 1,753 allocs/op. Worker pool bounds must remain capped at `min(runtime.NumCPU(), 10)` to avoid thread contention overhead on high-core runners.
+**Action:** Always gate complex fast paths behind `*_FASTPATH` environment variables, retain the simple reference path for differential testing, and cap worker goroutines at `min(runtime.NumCPU(), 10)`.

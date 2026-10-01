@@ -4,11 +4,15 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/color"
 	"io"
 	"math"
+	"math/bits"
 	"os"
+	"runtime"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -245,7 +249,11 @@ func renderRows(frame Frame, cols, rows int, mode RenderMode, v viewport, palett
 	case RenderQuad:
 		grid, err = quadblock.RenderToGrid(img, 0, quadblock.Options{})
 	case "", RenderSix:
-		grid, err = sextant.RenderToGrid(img, 0, sextant.Options{})
+		if os.Getenv("LOOM_DOOM_FASTPATH") != "0" {
+			grid = renderSextantFast(img)
+		} else {
+			grid, err = sextant.RenderToGrid(img, 0, sextant.Options{})
+		}
 	default:
 		return nil
 	}
@@ -868,4 +876,310 @@ func WriteFrame(out io.Writer, frame Frame, cols, rows int, mode RenderMode) err
 		}
 	}
 	return nil
+}
+
+var fastSextantRunes [64]rune
+var fastSextantOnce sync.Once
+
+func initFastSextantRunes() {
+	names := []string{
+		"1", "2", "12", "3", "13", "23", "123",
+		"4", "14", "24", "124", "34", "134", "234", "1234",
+		"5", "15", "25", "125", "35", "235", "1235",
+		"45", "145", "245", "1245", "345", "1345", "2345", "12345",
+		"6", "16", "26", "126", "36", "136", "236", "1236",
+		"46", "146", "1246", "346", "1346", "2346", "12346",
+		"56", "156", "256", "1256", "356", "1356", "2356", "12356",
+		"456", "1456", "2456", "12456", "3456", "13456", "23456",
+	}
+	next := rune(0x1FB00)
+	for _, name := range names {
+		var bits uint8
+		for _, r := range name {
+			if r >= '1' && r <= '6' {
+				digit := int(r - '0')
+				bits |= 1 << uint(6-digit)
+			}
+		}
+		fastSextantRunes[bits] = next
+		next++
+	}
+	fastSextantRunes[0b101010] = '▌'
+	fastSextantRunes[0b010101] = '▐'
+	fastSextantRunes[0] = ' '
+	fastSextantRunes[0b111111] = ' '
+}
+
+func renderSextantFast(img *image.RGBA) *core.Grid {
+	fastSextantOnce.Do(initFastSextantRunes)
+	b := img.Bounds()
+	dx, dy := b.Dx(), b.Dy()
+	colCount := (dx + 1) / 2
+	rowCount := (dy + 2) / 3
+	if colCount <= 0 || rowCount <= 0 {
+		return &core.Grid{Width: colCount, Height: rowCount, Cells: [][]core.Cell{}}
+	}
+
+	cells := make([][]core.Cell, rowCount)
+	for r := range cells {
+		cells[r] = make([]core.Cell, colCount)
+	}
+
+	workerN := min(runtime.NumCPU(), 10)
+	if workerN > rowCount {
+		workerN = rowCount
+	}
+	if workerN < 1 {
+		workerN = 1
+	}
+
+	var wg sync.WaitGroup
+	rowsPerWorker := (rowCount + workerN - 1) / workerN
+
+	for w := 0; w < workerN; w++ {
+		startRow := w * rowsPerWorker
+		endRow := min(rowCount, startRow+rowsPerWorker)
+		if startRow >= endRow {
+			continue
+		}
+		wg.Add(1)
+		go func(rStart, rEnd int) {
+			defer wg.Done()
+			stride := img.Stride
+			pix := img.Pix
+			minX, minY := b.Min.X, b.Min.Y
+
+			for r := rStart; r < rEnd; r++ {
+				y0 := minY + r*3
+				rowCells := cells[r]
+
+				for c := 0; c < colCount; c++ {
+					x0 := minX + c*2
+
+					// Sample 6 pixels directly from img.RGBA
+					var p [6][4]byte
+					var totalR, totalG, totalB, totalLuma int
+
+					for subY := 0; subY < 3; subY++ {
+						yy := y0 + subY
+						if yy >= b.Max.Y {
+							yy = b.Max.Y - 1
+						}
+						rowOff := yy * stride
+						for subX := 0; subX < 2; subX++ {
+							xx := x0 + subX
+							if xx >= b.Max.X {
+								xx = b.Max.X - 1
+							}
+							idx := subY*2 + subX
+							off := rowOff + xx*4
+							rVal := pix[off]
+							gVal := pix[off+1]
+							bVal := pix[off+2]
+							aVal := pix[off+3]
+							p[idx] = [4]byte{rVal, gVal, bVal, aVal}
+
+							if aVal != 0 {
+								totalR += int(rVal)
+								totalG += int(gVal)
+								totalB += int(bVal)
+								totalLuma += (299*int(rVal) + 587*int(gVal) + 114*int(bVal)) / 1000
+							}
+						}
+					}
+
+					cellC := evalFastSextantCell(p, totalR, totalG, totalB, totalLuma)
+					rowCells[c] = cellC
+				}
+			}
+		}(startRow, endRow)
+	}
+
+	wg.Wait()
+
+	return &core.Grid{
+		Width:  colCount,
+		Height: rowCount,
+		Cells:  cells,
+	}
+}
+
+var bitForIdxTable = [6]uint8{1 << 5, 1 << 4, 1 << 3, 1 << 2, 1 << 1, 1 << 0}
+
+func evalFastSextantCell(p [6][4]byte, totalR, totalG, totalB, totalLuma int) core.Cell {
+	var opaque int
+	for i := 0; i < 6; i++ {
+		if p[i][3] != 0 {
+			opaque++
+		}
+	}
+	if opaque == 0 {
+		return core.Cell{Ch: ' ', Transparent: true}
+	}
+
+	meanLuma := totalLuma / opaque
+
+	var directMask uint8
+	var rowMask uint8
+	var colMask uint8
+
+	// Compute direct luma mask
+	for i := 0; i < 6; i++ {
+		if p[i][3] != 0 {
+			luma := (299*int(p[i][0]) + 587*int(p[i][1]) + 114*int(p[i][2])) / 1000
+			if luma >= meanLuma {
+				directMask |= bitForIdxTable[i]
+			}
+		}
+	}
+
+	// Compute row mask
+	var rowSums [3]int
+	var rowCounts [3]int
+	for i := 0; i < 6; i++ {
+		if p[i][3] != 0 {
+			rIdx := i / 2
+			rowSums[rIdx] += (299*int(p[i][0]) + 587*int(p[i][1]) + 114*int(p[i][2])) / 1000
+			rowCounts[rIdx]++
+		}
+	}
+	for rIdx := 0; rIdx < 3; rIdx++ {
+		if rowCounts[rIdx] > 0 && rowSums[rIdx]/rowCounts[rIdx] >= meanLuma {
+			if rIdx == 0 {
+				rowMask |= (1 << 5) | (1 << 4)
+			} else if rIdx == 1 {
+				rowMask |= (1 << 3) | (1 << 2)
+			} else {
+				rowMask |= (1 << 1) | (1 << 0)
+			}
+		}
+	}
+
+	// Compute col mask
+	var colSums [2]int
+	var colCounts [2]int
+	for i := 0; i < 6; i++ {
+		if p[i][3] != 0 {
+			cIdx := i % 2
+			colSums[cIdx] += (299*int(p[i][0]) + 587*int(p[i][1]) + 114*int(p[i][2])) / 1000
+			colCounts[cIdx]++
+		}
+	}
+	for cIdx := 0; cIdx < 2; cIdx++ {
+		if colCounts[cIdx] > 0 && colSums[cIdx]/colCounts[cIdx] >= meanLuma {
+			if cIdx == 0 {
+				colMask |= (1 << 5) | (1 << 3) | (1 << 1)
+			} else {
+				colMask |= (1 << 4) | (1 << 2) | (1 << 0)
+			}
+		}
+	}
+
+	// Candidates array
+	candidates := [8]uint8{
+		directMask & 0b111111,
+		(^directMask) & 0b111111,
+		rowMask & 0b111111,
+		(^rowMask) & 0b111111,
+		colMask & 0b111111,
+		(^colMask) & 0b111111,
+		0,
+		0b111111,
+	}
+
+	bestScore := 1 << 30
+	var bestCell core.Cell
+	var bestMask uint8
+	var bestOverlap int
+	var bestOnes int
+
+	for _, mask := range candidates {
+		var fgR, fgG, fgB, fgN int
+		var bgR, bgG, bgB, bgN int
+
+		for i := 0; i < 6; i++ {
+			if p[i][3] == 0 {
+				continue
+			}
+			if mask&bitForIdxTable[i] != 0 {
+				fgR += int(p[i][0])
+				fgG += int(p[i][1])
+				fgB += int(p[i][2])
+				fgN++
+			} else {
+				bgR += int(p[i][0])
+				bgG += int(p[i][1])
+				bgB += int(p[i][2])
+				bgN++
+			}
+		}
+
+		var fgColor, bgColor color.RGBA
+		if fgN > 0 {
+			fgColor = color.RGBA{R: byte(fgR / fgN), G: byte(fgG / fgN), B: byte(fgB / fgN), A: 255}
+		}
+		if bgN > 0 {
+			bgColor = color.RGBA{R: byte(bgR / bgN), G: byte(bgG / bgN), B: byte(bgB / bgN), A: 255}
+		}
+
+		score := 0
+		for i := 0; i < 6; i++ {
+			if p[i][3] == 0 {
+				// Transparent overpaint check
+				if bgN > 0 || (fgN > 0 && mask&bitForIdxTable[i] != 0) {
+					score += 1 << 24
+				}
+				continue
+			}
+			var target color.RGBA
+			if mask&bitForIdxTable[i] != 0 {
+				target = fgColor
+			} else {
+				target = bgColor
+			}
+			dr := int(p[i][0]) - int(target.R)
+			dg := int(p[i][1]) - int(target.G)
+			db := int(p[i][2]) - int(target.B)
+			score += dr*dr + dg*dg + db*db
+		}
+
+		ch := fastSextantRunes[mask]
+		hasFg := fgN > 0 && fgColor.A != 0
+		hasBg := bgN > 0 && bgColor.A != 0
+
+		if mask == 0 || mask == 0b111111 {
+			ch = ' '
+			if mask == 0 && !hasBg && bgN > 0 {
+				hasBg = true
+			}
+			if mask == 0b111111 && !hasBg && fgN > 0 {
+				bgColor = fgColor
+				hasBg = true
+			}
+		}
+
+		cell := core.Cell{
+			Ch:    ch,
+			Fg:    fgColor,
+			Bg:    bgColor,
+			HasFg: hasFg,
+			HasBg: hasBg,
+		}
+
+		overlap := bits.OnesCount8(mask & directMask)
+		ones := bits.OnesCount8(mask)
+
+		if score < bestScore ||
+			(score == bestScore && overlap > bestOverlap) ||
+			(score == bestScore && overlap == bestOverlap && ones > bestOnes) {
+			bestScore = score
+			bestCell = cell
+			bestMask = mask
+			bestOverlap = overlap
+			bestOnes = ones
+		}
+	}
+
+	_ = bestMask
+	return bestCell
 }

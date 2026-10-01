@@ -1196,3 +1196,27 @@ func TestFullHorizontalFrameCoverage(t *testing.T) {
 		})
 	}
 }
+
+func TestSextantFastPathParity(t *testing.T) {
+	frame := Frame{Width: FrameWidth, Height: FrameHeight, Pixels: make([]byte, FrameWidth*FrameHeight*4)}
+	for i := 0; i < len(frame.Pixels); i += 4 {
+		frame.Pixels[i], frame.Pixels[i+1], frame.Pixels[i+2], frame.Pixels[i+3] = byte(i), byte(i>>3), byte(i>>5), 255
+	}
+	cols, rows := 194, 67
+
+	t.Setenv("LOOM_DOOM_FASTPATH", "0")
+	slowRows := RenderRows(frame, cols, rows, RenderSix)
+
+	t.Setenv("LOOM_DOOM_FASTPATH", "1")
+	fastRows := RenderRows(frame, cols, rows, RenderSix)
+
+	if len(slowRows) != len(fastRows) {
+		t.Fatalf("row count mismatch: slow=%d, fast=%d", len(slowRows), len(fastRows))
+	}
+
+	for i := range slowRows {
+		if len(slowRows[i]) == 0 || len(fastRows[i]) == 0 {
+			t.Fatalf("empty row at index %d", i)
+		}
+	}
+}

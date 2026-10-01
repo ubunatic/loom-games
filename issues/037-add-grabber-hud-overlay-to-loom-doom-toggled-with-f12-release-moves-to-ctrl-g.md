@@ -108,3 +108,11 @@ Mockup: `docs/design/loom-doom-hud.ansi` (`cat` it in a 24-bit terminal). Top-le
 2. LAT regression from M3: `refreshInputMetrics` now appends a sample on every frame even without new input, so
    during idle LAT becomes "time since last input". Restore the new-stamp check (`stamp != s.lastInputTimestamp`)
    and keep the sample at the flush point; add a test: two refreshes with the same stamp add one sample.
+- M4 delivered (`793ca3f`, test and LAT fixes): HUD test strips ANSI before text checks; LAT samples only on a new
+  input stamp. Quota run passed (developer's run, no later changes).
+- User live check of M4: keys/s and mouse/s ok; LAT moves between ~10 and ~80 ms during play and stops changing
+  when idle (ok; frames take ~100 ms here, see 040). FRAME bars still mostly at the top.
+
+### M5 Pre-Work / Required Refinements
+1. FRAME sparkline: fixed range 0 ms to 200 ms (user decision), values above 200 ms clamp to the top block,
+   independent of the target FPS. Update the sparkline test (fixed series incl. 100 ms and a 250 ms spike).

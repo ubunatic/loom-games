@@ -51,3 +51,18 @@ Mockup: `docs/design/loom-doom-hud.ansi` (`cat` it in a 24-bit terminal). Top-le
 - M2: grabber keys (F12 to HUD, Ctrl+G release), metrics wiring (FPS, frame times, input rates, latency), docs.
 - Live acceptance (user): HUD toggles with F12 in and out of grab, background shows the scene dimmed behind the
   text, values move plausibly, Ctrl+G releases.
+
+## 5. Progress
+- M1 delivered (`af4fbc1`, HUD overlay and terminal F12 toggle): renderer draws the HUD over the fresh frame with
+  per-cell averaged, x0.35 dimmed background (gray for non-truecolor modes), clips to the viewport, keeps the top
+  rows (GRAB, FPS first) on short terminals; F12 (CSI 24~, with modifiers) is parsed and not sent to Doom.
+  Host review: the host quota run failed in `go vet` (`render_test.go:119`: unknown field `Width` in `viewport`),
+  so no M1 test has passed yet.
+
+### M2 Pre-Work / Required Refinements
+1. Fix the `render_test.go` compile error (`viewport` field is `width`); the M2 quota run must cover the M1 tests.
+2. F12 is routed as private key byte 12, which is also the raw byte for Ctrl+L (form feed). A Ctrl+L from the
+   terminal would toggle the HUD. Use a non-colliding route (a dedicated method or a key value outside the byte
+   range the terminal can send) and add a test that raw 0x0C does not toggle the HUD.
+3. Match the mockup's colors: per-label colors (GRAB blue, FPS/FRAME amber, INPUT green, LAT pink, TERM violet),
+   light values, dim units/hint row. Currently only the first 5 columns get one label color.

@@ -135,3 +135,9 @@ This milestone is the canary only:
 - Keys must keep flowing regardless; mouse motion after the shrink is the open question.
 - Live acceptance (user): with the env var set, no click needed; after the shrink the terminal shows the game,
   Doom reacts to keys and mouse. Outcome decides whether to build the `m` toggle (M6) or keep a larger window.
+
+**M5 delivered (fullscreen-shrink canary)**: commit `2f35468`. With `LOOM_DOOM_CAPTURE_SHRINK=1` the helper
+opens fullscreen-desktop, waits up to 2 s for input + mouse focus (flags or FOCUS_GAINED + ENTER), re-enables
+relative mouse mode, leaves fullscreen, resizes to 1x1 and re-presents. Timestamped trace: phases, flags,
+events, per-second motion counts after the shrink. Native Wayland gives no global pointer position, so the
+display falls back to the primary one (traced). Default behaviour unchanged. `make test-q1` green.

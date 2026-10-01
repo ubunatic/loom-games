@@ -58,3 +58,11 @@ M2 tasks:
   (e.g. visible small/borderless window, `SDL_RaiseWindow`, `SDL_SetWindowInputFocus`, keyboard grab).
 - Live acceptance: `loom-doom --mode capture --debug` shows `focus yes`, and `keys`/`mouse` counters rise when
   the user presses keys and moves the mouse; Doom reacts. Record the actual display server used.
+
+**M2 delivered (capture surface focus)**: commit `d95f19b` (after loom bump `6bf8b18` unblocked `make check`).
+The capture window is now a visible 32x32 borderless always-on-top surface (opacity 0 removed, the
+state-only `SDL_WINDOW_INPUT_FOCUS` creation flag dropped), raised, with `SDL_SetWindowInputFocus`
+requested; a focus-request failure is written to the ring error. Without `--debug`, start failures abort
+with the error and runtime failures force the info bar on. `make test-q1` green.
+Review risk: Wayland compositors usually refuse programmatic focus; `SDL_SetWindowInputFocus` may report
+"not supported", and the user may have to click the surface once. Awaiting the user's live check.

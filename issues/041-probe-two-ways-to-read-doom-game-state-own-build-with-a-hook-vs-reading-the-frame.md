@@ -113,6 +113,25 @@ The approach decides the design of all of these, so it is probed first (`docs/Ca
   palette flashes on purpose (demos had damage but no score per flash).
 
 ### M3 Report (developer)
-Write the comparison table and recommendation into this section using the host numbers above and the M1 facts;
-state the gaps (wipe detection, menus/intermission untested for B, menu flag untested for A, key icons not scored)
-honestly. Leave the ticket open.
+
+#### Measured comparison
+
+| Measure | A — hooked Chocolate Doom build | B — native-frame recognition |
+| --- | --- | --- |
+| Values covered | Internal game state (level/intermission/finale/title-demo), menu-active flag, player availability, health, and selected-weapon ammo. The hook can be extended to armor, keys, weapons, and other internal values. | Visible status-bar presence, health, ammo, and key slots; current implementation detects the `M_DOOM` main-menu logo. It reads what is drawn, not hidden game state. |
+| Accuracy observed | The hook publishes values in a versioned seqlock block; the Go reader validates its ABI version and size. Host live checks observed level state with health 100/ammo 50 and changing health/ammo in demos. No paired accuracy rate was measured. | Host run: status bar 119/120 (99.2%); health 114/115 (99.1%); ammo 114/115 (99.1%). The single miss was a title-to-level screen melt: the hook already reported the new level while the captured frame still showed the wipe. The matcher correctly rejected that transitional picture, but the scorer counted it as a miss. |
+| Cost per frame/tic | Publishes once per 35 Hz game tic. The Go SHM reader's time and the hook's CPU cost were not benchmarked. | Earlier M2 benchmark: mean 207,717 ns/frame, 0 allocations, about 0.73% of the 28.6 ms budget at 35 FPS on an AMD Ryzen 5 PRO 5650U. This is a pre-round-2 baseline; the final palette-tolerant matcher was not rebenchmarked. |
+| Build and maintenance effort | Three builds took 21–22 seconds each, excluding the source download. The unstripped binary is 3,001,632 bytes (about 2.86 MiB). It needs a C/Autotools toolchain and SDL2 headers. Maintaining the source patch and rebuilding is required. Chocolate Doom is GPL-2-or-later, so distribution must satisfy its license and source obligations. | No game build or source patch. The matcher is inexpensive to run, but each game/HUD needs suitable templates, positions, and palette handling; changes to artwork or layout need maintenance. |
+| Reuse for other games | Low without porting the hook into each game's source or adding a game-specific integration. | Broader where a stable framebuffer and HUD templates are available, including games that cannot be rebuilt; recognition remains specific to each HUD/layout. |
+| Fit with the current embed path | The hooked build is a separate executable. It cannot replace `/usr/bin/chocolate-doom` by being embedded as `libloomdoom.so`; adopting it requires packaging the executable/runtime assets and changing the launcher. | Works with the existing frame SHM and shim, so it does not require replacing the game binary. |
+
+#### Limits and gaps
+
+- B's 120 samples covered 115 level frames and five title frames across roughly four minutes of attract demos. The wipe detector flagged zero transitions, including the missed screen melt at sample 78; wipe detection remains a known gap. The one miss makes the aggregate rates conservative for reading settled gameplay frames, but it must not be silently removed from the host result.
+- B's menu-over-game, intermission, and key-icon cases were only exercised with WAD-composed stand-ins. The host run did not score key slots or deliberately trigger palette flashes. Main-menu logo matching does not identify arbitrary menus, pause screens, or other overlays. Similar-looking frames cannot reveal whether the game is paused, in a particular hidden state, or has a different internal value behind the HUD.
+- A's menu flag was not exercised in a live session, and its host checks were sanity checks rather than a paired accuracy study. The current probe publishes only game state, menu-active, player availability, health, and ammo.
+- The M2 timing is not a benchmark of the final round-2 matcher; rerun the benchmark if the final per-frame cost is needed for a decision.
+
+#### Recommendation
+
+Use A as the authoritative source for Doom's internal state and values if the project accepts the GPL-2-or-later distribution terms and the separate executable/launcher work. Its values are exact at the source hook and it exposes state that pixels cannot provide. Keep B as a low-cost fallback for games that cannot be rebuilt, and as a possible visual cross-check. The host results show that B reads settled Doom HUD values well, but its transition handling and untested screens do not support treating it as a complete game-state interface. This is a recommendation for the user to decide; the ticket remains open.

@@ -36,6 +36,19 @@ Expanding Snake UI depth and controls.
 
 ---
 
+Doom game hooks and UI takeover (user roadmap 2026-10-01).
+
+- **Phase 1: hook into the game** ([041](../issues/041-probe-two-ways-to-read-doom-game-state-own-build-with-a-hook-vs-reading-the-frame.md), [042](../issues/042-detect-doom-game-state-active-ui-parts-and-their-values-and-show-them-on-an-extended-hud-page.md))
+  - *Theme*: Doom Game Hooks
+  - *Dependencies*: 041 picks the approach (own build with a hook vs frame recognition) for 042
+  - *Value*: loom-doom knows game state, active UI parts and their values each frame and shows them on the grab HUD.
+- **Phase 2: strangler takeover of the status bar** ([043](../issues/043-add-a-game-neutral-spec-format-for-replacing-game-ui-parts-with-tui-elements.md), [044](../issues/044-replace-the-doom-ammo-table-with-a-native-tui-element.md), [045](../issues/045-replace-the-doom-owned-weapons-panel-with-a-native-tui-element.md), [046](../issues/046-replace-the-doom-big-ammo-health-and-armor-numbers-with-native-tui-elements.md))
+  - *Theme*: Doom UI Takeover
+  - *Dependencies*: 042; 043 before 044-046
+  - *Value*: Doom's UI parts become native TUI elements, each configured in `spec/` (hook, geometry, presentation), game-neutral enough to move into loom/grab for other games.
+
+---
+
 ## Later
 
 Experimental rendering modes and expanded game titles.

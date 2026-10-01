@@ -184,3 +184,9 @@ SDL3; it is `SDL_SetWindowRelativeMouseMode(SDL_Window *, bool)`. All other load
 symbol by name, and tests SDL3 names against upstream headers. Host check: every SDL name in the embedded helper
 exists in the installed library it is meant for (SDL3-only names in libSDL3, the rest in libSDL2).
 `make test-q1` green. Awaiting the user's live re-run.
+
+**M6b live result (user, GNOME Wayland)**: transparency works: terminal visible through the faint tint, cursor
+hidden. Trace: SDL3 wayland, ARGB8888 alpha 0x20 presented, relative mode active, mouse motion 14/36/9 per
+second without a click. Open: window flags right after create show no fullscreen bit (0x40000010; Wayland
+fullscreen is asynchronous in SDL3, window requested at 1280x720); FOCUS_LOST + LEAVE 20 ms after start; keys 0;
+exit after ~5.5 s via "Escape/quit/signal" (the reason does not say which).

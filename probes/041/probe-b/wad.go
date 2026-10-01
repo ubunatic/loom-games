@@ -16,13 +16,15 @@ const (
 )
 
 type WAD struct {
-	data   []byte
-	lumps  map[string][]byte
-	colors color.Palette
+	data     []byte
+	lumps    map[string][]byte
+	colors   color.Palette
+	palettes []color.Palette
 }
 
 type Patch struct {
 	pixels     *image.RGBA
+	indices    *image.Gray
 	leftOffset int
 	topOffset  int
 }
@@ -55,10 +57,14 @@ func OpenWAD(path string) (*WAD, error) {
 	if !ok || len(palette) < 768 {
 		return nil, fmt.Errorf("WAD has no complete PLAYPAL palette")
 	}
-	wad.colors = make(color.Palette, 256)
-	for i := range wad.colors {
-		wad.colors[i] = color.RGBA{palette[i*3], palette[i*3+1], palette[i*3+2], 255}
+	for offset := 0; offset+768 <= len(palette); offset += 768 {
+		colors := make(color.Palette, 256)
+		for i := range colors {
+			colors[i] = color.RGBA{palette[offset+i*3], palette[offset+i*3+1], palette[offset+i*3+2], 255}
+		}
+		wad.palettes = append(wad.palettes, colors)
 	}
+	wad.colors = wad.palettes[0]
 	return wad, nil
 }
 
@@ -78,6 +84,7 @@ func (wad *WAD) patch(name string) (Patch, error) {
 		return Patch{}, fmt.Errorf("WAD %s has invalid patch dimensions %dx%d", name, width, height)
 	}
 	img := image.NewRGBA(image.Rect(0, 0, width, height))
+	indices := image.NewGray(image.Rect(0, 0, width, height))
 	for x := 0; x < width; x++ {
 		column := int(binary.LittleEndian.Uint32(data[8+x*4 : 12+x*4]))
 		if column < 8+width*4 || column >= len(data) {
@@ -105,13 +112,15 @@ func (wad *WAD) patch(name string) (Patch, error) {
 			previousTop = topDelta
 			for y := 0; y < length; y++ {
 				if topDelta+y < height {
-					img.Set(x, topDelta+y, wad.colors[data[offset+3+y]])
+					index := data[offset+3+y]
+					img.Set(x, topDelta+y, wad.colors[index])
+					indices.SetGray(x, topDelta+y, color.Gray{Y: index})
 				}
 			}
 			offset += length + 4
 		}
 	}
-	return Patch{pixels: img, leftOffset: left, topOffset: top}, nil
+	return Patch{pixels: img, indices: indices, leftOffset: left, topOffset: top}, nil
 }
 
 func (wad *WAD) requiredPatches(names ...string) (map[string]Patch, error) {

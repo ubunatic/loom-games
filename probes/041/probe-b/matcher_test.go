@@ -103,6 +103,27 @@ func TestMatcherFixtureErrorRate(t *testing.T) {
 	}
 }
 
+func TestPatchScoreRecognizesAlternateDoomPalette(t *testing.T) {
+	base := color.RGBA{R: 10, G: 20, B: 30, A: 255}
+	flashed := color.RGBA{R: 220, G: 40, B: 10, A: 255}
+	patch := Patch{pixels: image.NewRGBA(image.Rect(0, 0, 2, 2)), indices: image.NewGray(image.Rect(0, 0, 2, 2))}
+	frame := image.NewRGBA(image.Rect(0, 0, 2, 2))
+	basePalette := make(color.Palette, 256)
+	flashPalette := make(color.Palette, 256)
+	basePalette[7], flashPalette[7] = base, flashed
+	for y := 0; y < 2; y++ {
+		for x := 0; x < 2; x++ {
+			patch.pixels.SetRGBA(x, y, base)
+			patch.indices.SetGray(x, y, color.Gray{Y: 7})
+			frame.SetRGBA(x, y, flashed)
+		}
+	}
+	matcher := Matcher{palettes: []color.Palette{basePalette, flashPalette}}
+	if got := matcher.patchScore(frame, patch, 0, 0); got != 1 {
+		t.Fatalf("flash palette score = %.2f, want 1", got)
+	}
+}
+
 func BenchmarkRecognizeFrame(b *testing.B) {
 	home, err := os.UserHomeDir()
 	if err != nil {

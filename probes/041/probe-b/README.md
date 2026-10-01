@@ -57,8 +57,35 @@ digit, and key template comparisons on a WAD-composed 320×200 frame.
 
 Frame recognition can infer a title/intermission/menu overlay only from visible
 art. A menu logo can distinguish the vanilla main menu, while custom menus,
-altered patches, palette changes, partial overlays, and other WADs need different
-templates. The displayed health/ammo can also be stale in a paused or obscured
+altered patches, palette effects outside the WAD's PLAYPAL palettes, partial
+overlays, and other WADs need different templates. The displayed health/ammo can also be stale in a paused or obscured
 scene; the frame cannot expose exact internal game state or distinguish all
 hidden states. Real frame fixtures should be captured before drawing conclusions
 about those cases.
+
+## Host real-frame ground truth
+
+From the repository root, run `probes/041/ground-truth.sh`. This starts the
+hooked probe-A executable through `internal/doom.Runner` in terminal mode, so
+the game receives loom-doom's `-geometry 320x200 -nogui` arguments and private
+config with `aspect_ratio_correct 0` and `novert 0`. It adds `-nosound` and
+`-nomusic`, uses dummy SDL video/audio, unsets both display variables, and
+preloads the loom-doom shim. No player input is sent, so Chocolate Doom's
+attract demos run. Logs, paired samples, and frames go under ignored
+`probes/041/results/ground-truth/`.
+
+Defaults use the M1 build, `libloomdoom.so`, and
+`~/.local/share/games/doom/doom1.wad`. Optional arguments pass to the Go
+command, for example `-samples 60`, `-binary /path/to/chocolate-doom-hooked`,
+`-shim /path/to/libloomdoom.so`, or `-wad /path/to/doom1.wad`. `pairs.jsonl`
+stores both state snapshots around each copied PNG. Same-tic pairs are scored
+separately. Pairs whose state advances one tic during copying are reported as
+asynchronous and count as correct if recognition agrees with either boundary
+snapshot. Other racing samples are listed as skipped. The summary prints
+status-bar/game-state, health, and ammo accuracy for both groups. This command
+launches the game and is for the host to run.
+
+Matcher templates retain their PLAYPAL indices and compare against each
+palette in the WAD's PLAYPAL lump. A match requires RGB values to agree with
+the template indices under one palette, covering Doom damage, bonus, and
+radiation flashes without a broad color tolerance.

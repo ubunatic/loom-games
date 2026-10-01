@@ -3,6 +3,7 @@ package probeb
 import (
 	"fmt"
 	"image"
+	"image/color"
 )
 
 const (
@@ -24,10 +25,11 @@ type Matcher struct {
 	menu      Patch
 	digits    [10]Patch
 	keys      [6]Patch
+	palettes  []color.Palette
 }
 
 func NewMatcher(wad *WAD) (*Matcher, error) {
-	matcher := &Matcher{}
+	matcher := &Matcher{palettes: wad.palettes}
 	var err error
 	if matcher.statusbar, err = wad.patch("STBAR"); err != nil {
 		return nil, err
@@ -57,11 +59,11 @@ func (matcher *Matcher) Recognize(frame *image.RGBA) Result {
 		result.Reason = "frame is not 320x200"
 		return result
 	}
-	if patchScore(frame, matcher.menu, 94, 2) >= menuThreshold {
+	if matcher.patchScore(frame, matcher.menu, 94, 2) >= menuThreshold {
 		result.Reason = "menu overlay detected"
 		return result
 	}
-	if patchScore(frame, matcher.statusbar, 0, barTop) < barThreshold {
+	if matcher.patchScore(frame, matcher.statusbar, 0, barTop) < barThreshold {
 		result.Reason = "no status bar"
 		return result
 	}
@@ -70,7 +72,7 @@ func (matcher *Matcher) Recognize(frame *image.RGBA) Result {
 	result.Ammo = matcher.readNumber(frame, 44, 171)
 	for slot := range result.Keys {
 		for key := range matcher.keys {
-			if patchScore(frame, matcher.keys[key], 239, 171+slot*10) >= patchThreshold {
+			if matcher.patchScore(frame, matcher.keys[key], 239, 171+slot*10) >= patchThreshold {
 				result.Keys[slot] = true
 				break
 			}
@@ -86,7 +88,7 @@ func (matcher *Matcher) readNumber(frame *image.RGBA, x, y int) int {
 		bestScore := 0.0
 		bestDigit := -1
 		for digit, patch := range matcher.digits {
-			score := patchScore(frame, patch, x-14*(3-slot), y)
+			score := matcher.patchScore(frame, patch, x-14*(3-slot), y)
 			if score > bestScore {
 				bestScore, bestDigit = score, digit
 			}
@@ -107,12 +109,22 @@ func (matcher *Matcher) readNumber(frame *image.RGBA, x, y int) int {
 }
 
 func patchScore(frame *image.RGBA, patch Patch, x, y int) float64 {
+	return palettePatchScore(frame, patch, x, y, nil)
+}
+
+func (matcher *Matcher) patchScore(frame *image.RGBA, patch Patch, x, y int) float64 {
+	return palettePatchScore(frame, patch, x, y, matcher.palettes)
+}
+
+func palettePatchScore(frame *image.RGBA, patch Patch, x, y int, palettes []color.Palette) float64 {
 	if patch.pixels == nil {
 		return 0
 	}
 	x -= patch.leftOffset
 	y -= patch.topOffset
-	matched, total := 0, 0
+	total := 0
+	matched := make([]int, len(palettes))
+	plainMatched := 0
 	bounds := patch.pixels.Bounds()
 	for py := bounds.Min.Y; py < bounds.Max.Y; py++ {
 		for px := bounds.Min.X; px < bounds.Max.X; px++ {
@@ -122,13 +134,32 @@ func patchScore(frame *image.RGBA, patch Patch, x, y int) float64 {
 			}
 			total++
 			fx, fy := x+px, y+py
-			if image.Pt(fx, fy).In(frame.Bounds()) && frame.RGBAAt(fx, fy) == template {
-				matched++
+			if !image.Pt(fx, fy).In(frame.Bounds()) {
+				continue
+			}
+			pixel := frame.RGBAAt(fx, fy)
+			if pixel == template {
+				plainMatched++
+			}
+			if patch.indices == nil {
+				continue
+			}
+			index := int(patch.indices.GrayAt(px, py).Y)
+			for paletteIndex, palette := range palettes {
+				if index < len(palette) && pixel == palette[index].(color.RGBA) {
+					matched[paletteIndex]++
+				}
 			}
 		}
 	}
 	if total == 0 {
 		return 0
 	}
-	return float64(matched) / float64(total)
+	best := plainMatched
+	for _, count := range matched {
+		if count > best {
+			best = count
+		}
+	}
+	return float64(best) / float64(total)
 }

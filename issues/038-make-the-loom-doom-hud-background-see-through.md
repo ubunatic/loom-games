@@ -1,6 +1,6 @@
 # 038 — Make the loom-doom HUD background see-through
 
-**Status**: Open
+**Status**: Closed — HUD background is see-through live: each cell blends the averaged, dimmed frame pixels with the panel color; dim, opacity and panel live in spec/doom.yaml (user-tuned to dim 0.8, opacity 0.2), schema-validated and embedded; tests independent of tuned values; user-verified.
 **Priority**: P2 (Medium)
 **Severity**: Minor
 **Category**: Feature

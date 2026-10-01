@@ -107,3 +107,8 @@ User request: before trying a transparent fullscreen surface, make the magenta 3
   second attempt; log in the trace which method was used, the surface pixel format, and any SDL error.
 - Keep everything else unchanged (size, position, focus/grab behavior).
 - Live acceptance (user): the square shows the desktop/terminal through it. Outcome decides the fullscreen step.
+
+**M4 delivered (alpha canary)**: commit `9e40e78`. The square is filled with magenta at alpha 128 via
+`SDL_MapRGBA`; the trace logs the surface pixel format and masks. If the format has no alpha channel, or a
+surface step fails, the helper falls back to `SDL_SetWindowOpacity(0.5)` and traces the method and any error.
+Size, position, focus and grab code unchanged. `make test-q1` green (display vars unset). Awaiting live check.

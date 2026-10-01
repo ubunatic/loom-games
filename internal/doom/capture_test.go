@@ -109,7 +109,8 @@ func TestCaptureSDL2ABIConstants(t *testing.T) {
 		"SDL3_WINDOW_FULLSCREEN": 0x1, "SDL3_WINDOW_BORDERLESS": 0x10,
 		"SDL3_WINDOW_TRANSPARENT": 0x40000000, "SDL3_WINDOW_INPUT_FOCUS": 0x200,
 		"SDL3_EVENT_QUIT": 0x100, "SDL3_EVENT_WINDOW_SHOWN": 0x202,
-		"SDL3_EVENT_WINDOW_RESIZED": 0x206, "SDL3_EVENT_WINDOW_MOUSE_ENTER": 0x20c,
+		"SDL3_EVENT_WINDOW_EXPOSED": 0x204, "SDL3_EVENT_WINDOW_RESIZED": 0x206,
+		"SDL3_EVENT_WINDOW_PIXEL_SIZE_CHANGED": 0x207, "SDL3_EVENT_WINDOW_MOUSE_ENTER": 0x20c,
 		"SDL3_EVENT_WINDOW_MOUSE_LEAVE":  0x20d,
 		"SDL3_EVENT_WINDOW_FOCUS_GAINED": 0x20e, "SDL3_EVENT_WINDOW_FOCUS_LOST": 0x20f,
 		"SDL3_EVENT_WINDOW_CLOSE_REQUESTED":  0x210,
@@ -143,21 +144,26 @@ func TestCaptureSDL2ABIConstants(t *testing.T) {
 		"SDL Wayland backend has no global pointer coordinates",
 		"sizeof(SDL3_Event) == 128",
 		"offsetof(SDL3_SurfaceFormatPrefix, format) == 4",
+		"offsetof(SDL3_SurfaceFormatPrefix, width) == 8",
+		"offsetof(SDL3_SurfaceFormatPrefix, height) == 12",
 		"offsetof(SDL3_KeyboardEventLayout, keycode) == 28",
 		"LOOM_DOOM_CAPTURE_SDL3",
 		"libSDL3.so.0",
-		"SDL3 surface method=SDL_MapSurfaceRGBA+SDL_FillSurfaceRect alpha=0x20 presented",
-		"SDL3 events_per_second keys=%u mouse_motion=%u",
+		"SDL3 present reason=%s size=%dx%d format=%s alpha=0x%02x tint=%s",
+		"LOOM_DOOM_CAPTURE_TINT",
+		"SDL3 ring_events_per_second keys=%u mouse=%u",
 		"SDL3 window_event=%s",
 		"SDL3 fullscreen path=ENTER_FULLSCREEN",
 		"SDL3 fullscreen fallback=display-bounds",
 		"SDL3 final window size=%dx%d",
 		"SDL3 exit reason=%s",
-		"SDL3 events_per_second keys=%u mouse_motion=%u interval_ms=%d final=1",
+		"SDL3 ring_events_per_second keys=%u mouse=%u interval_ms=%d final=1",
 		"SDL3 input ring full; key event dropped",
 		"SDL3 input ring full; mouse event dropped",
-		"SDL3 grab re-engaged by click",
-		"SDL3_KEY_ESCAPE",
+		"SDL3 regrab request received",
+		"SDL3 capture released by=",
+		"SDL3_EVENT_WINDOW_EXPOSED",
+		"SDL3_EVENT_WINDOW_PIXEL_SIZE_CHANGED",
 		"SDL3_EVENT_MOUSE_BUTTON_DOWN",
 		"offsetof(SDL3_MouseWheelEventLayout, integer_x) == 44",
 		"sizeof(SDL3_KeyboardEventLayout) == 40",
@@ -184,7 +190,7 @@ func TestSDL3LoadedFunctionsMatchUpstreamHeaders(t *testing.T) {
 	// Declaration names checked against libsdl-org/SDL include/SDL3 headers.
 	upstreamHeaders := map[string]string{
 		"SDL_init.h":    "bool SDL_Init(SDL_InitFlags flags); void SDL_Quit(void);",
-		"SDL_video.h":   "SDL_Window *SDL_CreateWindow(const char *title, int w, int h, SDL_WindowFlags flags); void SDL_DestroyWindow(SDL_Window *window); SDL_WindowFlags SDL_GetWindowFlags(SDL_Window *window); bool SDL_RaiseWindow(SDL_Window *window); SDL_Surface *SDL_GetWindowSurface(SDL_Window *window); bool SDL_UpdateWindowSurface(SDL_Window *window); const char *SDL_GetCurrentVideoDriver(void); bool SDL_SetWindowFullscreen(SDL_Window *window, bool fullscreen); bool SDL_SyncWindow(SDL_Window *window); SDL_DisplayID SDL_GetDisplayForWindow(SDL_Window *window); bool SDL_GetDisplayBounds(SDL_DisplayID displayID, SDL_Rect *rect); bool SDL_SetWindowPosition(SDL_Window *window, int x, int y); bool SDL_SetWindowSize(SDL_Window *window, int w, int h); void SDL_GetWindowSize(SDL_Window *window, int *w, int *h);",
+		"SDL_video.h":   "SDL_Window *SDL_CreateWindow(const char *title, int w, int h, SDL_WindowFlags flags); void SDL_DestroyWindow(SDL_Window *window); SDL_WindowFlags SDL_GetWindowFlags(SDL_Window *window); bool SDL_RaiseWindow(SDL_Window *window); bool SDL_ShowWindow(SDL_Window *window); bool SDL_HideWindow(SDL_Window *window); SDL_Surface *SDL_GetWindowSurface(SDL_Window *window); bool SDL_UpdateWindowSurface(SDL_Window *window); const char *SDL_GetCurrentVideoDriver(void); bool SDL_SetWindowFullscreen(SDL_Window *window, bool fullscreen); bool SDL_SyncWindow(SDL_Window *window); SDL_DisplayID SDL_GetDisplayForWindow(SDL_Window *window); bool SDL_GetDisplayBounds(SDL_DisplayID displayID, SDL_Rect *rect); bool SDL_SetWindowPosition(SDL_Window *window, int x, int y); bool SDL_SetWindowSize(SDL_Window *window, int w, int h); void SDL_GetWindowSize(SDL_Window *window, int *w, int *h);",
 		"SDL_mouse.h":   "bool SDL_SetWindowRelativeMouseMode(SDL_Window *window, bool enabled);",
 		"SDL_events.h":  "bool SDL_PollEvent(SDL_Event *event);",
 		"SDL_timer.h":   "void SDL_Delay(Uint32 ms);",
@@ -227,6 +233,37 @@ func TestCaptureStartupFailureReturnsWithoutDebug(t *testing.T) {
 	err := RunSession(context.Background(), Runner{Mode: "capture"}, Renderer{}, 35)
 	if err == nil || !strings.Contains(err.Error(), "capture helper") {
 		t.Fatalf("RunSession error = %v, want capture helper startup error", err)
+	}
+}
+
+func TestCaptureRegrabRequestHeader(t *testing.T) {
+	queue := &inputQueue{mapped: make([]byte, inputSHMSize)}
+	queue.requestCaptureRegrab()
+	if got := atomic.LoadUint32((*uint32)(unsafe.Pointer(&queue.mapped[inputRequestOffset]))); got != captureRequestRegrab {
+		t.Fatalf("capture request at SHM offset %d = %d, want %d", inputRequestOffset, got, captureRequestRegrab)
+	}
+	if inputStatusOffset != 8 || inputKeysOffset != 12 || inputMouseOffset != 16 || inputRequestOffset != 20 || inputErrorOffset != 24 || inputErrorSize != 40 {
+		t.Fatalf("input header ABI changed unexpectedly: status=%d keys=%d mouse=%d request=%d error=%d+%d",
+			inputStatusOffset, inputKeysOffset, inputMouseOffset, inputRequestOffset, inputErrorOffset, inputErrorSize)
+	}
+	source, err := os.ReadFile(filepath.Join("..", "..", "doom", "capture", "loomdoom_capture.c"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, assertion := range []string{
+		"offsetof(input_ring, reserved) + 12 == 20",
+		"offsetof(input_ring, reserved) + 16 == 24",
+		"SDL3_HideWindow error",
+		"SDL3 regrab request received",
+		"SDL3 capture released by=",
+		"LOOM_DOOM_CAPTURE_TINT",
+		"SDL3 present reason=%s size=%dx%d",
+		"SDL3 ring_events_per_second keys=%u mouse=%u",
+		"motion_remainder_x",
+	} {
+		if !strings.Contains(string(source), assertion) {
+			t.Errorf("capture helper is missing M8 invariant %q", assertion)
+		}
 	}
 }
 

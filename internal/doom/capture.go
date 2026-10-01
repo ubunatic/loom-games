@@ -25,6 +25,7 @@ var embeddedCapture []byte
 // shared-ring status and event counters.
 type CaptureDiagnostics struct {
 	queue     *inputQueue
+	regrab    bool
 	mu        sync.RWMutex
 	running   bool
 	lastError string
@@ -48,6 +49,12 @@ func (d *CaptureDiagnostics) failed() bool {
 	}
 	_, _, _, lastError := d.queue.captureStatus()
 	return lastError != ""
+}
+
+func (d *CaptureDiagnostics) requestRegrab() {
+	if d.regrab {
+		d.queue.requestCaptureRegrab()
+	}
 }
 
 func (d *CaptureDiagnostics) line() string {
@@ -76,6 +83,9 @@ func (d *CaptureDiagnostics) line() string {
 	if lastError != "" {
 		lastError = strings.ReplaceAll(strings.ReplaceAll(lastError, "\n", " "), "\r", " ")
 		line = fmt.Sprintf("capture: error: %s | helper %s | keys %d | mouse %d", lastError, helper, keys, mouse)
+	}
+	if d.regrab {
+		line += " | m regrab"
 	}
 	return line
 }

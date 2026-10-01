@@ -92,6 +92,29 @@ func TestCaptureDiagnosticsInfoLine(t *testing.T) {
 	}
 }
 
+func TestCaptureRegrabHotkey(t *testing.T) {
+	queue := &inputQueue{mapped: make([]byte, inputSHMSize)}
+	diagnostics := &CaptureDiagnostics{queue: queue, regrab: true}
+	state := renderState{capture: diagnostics}
+	state.handleKey('m')
+	if state.mouse {
+		t.Fatal("capture regrab key toggled terminal mouse tracking")
+	}
+	if got := binary.LittleEndian.Uint32(queue.mapped[inputRequestOffset : inputRequestOffset+4]); got != captureRequestRegrab {
+		t.Fatalf("m request = %d, want regrab request %d", got, captureRequestRegrab)
+	}
+	line := state.infoLine(Frame{Width: FrameWidth, Height: FrameHeight}, 200, 30, 35, time.Now())
+	if !strings.Contains(line, "[m] regrab") || !strings.Contains(diagnostics.line(), "m regrab") {
+		t.Fatalf("capture help/status omitted regrab hint: %q / %q", line, diagnostics.line())
+	}
+
+	legacy := renderState{capture: &CaptureDiagnostics{queue: &inputQueue{mapped: make([]byte, inputSHMSize)}}}
+	legacy.handleKey('m')
+	if !legacy.mouse || strings.Contains(legacy.infoLine(Frame{}, 200, 30, 35, time.Now()), "[m] regrab") {
+		t.Fatal("default capture m behavior changed without SDL3 opt-in")
+	}
+}
+
 func TestRenderControlToggles(t *testing.T) {
 	for _, key := range []byte{'v', 'V'} {
 		// Starting with default unspecified scale (scaled -> fullwidth -> safe -> scaled)

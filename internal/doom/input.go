@@ -73,7 +73,7 @@ func readKeys(ctx context.Context, fd int, keys chan<- byte, cancel context.Canc
 			}
 			select {
 			case keys <- key:
-				if key == 'm' || key == 'M' {
+				if (translator.mode != "capture" || !translator.captureRegrab) && (key == 'm' || key == 'M') {
 					return translator.toggleMouse()
 				}
 			default:
@@ -254,6 +254,7 @@ type heldKey struct {
 	event    sdlEvent
 	deadline time.Time
 }
+
 const (
 	defaultMouseScale = 8
 	minMouseScale     = 4
@@ -262,17 +263,18 @@ const (
 )
 
 type inputTranslator struct {
-	mode         string
-	emit         func(sdlEvent) error
-	held         map[int]heldKey
-	mouse        bool
-	x, y         int
-	position     bool
-	buttons      uint32
-	shortcut     func(byte) error
-	kittyReports bool
-	cols, rows   int
-	mouseScale   int
+	mode          string
+	captureRegrab bool
+	emit          func(sdlEvent) error
+	held          map[int]heldKey
+	mouse         bool
+	x, y          int
+	position      bool
+	buttons       uint32
+	shortcut      func(byte) error
+	kittyReports  bool
+	cols, rows    int
+	mouseScale    int
 }
 
 func (p *inputTranslator) sensitivity() int {

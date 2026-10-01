@@ -37,7 +37,7 @@ Terminal (Tilix / Foot)
               ├── createInputQueue()     → /dev/shm/loom_doom_input_*  (SHM ring)
               ├── StartGrabCapture()     → doom-capture process
               │     [doom/capture/loomdoom_capture.c]
-              │       ├── Creates 32×32 visible borderless SDL window, presents a magenta surface, requests focus
+              │       ├── Creates a visible SDL2 or transparent fullscreen SDL3 input surface
               │       ├── SDL_ShowCursor(0) + SDL_SetRelativeMouseMode(1)
               │       │     Wayland: zwp_pointer_constraints hides OS cursor
               │       │     X11:     XGrabPointer hides OS cursor
@@ -70,7 +70,8 @@ Shared between the Go host process, the `doom-capture` C helper, and `libloomdoo
 | Capture status | 8 | 4 bytes | Running, grab, focus, relative mouse, and error flags |
 | Key event count | 12 | 4 bytes | Successfully written key down/up events |
 | Mouse event count | 16 | 4 bytes | Successfully written mouse motion/button/wheel events |
-| Last error | 20 | 44 bytes | First helper error, NUL-padded UTF-8 |
+| Capture request | 20 | 4 bytes | Atomic request; value `1` asks SDL3 helper to regrab, helper clears it |
+| Last error | 24 | 40 bytes | First helper error, NUL-padded UTF-8 |
 | Ring slots | 64 | 256 × 56 bytes | `SDL_Event` union |
 
 - **Path**: `/dev/shm/loom_doom_input_*` (unique suffix per session)
@@ -140,15 +141,17 @@ keeps the normal 32×32 window behavior.
 For the opt-in SDL3 capture path, run `LOOM_DOOM_CAPTURE_SDL3=1 loom-doom --mode capture`.
 This bypasses the normal SDL2 helper path and loads `libSDL3.so.0` directly. It requests a
 borderless fullscreen transparent window and waits for `SDL_EVENT_WINDOW_ENTER_FULLSCREEN`; if
-the compositor does not report entry promptly, it positions and sizes the window to the display
-bounds. It presents a faint magenta surface (alpha `0x20`), raises the window, and enables relative
-mouse mode. Keyboard, relative motion, buttons, and wheel events are translated into the existing
-SDL2 event ABI and written to the shared input ring. Escape or M toggles the grab, a click can
-re-engage it, and F10, Ctrl-Q, a window close, or a signal releases capture. Capture otherwise
-runs until stopped. Set `LOOM_DOOM_CAPTURE_TRACE=/path/to/capture.log` to record every SDL3 window
-event by name, fullscreen method and final dimensions, focus/grab changes, errors, per-second key
-and motion counts, the final partial count bucket, and the exit reason. The default SDL2 behavior
-is unchanged.
+the compositor does not report entry promptly, it positions and sizes the borderless window to
+the display bounds. It presents a fully transparent surface by default, raises the window, and
+enables relative mouse mode. Set `LOOM_DOOM_CAPTURE_TINT=1` to show the faint magenta alpha `0x20`
+debug tint. SDL3 re-presents after expose, logical resize, and pixel-size resize events so the
+buffer tracks HiDPI fullscreen dimensions. Keyboard, relative motion, buttons, and wheel events are
+translated into the existing SDL2 event ABI and written to the shared input ring. F10 or Ctrl-Q
+releases the grab by disabling relative mode and hiding the window; the helper remains available.
+With the terminal focused, press `m` to request fullscreen and regrab. `LOOM_DOOM_CAPTURE_TRACE`
+records every SDL3 window event by name, fullscreen method and surface dimensions, focus/grab
+changes, errors, per-second ring counter deltas, and the final partial counter bucket. Auto-regrab
+on terminal focus remains a future step. The default SDL2 behavior is unchanged.
 
 Key behaviors:
 
@@ -158,8 +161,10 @@ Key behaviors:
 | `SDL_MOUSEMOTION` | Written as `SDL_MOUSEMOTION` with `xrel`/`yrel` |
 | `SDL_MOUSEBUTTONDOWN/UP` | Written verbatim to SHM ring |
 | `SDL_WINDOWEVENT_FOCUS_LOST` | Synthetic key-up for every currently held key |
-| `Esc` or `M` key | Releases grab; `SDL_SetRelativeMouseMode(0)`, restores cursor |
-| `F10` or `Ctrl-Q` | Calls `SDL_Quit()` and exits with code 0 |
+| SDL2 `Esc` or `M` key | Releases grab; cursor visible |
+| SDL2 `F10` or `Ctrl-Q` | Calls `SDL_Quit()` and exits with code 0 |
+| SDL3 `F10` or `Ctrl-Q` | Disables relative mode and hides the surface; helper stays available |
+| SDL3 TUI `m` | Sets the SHM regrab request; helper shows and fullscreen-grabs again |
 
 ---
 

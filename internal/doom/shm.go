@@ -27,12 +27,15 @@ const inputEventSize = 56
 const inputSHMSize = 64 + inputCapacity*inputEventSize
 
 const (
-	inputStatusOffset = 8
-	inputKeysOffset   = 12
-	inputMouseOffset  = 16
-	inputErrorOffset  = 20
-	inputErrorSize    = 44
+	inputStatusOffset  = 8
+	inputKeysOffset    = 12
+	inputMouseOffset   = 16
+	inputRequestOffset = 20
+	inputErrorOffset   = 24
+	inputErrorSize     = 40
 )
+
+const captureRequestRegrab uint32 = 1
 
 type inputQueue struct {
 	file   *os.File
@@ -79,6 +82,10 @@ func (q *inputQueue) captureStatus() (flags, keys, mouse uint32, lastError strin
 		lastError = strings.TrimRight(string(q.mapped[inputErrorOffset:inputErrorOffset+inputErrorSize]), "\x00")
 	}
 	return flags, keys, mouse, lastError
+}
+
+func (q *inputQueue) requestCaptureRegrab() {
+	atomic.StoreUint32((*uint32)(unsafe.Pointer(&q.mapped[inputRequestOffset])), captureRequestRegrab)
 }
 
 func (q *inputQueue) close() error {

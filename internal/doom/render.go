@@ -401,7 +401,11 @@ func (s *renderState) handleKey(key byte) {
 			s.scale = ScaleSafe
 		}
 	case 'm', 'M':
-		s.mouse = !s.mouse
+		if s.capture != nil && s.capture.regrab {
+			s.capture.requestRegrab()
+		} else {
+			s.mouse = !s.mouse
+		}
 	}
 }
 
@@ -527,8 +531,12 @@ func (s renderState) infoLine(frame Frame, cols, rows, target int, now time.Time
 	if s.mouse {
 		mouse = "captured"
 	}
-	return fmt.Sprintf("[%s | %s] %.1f/%d FPS | src: %dx%dpx | win: %s (%s) | term: %dx%d | used: %dx%d | %s | mouse: %s | [r] mode  [v] view  [m] mouse  [F10/q] quit  [i] info  [c] color",
-		mode, palette, measured, target, srcW, srcH, window, frame.CaptureSource, cols, rows, v.cols, v.rows, scale, mouse)
+	mKey := "[m] mouse"
+	if s.capture != nil && s.capture.regrab {
+		mKey = "[m] regrab"
+	}
+	return fmt.Sprintf("[%s | %s] %.1f/%d FPS | src: %dx%dpx | win: %s (%s) | term: %dx%d | used: %dx%d | %s | mouse: %s | [r] mode  [v] view  %s  [F10/q] quit  [i] info  [c] color",
+		mode, palette, measured, target, srcW, srcH, window, frame.CaptureSource, cols, rows, v.cols, v.rows, scale, mouse, mKey)
 }
 
 // RawScreen.Draw clears below the canvas using row len+1, which clamps to

@@ -85,7 +85,7 @@ func (d *CaptureDiagnostics) line() string {
 		line = fmt.Sprintf("capture: error: %s | helper %s | keys %d | mouse %d", lastError, helper, keys, mouse)
 	}
 	if d.regrab {
-		line += " | m regrab"
+		line += " | m grab | F12 release | Ctrl+Q/F10 quit"
 	}
 	return line
 }

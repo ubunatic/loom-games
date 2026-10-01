@@ -533,7 +533,7 @@ func (s renderState) infoLine(frame Frame, cols, rows, target int, now time.Time
 	}
 	mKey := "[m] mouse"
 	if s.capture != nil && s.capture.regrab {
-		mKey = "[m] regrab"
+		mKey = "[m] grab"
 	}
 	return fmt.Sprintf("[%s | %s] %.1f/%d FPS | src: %dx%dpx | win: %s (%s) | term: %dx%d | used: %dx%d | %s | mouse: %s | [r] mode  [v] view  %s  [F10/q] quit  [i] info  [c] color",
 		mode, palette, measured, target, srcW, srcH, window, frame.CaptureSource, cols, rows, v.cols, v.rows, scale, mouse, mKey)

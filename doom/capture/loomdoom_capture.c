@@ -182,13 +182,13 @@ enum {
     SDL_SCANCODE_M = 16,
     SDL_SCANCODE_Q = 20,
     SDL_SCANCODE_ESCAPE = 41,
-    SDL_SCANCODE_F10 = 67
+    SDL_SCANCODE_F10 = 67,
+    SDL_SCANCODE_F12 = 69
 };
 
 enum {
     SDL3_INIT_VIDEO = 0x00000020u,
     SDL3_INIT_EVENTS = 0x00004000u,
-    SDL3_WINDOW_FULLSCREEN = 0x0000000000000001ULL,
     SDL3_WINDOW_BORDERLESS = 0x0000000000000010ULL,
     SDL3_WINDOW_INPUT_FOCUS = 0x0000000000000200ULL,
     SDL3_WINDOW_TRANSPARENT = 0x0000000040000000ULL,
@@ -600,13 +600,13 @@ static int run_sdl3_capture(input_ring *ring) {
     typedef bool (*relative_mode_fn)(SDL_Window *, bool);
     typedef bool (*poll_event_fn)(SDL3_Event *);
     typedef void (*delay_fn)(uint32_t);
-    typedef bool (*fullscreen_fn)(SDL_Window *, bool);
     typedef bool (*sync_window_fn)(SDL_Window *);
     typedef uint32_t (*get_display_fn)(SDL_Window *);
     typedef bool (*get_display_bounds_fn)(uint32_t, SDL3_Rect *);
     typedef bool (*set_window_position_fn)(SDL_Window *, int, int);
     typedef bool (*set_window_size_fn)(SDL_Window *, int, int);
-    typedef void (*get_window_size_fn)(SDL_Window *, int *, int *);
+    typedef bool (*get_window_size_fn)(SDL_Window *, int *, int *);
+    typedef bool (*get_window_position_fn)(SDL_Window *, int *, int *);
     typedef void *(*get_surface_fn)(SDL_Window *);
     typedef uint32_t (*map_rgba_fn)(void *, uint8_t, uint8_t, uint8_t, uint8_t);
     typedef bool (*fill_surface_fn)(void *, const void *, uint32_t);
@@ -631,13 +631,13 @@ static int run_sdl3_capture(input_ring *ring) {
     SDL3_SYM(relative_mode_fn, SetWindowRelativeMouseMode);
     SDL3_SYM(poll_event_fn, PollEvent);
     SDL3_SYM(delay_fn, Delay);
-    SDL3_SYM(fullscreen_fn, SetWindowFullscreen);
     SDL3_SYM(sync_window_fn, SyncWindow);
     SDL3_SYM(get_display_fn, GetDisplayForWindow);
     SDL3_SYM(get_display_bounds_fn, GetDisplayBounds);
     SDL3_SYM(set_window_position_fn, SetWindowPosition);
     SDL3_SYM(set_window_size_fn, SetWindowSize);
     SDL3_SYM(get_window_size_fn, GetWindowSize);
+    SDL3_SYM(get_window_position_fn, GetWindowPosition);
     SDL3_SYM(get_surface_fn, GetWindowSurface);
     SDL3_SYM(map_rgba_fn, MapSurfaceRGBA);
     SDL3_SYM(fill_surface_fn, FillSurfaceRect);
@@ -665,13 +665,13 @@ static int run_sdl3_capture(input_ring *ring) {
     SDL3_REQUIRE(SetWindowRelativeMouseMode);
     SDL3_REQUIRE(PollEvent);
     SDL3_REQUIRE(Delay);
-    SDL3_REQUIRE(SetWindowFullscreen);
     SDL3_REQUIRE(SyncWindow);
     SDL3_REQUIRE(GetDisplayForWindow);
     SDL3_REQUIRE(GetDisplayBounds);
     SDL3_REQUIRE(SetWindowPosition);
     SDL3_REQUIRE(SetWindowSize);
     SDL3_REQUIRE(GetWindowSize);
+    SDL3_REQUIRE(GetWindowPosition);
     SDL3_REQUIRE(GetWindowSurface);
     SDL3_REQUIRE(MapSurfaceRGBA);
     SDL3_REQUIRE(FillSurfaceRect);
@@ -703,61 +703,31 @@ static int run_sdl3_capture(input_ring *ring) {
     const char *tint_env = getenv("LOOM_DOOM_CAPTURE_TINT");
     uint8_t alpha = tint_env && strcmp(tint_env, "1") == 0 ? 0x20 : 0;
     tracef("SDL3 tint=%s", alpha ? "enabled" : "disabled");
-    bool fullscreen_entered = false;
-    if (!SetWindowFullscreen(window, true)) tracef("SDL3_SetWindowFullscreen error: %s", GetError());
-    if (!SyncWindow(window)) tracef("SDL3_SyncWindow error: %s", GetError());
-    struct timespec fullscreen_started, now;
-    clock_gettime(CLOCK_MONOTONIC, &fullscreen_started);
-    while (1) {
-        clock_gettime(CLOCK_MONOTONIC, &now);
-        if (elapsed_ms(fullscreen_started, now) >= 1000 || fullscreen_entered) break;
-        SDL3_Event pending;
-        while (PollEvent(&pending)) {
-            if (sdl3_is_window_event(pending.type)) {
-                trace_sdl3_window_event(&pending);
-                if (pending.type == SDL3_EVENT_WINDOW_ENTER_FULLSCREEN) fullscreen_entered = true;
-                if (pending.type == SDL3_EVENT_WINDOW_RESIZED ||
-                    pending.type == SDL3_EVENT_WINDOW_PIXEL_SIZE_CHANGED ||
-                    pending.type == SDL3_EVENT_WINDOW_EXPOSED) {
-                    sdl3_present_surface(window, GetWindowSurface, MapSurfaceRGBA, FillSurfaceRect,
-                                         UpdateWindowSurface, GetPixelFormatName, GetError, ring,
-                                         alpha, sdl3_window_event_name(pending.type));
-                }
-            }
-        }
-        Delay(5);
-    }
-    if (fullscreen_entered) {
-        tracef("SDL3 fullscreen path=ENTER_FULLSCREEN");
-    } else {
-        tracef("SDL3 fullscreen fallback=display-bounds reason=ENTER_FULLSCREEN timeout");
-        if (SetWindowFullscreen(window, false) && !SyncWindow(window)) {
-            tracef("SDL3_SyncWindow after fullscreen leave error: %s", GetError());
-        }
-        SDL3_Rect bounds = {0, 0, 0, 0};
-        uint32_t display = GetDisplayForWindow(window);
-        if (GetDisplayBounds(display, &bounds) && bounds.w > 0 && bounds.h > 0) {
-            bool positioned = SetWindowPosition(window, bounds.x, bounds.y);
-            bool sized = SetWindowSize(window, bounds.w, bounds.h);
-            bool synced = SyncWindow(window);
-            tracef("SDL3 fullscreen fallback=display-bounds display=%u rect=%d,%d %dx%d position=%s size=%s sync=%s",
-                   display, bounds.x, bounds.y, bounds.w, bounds.h,
-                   positioned ? "ok" : "error", sized ? "ok" : "error", synced ? "ok" : "error");
-        } else {
-            tracef("SDL3 display-bounds fallback error: %s", GetError());
-        }
-    }
-    int window_w = 0, window_h = 0;
-    GetWindowSize(window, &window_w, &window_h);
-    tracef("SDL3 final window size=%dx%d flags=0x%016llx",
-           window_w, window_h, (unsigned long long)GetWindowFlags(window));
+    struct timespec now;
+    SDL3_Rect bounds = {0, 0, 0, 0};
+    uint32_t display = GetDisplayForWindow(window);
+    if (GetDisplayBounds(display, &bounds) && bounds.w > 0 && bounds.h > 0) {
+        bool positioned = SetWindowPosition(window, bounds.x, bounds.y);
+        bool sized = SetWindowSize(window, bounds.w, bounds.h);
+        bool synced = SyncWindow(window);
+        tracef("SDL3 windowed-fullscreen phase=start display=%u bounds=%d,%d %dx%d position=%s size=%s sync=%s",
+               display, bounds.x, bounds.y, bounds.w, bounds.h,
+               positioned ? "ok" : "error", sized ? "ok" : "error", synced ? "ok" : "error");
+    } else tracef("SDL3 display-bounds error: %s", GetError());
+    int window_x = 0, window_y = 0, window_w = 0, window_h = 0;
+    bool got_position = GetWindowPosition(window, &window_x, &window_y);
+    bool got_size = GetWindowSize(window, &window_w, &window_h);
+    tracef("SDL3 final window position=%d,%d size=%dx%d flags=0x%016llx",
+           window_x, window_y, window_w, window_h, (unsigned long long)GetWindowFlags(window));
+    if (!got_position || !got_size) tracef("SDL3 final window geometry query error: %s", GetError());
 
     sdl3_present_surface(window, GetWindowSurface, MapSurfaceRGBA, FillSurfaceRect,
                          UpdateWindowSurface, GetPixelFormatName, GetError, ring,
-                         alpha, "initial-fullscreen");
+                         alpha, "initial-windowed-fullscreen");
     if (!RaiseWindow(window)) tracef("SDL3_RaiseWindow error: %s", GetError());
     bool grab_active = true;
     bool focused = (GetWindowFlags(window) & SDL3_WINDOW_INPUT_FOCUS) != 0;
+    bool saw_focus_gained = false;
     bool relative_active = SetWindowRelativeMouseMode(window, true);
     if (!relative_active) {
         tracef("SDL3_SetWindowRelativeMouseMode error: %s", GetError());
@@ -792,6 +762,7 @@ static int run_sdl3_capture(input_ring *ring) {
             if (sdl3_is_window_event(event.type)) {
                 trace_sdl3_window_event(&event);
                 if (event.type == SDL3_EVENT_WINDOW_FOCUS_GAINED) {
+                    saw_focus_gained = true;
                     focused = true;
                     status |= STATUS_FOCUSED;
                     if (grab_active) {
@@ -805,13 +776,21 @@ static int run_sdl3_capture(input_ring *ring) {
                     }
                     set_status(ring, status);
                 } else if (event.type == SDL3_EVENT_WINDOW_FOCUS_LOST) {
+                    if (!saw_focus_gained) {
+                        tracef("SDL3 startup focus loss ignored before first FOCUS_GAINED");
+                        continue;
+                    }
                     focused = false;
                     status &= ~STATUS_FOCUSED;
                     status &= ~STATUS_RELATIVE;
+                    status &= ~STATUS_GRAB_ACTIVE;
                     relative_active = false;
+                    grab_active = false;
                     release_held_keys(ring);
-                    SetWindowRelativeMouseMode(window, false);
+                    if (!SetWindowRelativeMouseMode(window, false)) tracef("SDL3 focus-loss relative-mode error: %s", GetError());
+                    if (!HideWindow(window)) tracef("SDL3 focus-loss hide error: %s", GetError());
                     set_status(ring, status);
+                    tracef("SDL3 capture released by=FOCUS_LOST window=hidden");
                 } else if (event.type == SDL3_EVENT_WINDOW_CLOSE_REQUESTED) {
                     exit_reason = "window-close";
                     g_running = 0;
@@ -837,21 +816,23 @@ static int run_sdl3_capture(input_ring *ring) {
                 uint16_t modifiers = key->modifiers;
                 if (event.type == SDL3_EVENT_KEY_DOWN &&
                     ((scancode == SDL_SCANCODE_Q && (modifiers & 0x00c0)) || scancode == SDL_SCANCODE_F10)) {
-                    const char *release = scancode == SDL_SCANCODE_F10 ? "F10" : "Ctrl-Q";
+                    exit_reason = scancode == SDL_SCANCODE_F10 ? "quit-key-F10" : "quit-key-Ctrl-Q";
                     release_held_keys(ring);
-                    if (!SetWindowRelativeMouseMode(window, false)) {
-                        tracef("SDL3 release relative-mode error: %s", GetError());
+                    g_running = 0;
+                    break;
+                }
+                if (scancode == SDL_SCANCODE_F12) {
+                    if (event.type == SDL3_EVENT_KEY_DOWN) {
+                        release_held_keys(ring);
+                        if (!SetWindowRelativeMouseMode(window, false)) tracef("SDL3 F12 relative-mode error: %s", GetError());
+                        if (!HideWindow(window)) tracef("SDL3 F12 hide error: %s", GetError());
+                        relative_active = false;
+                        focused = false;
+                        grab_active = false;
+                        status &= ~(STATUS_GRAB_ACTIVE | STATUS_FOCUSED | STATUS_RELATIVE);
+                        set_status(ring, status);
+                        tracef("SDL3 capture released by=F12 window=hidden");
                     }
-                    relative_active = false;
-                    focused = false;
-                    grab_active = false;
-                    status &= ~(STATUS_GRAB_ACTIVE | STATUS_FOCUSED | STATUS_RELATIVE);
-                    set_status(ring, status);
-                    if (!HideWindow(window)) {
-                        tracef("SDL3_HideWindow error: %s", GetError());
-                        set_capture_error(ring, GetError());
-                    }
-                    tracef("SDL3 capture released by=%s window=hidden", release);
                     continue;
                 }
                 if (event.type == SDL3_EVENT_KEY_DOWN && scancode < sizeof(held_scancodes)) {
@@ -919,43 +900,20 @@ static int run_sdl3_capture(input_ring *ring) {
                                      0, memory_order_acq_rel) == CAPTURE_REQUEST_REGRAB) {
             tracef("SDL3 regrab request received");
             if (!ShowWindow(window)) tracef("SDL3_ShowWindow error: %s", GetError());
-            fullscreen_entered = false;
-            if (!SetWindowFullscreen(window, true)) tracef("SDL3 regrab fullscreen error: %s", GetError());
-            if (!SyncWindow(window)) tracef("SDL3 regrab sync error: %s", GetError());
-            clock_gettime(CLOCK_MONOTONIC, &fullscreen_started);
-            while (!fullscreen_entered) {
-                clock_gettime(CLOCK_MONOTONIC, &now);
-                if (elapsed_ms(fullscreen_started, now) >= 1000) break;
-                SDL3_Event pending;
-                while (PollEvent(&pending)) {
-                    if (sdl3_is_window_event(pending.type)) {
-                        trace_sdl3_window_event(&pending);
-                        if (pending.type == SDL3_EVENT_WINDOW_ENTER_FULLSCREEN) fullscreen_entered = true;
-                        if (pending.type == SDL3_EVENT_WINDOW_RESIZED ||
-                            pending.type == SDL3_EVENT_WINDOW_PIXEL_SIZE_CHANGED ||
-                            pending.type == SDL3_EVENT_WINDOW_EXPOSED) {
-                            sdl3_present_surface(window, GetWindowSurface, MapSurfaceRGBA, FillSurfaceRect,
-                                                 UpdateWindowSurface, GetPixelFormatName, GetError, ring,
-                                                 alpha, sdl3_window_event_name(pending.type));
-                        }
-                    }
-                }
-                Delay(5);
-            }
-            if (!fullscreen_entered) {
-                SDL3_Rect bounds = {0, 0, 0, 0};
-                uint32_t display = GetDisplayForWindow(window);
-                if (GetDisplayBounds(display, &bounds) && bounds.w > 0 && bounds.h > 0) {
-                    bool positioned = SetWindowPosition(window, bounds.x, bounds.y);
-                    bool sized = SetWindowSize(window, bounds.w, bounds.h);
-                    bool synced = SyncWindow(window);
-                    tracef("SDL3 regrab fallback=display-bounds display=%u rect=%d,%d %dx%d position=%s size=%s sync=%s",
-                           display, bounds.x, bounds.y, bounds.w, bounds.h,
-                           positioned ? "ok" : "error", sized ? "ok" : "error", synced ? "ok" : "error");
-                } else {
-                    tracef("SDL3 regrab display-bounds error: %s", GetError());
-                }
-            }
+            bounds = (SDL3_Rect){0, 0, 0, 0};
+            display = GetDisplayForWindow(window);
+            if (GetDisplayBounds(display, &bounds) && bounds.w > 0 && bounds.h > 0) {
+                bool positioned = SetWindowPosition(window, bounds.x, bounds.y);
+                bool sized = SetWindowSize(window, bounds.w, bounds.h);
+                bool synced = SyncWindow(window);
+                tracef("SDL3 windowed-fullscreen phase=regrab display=%u bounds=%d,%d %dx%d position=%s size=%s sync=%s",
+                       display, bounds.x, bounds.y, bounds.w, bounds.h,
+                       positioned ? "ok" : "error", sized ? "ok" : "error", synced ? "ok" : "error");
+            } else tracef("SDL3 regrab display-bounds error: %s", GetError());
+            got_position = GetWindowPosition(window, &window_x, &window_y);
+            got_size = GetWindowSize(window, &window_w, &window_h);
+            tracef("SDL3 final window position=%d,%d size=%dx%d phase=regrab", window_x, window_y, window_w, window_h);
+            if (!got_position || !got_size) tracef("SDL3 regrab geometry query error: %s", GetError());
             if (!RaiseWindow(window)) tracef("SDL3 regrab raise error: %s", GetError());
             sdl3_present_surface(window, GetWindowSurface, MapSurfaceRGBA, FillSurfaceRect,
                                  UpdateWindowSurface, GetPixelFormatName, GetError, ring,
@@ -973,8 +931,7 @@ static int run_sdl3_capture(input_ring *ring) {
             if (relative_active) status |= STATUS_RELATIVE;
             else status &= ~STATUS_RELATIVE;
             set_status(ring, status);
-            tracef("SDL3 regrab complete fullscreen=%s focus=%s relative=%s",
-                   fullscreen_entered ? "event" : "display-bounds",
+            tracef("SDL3 regrab complete windowed-fullscreen=yes focus=%s relative=%s",
                    focused ? "yes" : "no", relative_active ? "yes" : "no");
         }
         Delay(10);

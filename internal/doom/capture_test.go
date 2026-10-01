@@ -103,10 +103,10 @@ func TestCaptureSDL2ABIConstants(t *testing.T) {
 		"SDL_WINDOWEVENT_ENTER": 10, "SDL_WINDOWEVENT_LEAVE": 11,
 		"SDL_WINDOWEVENT_FOCUS_GAINED": 12, "SDL_WINDOWEVENT_FOCUS_LOST": 13,
 		"SDL_SCANCODE_M": 16, "SDL_SCANCODE_Q": 20,
-		"SDL_SCANCODE_ESCAPE": 41, "SDL_SCANCODE_F10": 67,
+		"SDL_SCANCODE_ESCAPE": 41, "SDL_SCANCODE_F10": 67, "SDL_SCANCODE_F12": 69,
 		// Values pinned against upstream SDL3 SDL_video.h, SDL_events.h, and SDL_keycode.h.
 		"SDL3_INIT_VIDEO": 0x20, "SDL3_INIT_EVENTS": 0x4000,
-		"SDL3_WINDOW_FULLSCREEN": 0x1, "SDL3_WINDOW_BORDERLESS": 0x10,
+		"SDL3_WINDOW_BORDERLESS":  0x10,
 		"SDL3_WINDOW_TRANSPARENT": 0x40000000, "SDL3_WINDOW_INPUT_FOCUS": 0x200,
 		"SDL3_EVENT_QUIT": 0x100, "SDL3_EVENT_WINDOW_SHOWN": 0x202,
 		"SDL3_EVENT_WINDOW_EXPOSED": 0x204, "SDL3_EVENT_WINDOW_RESIZED": 0x206,
@@ -153,9 +153,15 @@ func TestCaptureSDL2ABIConstants(t *testing.T) {
 		"LOOM_DOOM_CAPTURE_TINT",
 		"SDL3 ring_events_per_second keys=%u mouse=%u",
 		"SDL3 window_event=%s",
-		"SDL3 fullscreen path=ENTER_FULLSCREEN",
-		"SDL3 fullscreen fallback=display-bounds",
-		"SDL3 final window size=%dx%d",
+		"SDL3 windowed-fullscreen phase=start",
+		"SDL3 windowed-fullscreen phase=regrab",
+		"SDL3 final window position=%d,%d size=%dx%d",
+		"SDL3 startup focus loss ignored before first FOCUS_GAINED",
+		"SDL3 capture released by=FOCUS_LOST window=hidden",
+		"SDL3 capture released by=F12 window=hidden",
+		"quit-key-F10",
+		"quit-key-Ctrl-Q",
+		"SDL_SCANCODE_F12 = 69",
 		"SDL3 exit reason=%s",
 		"SDL3 ring_events_per_second keys=%u mouse=%u interval_ms=%d final=1",
 		"SDL3 input ring full; key event dropped",
@@ -179,6 +185,10 @@ func TestCaptureSDL2ABIConstants(t *testing.T) {
 			t.Errorf("capture helper is missing SDL2 ABI assertion %q", assertion)
 		}
 	}
+	if strings.Contains(string(source), "SDL3_SYM(fullscreen_fn, SetWindowFullscreen)") ||
+		strings.Contains(string(source), "SDL3_WINDOW_FULLSCREEN =") {
+		t.Error("SDL3 capture must use windowed fullscreen without fullscreen state")
+	}
 }
 
 func TestSDL3LoadedFunctionsMatchUpstreamHeaders(t *testing.T) {
@@ -190,7 +200,7 @@ func TestSDL3LoadedFunctionsMatchUpstreamHeaders(t *testing.T) {
 	// Declaration names checked against libsdl-org/SDL include/SDL3 headers.
 	upstreamHeaders := map[string]string{
 		"SDL_init.h":    "bool SDL_Init(SDL_InitFlags flags); void SDL_Quit(void);",
-		"SDL_video.h":   "SDL_Window *SDL_CreateWindow(const char *title, int w, int h, SDL_WindowFlags flags); void SDL_DestroyWindow(SDL_Window *window); SDL_WindowFlags SDL_GetWindowFlags(SDL_Window *window); bool SDL_RaiseWindow(SDL_Window *window); bool SDL_ShowWindow(SDL_Window *window); bool SDL_HideWindow(SDL_Window *window); SDL_Surface *SDL_GetWindowSurface(SDL_Window *window); bool SDL_UpdateWindowSurface(SDL_Window *window); const char *SDL_GetCurrentVideoDriver(void); bool SDL_SetWindowFullscreen(SDL_Window *window, bool fullscreen); bool SDL_SyncWindow(SDL_Window *window); SDL_DisplayID SDL_GetDisplayForWindow(SDL_Window *window); bool SDL_GetDisplayBounds(SDL_DisplayID displayID, SDL_Rect *rect); bool SDL_SetWindowPosition(SDL_Window *window, int x, int y); bool SDL_SetWindowSize(SDL_Window *window, int w, int h); void SDL_GetWindowSize(SDL_Window *window, int *w, int *h);",
+		"SDL_video.h":   "SDL_Window *SDL_CreateWindow(const char *title, int w, int h, SDL_WindowFlags flags); void SDL_DestroyWindow(SDL_Window *window); SDL_WindowFlags SDL_GetWindowFlags(SDL_Window *window); bool SDL_RaiseWindow(SDL_Window *window); bool SDL_ShowWindow(SDL_Window *window); bool SDL_HideWindow(SDL_Window *window); SDL_Surface *SDL_GetWindowSurface(SDL_Window *window); bool SDL_UpdateWindowSurface(SDL_Window *window); const char *SDL_GetCurrentVideoDriver(void); bool SDL_SyncWindow(SDL_Window *window); SDL_DisplayID SDL_GetDisplayForWindow(SDL_Window *window); bool SDL_GetDisplayBounds(SDL_DisplayID displayID, SDL_Rect *rect); bool SDL_SetWindowPosition(SDL_Window *window, int x, int y); bool SDL_SetWindowSize(SDL_Window *window, int w, int h); bool SDL_GetWindowSize(SDL_Window *window, int *w, int *h); bool SDL_GetWindowPosition(SDL_Window *window, int *x, int *y);",
 		"SDL_mouse.h":   "bool SDL_SetWindowRelativeMouseMode(SDL_Window *window, bool enabled);",
 		"SDL_events.h":  "bool SDL_PollEvent(SDL_Event *event);",
 		"SDL_timer.h":   "void SDL_Delay(Uint32 ms);",
@@ -253,7 +263,7 @@ func TestCaptureRegrabRequestHeader(t *testing.T) {
 	for _, assertion := range []string{
 		"offsetof(input_ring, reserved) + 12 == 20",
 		"offsetof(input_ring, reserved) + 16 == 24",
-		"SDL3_HideWindow error",
+		"SDL3 F12 hide error",
 		"SDL3 regrab request received",
 		"SDL3 capture released by=",
 		"LOOM_DOOM_CAPTURE_TINT",

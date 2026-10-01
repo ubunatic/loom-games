@@ -104,13 +104,13 @@ func TestCaptureRegrabHotkey(t *testing.T) {
 		t.Fatalf("m request = %d, want regrab request %d", got, captureRequestRegrab)
 	}
 	line := state.infoLine(Frame{Width: FrameWidth, Height: FrameHeight}, 200, 30, 35, time.Now())
-	if !strings.Contains(line, "[m] regrab") || !strings.Contains(diagnostics.line(), "m regrab") {
+	if !strings.Contains(line, "[m] grab") || !strings.Contains(diagnostics.line(), "m grab | F12 release | Ctrl+Q/F10 quit") {
 		t.Fatalf("capture help/status omitted regrab hint: %q / %q", line, diagnostics.line())
 	}
 
 	legacy := renderState{capture: &CaptureDiagnostics{queue: &inputQueue{mapped: make([]byte, inputSHMSize)}}}
 	legacy.handleKey('m')
-	if !legacy.mouse || strings.Contains(legacy.infoLine(Frame{}, 200, 30, 35, time.Now()), "[m] regrab") {
+	if !legacy.mouse || strings.Contains(legacy.infoLine(Frame{}, 200, 30, 35, time.Now()), "[m] grab") {
 		t.Fatal("default capture m behavior changed without SDL3 opt-in")
 	}
 }

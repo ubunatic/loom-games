@@ -323,3 +323,6 @@ start). Add a render test for both cases.
 without `--debug`, but M10b hides the capture line there, so the bar opens with no reason shown. Without
 `--debug`, a failed capture should show its error line (errors are not debug output); healthy diagnostics stay
 debug-only. Extend the render test.
+
+**M10c delivered (capture errors without --debug)**: commit `f0f8c56`. The capture line shows with `--debug`, or
+without it only when capture failed; render test extended. `make test-q1` green. Awaiting the final live check.

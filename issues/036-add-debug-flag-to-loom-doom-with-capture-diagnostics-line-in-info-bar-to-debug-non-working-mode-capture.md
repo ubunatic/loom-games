@@ -308,3 +308,7 @@ drop the `LOOM_DOOM_CAPTURE_SDL3=1` switch).
   focus loss release, Ctrl+Q / F10 quit) and the Wayland findings (fullscreen state is opaque, premultiplied alpha,
   pointer lock needs the pointer over the surface).
 - Live acceptance (user): `loom-doom --mode capture --debug` without env vars behaves like the M9b run.
+
+**M10b Pre-Work / Required Refinements (user note)**: without `--debug`, the `i` info bar must not show the
+`capture: ...` line (and must not reserve a row for it). With `--debug` unchanged (line shown, info bar open at
+start). Add a render test for both cases.

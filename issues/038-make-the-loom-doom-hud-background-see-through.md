@@ -35,5 +35,5 @@ User decisions (2026-10-01, after the 037 MVP):
 ## 3. Implementation & Verification Plan
 - One milestone: doom spec file, schema, Makefile copy rules, loader with schema validation and spec tests
   (like snake), HUD background from spec values; tests on fixed frames for the formula (e.g. average (100,80,60),
-  dim .5, opacity .5, panel (18,18,24) -> (34,30,27)), per render and color mode; existing HUD tests updated.
+  dim .5, opacity .5, panel (18,18,24) -> (34,29,27)), per render and color mode; existing HUD tests updated.
 - User live check: scene visible through the HUD, text readable; user tunes values in `spec/doom.yaml`.

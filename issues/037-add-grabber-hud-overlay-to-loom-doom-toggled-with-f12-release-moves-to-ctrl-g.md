@@ -89,3 +89,9 @@ Mockup: `docs/design/loom-doom-hud.ansi` (`cat` it in a 24-bit terminal). Top-le
    If the HUD costs more than a few percent, cut per-cell `fmt.Fprintf` and repeated escape codes (emit color only
    when it changes) and the per-cell pixel loops.
 6. One quota run per change: `go vet ./...` and re-read each changed test against its code path before the run.
+
+- M3 implementation committed separately: viewport-aligned HUD repaint coverage, one LAT sample per flushed frame
+  using the latest event timestamp, a target-budget sparkline with a 200 ms spike test, fixed terminal/capture input
+  rate coverage, and a 194x67 sextant render benchmark. `go vet ./...` passed. The single `make test-q1` run failed
+  on the initial fixture/rate assertions; those were corrected afterward, so final test status remains unverified.
+  Benchmark medians: HUD off 91.94 ms/frame; HUD on 89.55 ms/frame (within run noise, no optimization indicated).

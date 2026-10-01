@@ -371,7 +371,6 @@ type renderState struct {
 	keyRate, mouseRate  float64
 	lastKeys, lastMouse uint32
 	inputSampleAt       time.Time
-	lastInputTimestamp  uint32
 	latencies           []float64
 	latencyNow          float64
 }
@@ -420,7 +419,7 @@ func (s *renderState) refreshInputMetrics(now time.Time) {
 	}
 	s.inputSampleAt, s.lastKeys, s.lastMouse = now, keys, mouse
 	stamp := s.input.lastInputTimestamp()
-	if stamp != 0 && stamp != s.lastInputTimestamp {
+	if stamp != 0 {
 		if ms, ok := s.input.lastInputLatencyMS(); ok {
 			s.latencyNow = ms
 			s.latencies = append(s.latencies, ms)
@@ -428,7 +427,6 @@ func (s *renderState) refreshInputMetrics(now time.Time) {
 				s.latencies = s.latencies[len(s.latencies)-64:]
 			}
 		}
-		s.lastInputTimestamp = stamp
 	}
 }
 
@@ -583,7 +581,7 @@ func (s renderState) hudLines(frame Frame, cols, target, rows int) []string {
 	lines := []string{
 		"GRAB  " + grab,
 		fmt.Sprintf("FPS   %.0f / %d  %.1f ms", fps, target, frameMS),
-		fmt.Sprintf("FRAME %s  max %s ms", frameSparkline(s.frameTimes), maxFrame),
+		fmt.Sprintf("FRAME %s  max %s ms", frameSparkline(s.frameTimes, target), maxFrame),
 		fmt.Sprintf("INPUT keys %.0f/s  mouse %.0f/s", s.keyRate, s.mouseRate),
 		fmt.Sprintf("LAT   %s ms  p95 %s  max %s", latNow, p95, latMax),
 		fmt.Sprintf("TERM  %dx%d  %s  %s", cols, rows, mode, color),
@@ -592,28 +590,24 @@ func (s renderState) hudLines(frame Frame, cols, target, rows int) []string {
 	return lines
 }
 
-func frameSparkline(values []float64) string {
+func frameSparkline(values []float64, targetFPS int) string {
 	const blocks = "▁▂▃▄▅▆▇█"
 	levels := []rune(blocks)
 	if len(values) == 0 {
 		return "▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁"
 	}
 	out := make([]rune, 16)
-	start := max(0, len(values)-len(out))
-	maxValue := 0.0
-	for _, v := range values[start:] {
-		if v > maxValue {
-			maxValue = v
-		}
+	if targetFPS < 1 {
+		targetFPS = 35
 	}
-	if maxValue < 1 {
-		maxValue = 1
-	}
+	// A 2x target frame budget gives ordinary frames usable vertical range and
+	// clamps isolated stalls without flattening the rest of the sparkline.
+	maxValue := 2000 / float64(targetFPS)
 	for i := range out {
 		index := len(values) - len(out) + i
 		value := 0.0
 		if index >= 0 {
-			value = values[index]
+			value = min(values[index], maxValue)
 		}
 		level := min(len(levels)-1, int(value/maxValue*float64(len(levels)-1)))
 		out[i] = levels[level]

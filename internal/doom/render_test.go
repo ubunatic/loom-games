@@ -64,9 +64,16 @@ func TestHUDTogglePaintsAndRestoresFrameCells(t *testing.T) {
 	for i := 0; i < len(frame.Pixels); i += 4 {
 		frame.Pixels[i], frame.Pixels[i+1], frame.Pixels[i+2], frame.Pixels[i+3] = 100, 80, 60, 255
 	}
-	s := renderState{mode: RenderHalf}
-	v := fitViewport(frame.Width, frame.Height, 80, 24, RenderHalf)
-	base := renderRows(frame, 80, 24, RenderHalf, v, ColorTrueColor)
+	const cols, rows = 194, 67
+	s := renderState{mode: RenderSix, info: true} // reserves two rows, yielding a sextant-aligned frame viewport
+	v := s.viewport(frame.Width, frame.Height, cols, rows-s.statusHeight(cols, rows))
+	if v.cols <= 2 || v.rows <= 1 {
+		t.Fatalf("fixture viewport does not satisfy HUD guards: %+v", v)
+	}
+	if v.height%3 != 0 {
+		t.Fatalf("fixture viewport height %d is not sextant aligned", v.height)
+	}
+	base := s.frameRows(frame, cols, rows, 35, time.Unix(1, 0))
 	s.handleKey(12) // Ctrl+L is an ordinary input key, not the HUD sentinel.
 	if s.hud {
 		t.Fatal("raw Ctrl+L byte toggled HUD")
@@ -75,7 +82,7 @@ func TestHUDTogglePaintsAndRestoresFrameCells(t *testing.T) {
 	if !s.hud {
 		t.Fatal("F12 did not enable HUD")
 	}
-	first := drawHUD(renderRows(frame, 80, 24, RenderHalf, v, ColorTrueColor), frame, 80, 24, RenderHalf, ColorTrueColor, s.hudLines(frame, 80, 35, 24), v)
+	first := s.frameRows(frame, cols, rows, 35, time.Unix(1, 0))
 	if !strings.Contains(strings.Join(first, "\n"), "GRAB") {
 		t.Fatal("HUD not drawn")
 	}
@@ -88,7 +95,7 @@ func TestHUDTogglePaintsAndRestoresFrameCells(t *testing.T) {
 			frame.Pixels[i] = 200
 		}
 	}
-	changed := drawHUD(renderRows(frame, 80, 24, RenderHalf, v, ColorTrueColor), frame, 80, 24, RenderHalf, ColorTrueColor, s.hudLines(frame, 80, 35, 24), v)
+	changed := s.frameRows(frame, cols, rows, 35, time.Unix(1, 0))
 	if changed[hudRow] == first[hudRow] {
 		t.Fatal("HUD background was not refreshed with changed underlying frame")
 	}
@@ -96,9 +103,23 @@ func TestHUDTogglePaintsAndRestoresFrameCells(t *testing.T) {
 	if s.hud {
 		t.Fatal("F12 did not disable HUD")
 	}
-	off := renderRows(frame, 80, 24, RenderHalf, v, ColorTrueColor)
-	if strings.Contains(strings.Join(off, "\n"), "GRAB") || off[hudRow] == changed[hudRow] || off[hudRow] == base[hudRow] {
+	off := s.frameRows(frame, cols, rows, 35, time.Unix(1, 0))
+	changedBase := renderState{mode: RenderSix, info: true}.frameRows(frame, cols, rows, 35, time.Unix(1, 0))
+	if strings.Contains(strings.Join(off, "\n"), "GRAB") || off[hudRow] == changed[hudRow] || off[hudRow] != changedBase[hudRow] || off[hudRow] == base[hudRow] {
 		t.Fatal("HUD toggle off did not restore the newly rendered underlying frame")
+	}
+}
+
+func TestHUDFrameSparklineScalesAgainstTargetAndClampsSpike(t *testing.T) {
+	values := []float64{27, 28, 29, 30, 28, 31, 29, 30, 27, 28, 29, 30, 31, 28, 30, 200}
+	got := []rune(frameSparkline(values, 35))
+	if len(got) != 16 || got[15] != '█' {
+		t.Fatalf("sparkline = %q, want 16 cells and a capped spike", string(got))
+	}
+	for i, block := range got[:15] {
+		if block == '█' || block == '▁' {
+			t.Fatalf("ordinary sample %d collapsed to %q in %q", i, block, string(got))
+		}
 	}
 }
 
@@ -168,6 +189,74 @@ func TestHUDMetricsAndLabelColors(t *testing.T) {
 		if got := hudForeground(row, 0, lines[row]); got != want {
 			t.Errorf("row %d label color=%q want %q", row, got, want)
 		}
+	}
+}
+
+func TestHUDInputRatesFromFixedTerminalAndCaptureCounters(t *testing.T) {
+	start := time.Unix(100, 0)
+	for _, source := range []string{"terminal", "capture"} {
+		t.Run(source, func(t *testing.T) {
+			queue := &inputQueue{mapped: make([]byte, inputSHMSize)}
+			state := renderState{input: queue}
+			if source == "capture" {
+				atomic.StoreUint32((*uint32)(unsafe.Pointer(&queue.mapped[inputKeysOffset])), 10)
+				atomic.StoreUint32((*uint32)(unsafe.Pointer(&queue.mapped[inputMouseOffset])), 20)
+			}
+			state.refreshInputMetrics(start)
+			if source == "terminal" {
+				for _, eventType := range []uint32{0x300, 0x301, 0x300, 0x301, 0x400, 0x401} {
+					var event sdlEvent
+					event.put(0, int(eventType))
+					if err := queue.push(event); err != nil {
+						t.Fatal(err)
+					}
+				}
+			} else {
+				atomic.StoreUint32((*uint32)(unsafe.Pointer(&queue.mapped[inputKeysOffset])), 14)
+				atomic.StoreUint32((*uint32)(unsafe.Pointer(&queue.mapped[inputMouseOffset])), 22)
+			}
+			state.refreshInputMetrics(start.Add(2 * time.Second))
+			if state.keyRate != 2 || state.mouseRate != 1 {
+				t.Fatalf("%s rates keys=%.1f/s mouse=%.1f/s, want 2/s and 1/s", source, state.keyRate, state.mouseRate)
+			}
+		})
+	}
+}
+
+func TestHUDLatencySamplesLatestInputOncePerFrame(t *testing.T) {
+	queue := &inputQueue{mapped: make([]byte, inputSHMSize)}
+	var event sdlEvent
+	event.put(0, 0x300)
+	if err := queue.push(event); err != nil {
+		t.Fatal(err)
+	}
+	state := renderState{input: queue}
+	flushed := time.Now()
+	state.refreshInputMetrics(flushed)
+	state.refreshInputMetrics(flushed.Add(16 * time.Millisecond))
+	if len(state.latencies) != 2 {
+		t.Fatalf("latency samples per frame=%d, want one for each of two frame flushes", len(state.latencies))
+	}
+}
+
+func BenchmarkRenderHUD194x67Sextant(b *testing.B) {
+	frame := Frame{Width: FrameWidth, Height: FrameHeight, Pixels: make([]byte, FrameWidth*FrameHeight*4)}
+	for i := 0; i < len(frame.Pixels); i += 4 {
+		frame.Pixels[i], frame.Pixels[i+1], frame.Pixels[i+2], frame.Pixels[i+3] = byte(i), byte(i>>3), byte(i>>5), 255
+	}
+	for _, hud := range []bool{false, true} {
+		name := "off"
+		if hud {
+			name = "on"
+		}
+		b.Run(name, func(b *testing.B) {
+			state := renderState{mode: RenderSix, hud: hud, debug: true, info: true}
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				_ = state.frameRows(frame, 194, 67, 35, time.Unix(1, 0))
+			}
+		})
 	}
 }
 

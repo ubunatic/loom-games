@@ -45,6 +45,12 @@ terminal size, and render/color modes. Its per-cell background samples the frame
 and dims that color. In capture mode, **F12** toggles the HUD while the grab surface has focus;
 **Ctrl+G** releases the grab. `m` requests another grab.
 
+LAT is sampled once after each frame has been written and flushed to the terminal. It uses the
+latest input event timestamp available for that frame, so intermediate events are not represented;
+the measured delay includes any time an event waits for Doom's next tic before its frame is rendered.
+FRAME maps frame times against twice the target frame budget, so isolated long frames are capped
+in the sparkline while the numeric maximum remains uncapped.
+
 ---
 
 ## 2. Frame Interception & IPC Protocol

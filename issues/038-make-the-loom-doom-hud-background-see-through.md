@@ -50,3 +50,6 @@ User decisions (2026-10-01, after the 037 MVP):
    `TestLoadDoomSpec` checks only that values load and lie in the schema bounds. The blend test passes its own
    fixed dim/opacity/panel into the blend (e.g. `hudBackground` takes the background config as a parameter) and
    keeps the (34,29,27) example for dim .5, opacity .5.
+- M2 delivered (`09a5d50`, tests decoupled from spec values): `hudBackground` takes a `spec.HUDBackgroundSpec`;
+  production passes the loaded spec, tests a fixed config; the loader test checks schema bounds only. Quota run
+  passed (developer's run; the host rerun was blocked by quota because no code changed since). Installed.

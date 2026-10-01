@@ -275,3 +275,8 @@ Ctrl+Q/F10 the "release" keys; they are quit keys.
   FOCUS_GAINED, ignore it.
 - Live acceptance (user): nothing visible, keys and mouse work at once; F12 or Alt-Tab releases and other windows
   take clicks; `m` regrabs; Ctrl+Q/F10 quit the app.
+
+**M9 delivered (windowed fullscreen + controls)**: commit `7332ebe`. Borderless transparent window sized to display
+bounds, no fullscreen state (also on regrab); FOCUS_LOST and F12 hide the window and stop relative mode; `m`
+regrabs; Ctrl+Q/F10 in the grabber quit the session (clean helper exit). Hints, help and docs updated.
+`make test-q1` green (one stale M8 assertion updated). Awaiting live check.

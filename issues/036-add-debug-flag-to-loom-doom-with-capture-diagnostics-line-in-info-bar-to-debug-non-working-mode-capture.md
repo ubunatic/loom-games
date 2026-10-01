@@ -28,3 +28,19 @@ There is no way to see what the capture path is doing at runtime, so it cannot b
 - Check current code and recent commits first (035 and `docs/InputCapture.md` describe the capture design).
 - Add tests for flag parsing and the info-line rendering.
 - Run `make install` and verify live.
+
+## 4. Delivery & Review Log
+**M1 delivered (debug flag + capture info line)**: commit `a39a2a0`. `--debug` starts with the info bar on;
+capture mode adds `capture: helper … | grab … | focus … | rel … | keys N | mouse N`, read from the helper's
+status/counters in the input SHM header (offsets 8–63), plus helper exit/start errors.
+Behavior changes: a helper start failure or crash no longer aborts the session; it is shown in the line instead.
+
+Live finding (developer run): `helper running | grab on | focus no | rel yes | keys 0 | mouse 0`.
+The hidden grab surface never receives keyboard/pointer focus, so no events reach Doom. This is the likely
+root cause of the non-working capture mode; not fixed yet (awaiting user decision).
+
+Review notes / Pre-Work for a follow-up milestone:
+- Without `--debug`, a failed helper now degrades silently (info bar off). Consider returning the error, or
+  forcing the info bar on, when capture fails and `--debug` is not set.
+- Unrelated pre-existing bug: root `version.go` declares `package loom-games` (invalid), so `go vet .` fails;
+  introduced by the v0.1.1 release bump `b9c7f73`. The developer worked around it with a temporary overlay.

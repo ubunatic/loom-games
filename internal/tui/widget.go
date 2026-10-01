@@ -3,10 +3,10 @@ package tui
 import (
 	"time"
 
-	"codeberg.org/ubunatic/loom"
 	"loom-games/internal/snake"
 	"loom-games/internal/spec"
 	"loom-games/internal/storage"
+	"ubunatic.com/loom"
 )
 
 // GameWidget implements loom.Widget and loom.Ticker to host the Snake game.

@@ -10,12 +10,12 @@ import (
 	"strings"
 	"time"
 
-	"codeberg.org/ubunatic/loom"
 	"golang.org/x/term"
 	"ubunatic.com/cati/v1/core"
 	"ubunatic.com/cati/v1/halfblock"
 	"ubunatic.com/cati/v1/quadblock"
 	"ubunatic.com/cati/v1/sextant"
+	"ubunatic.com/loom"
 )
 
 // RenderMode selects how source pixels are grouped into a terminal cell.

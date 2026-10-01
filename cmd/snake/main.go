@@ -5,8 +5,8 @@ import (
 	"io"
 	"os"
 
-	"codeberg.org/ubunatic/loom"
 	"github.com/spf13/cobra"
+	"ubunatic.com/loom"
 
 	"loom-games/internal/snake"
 	"loom-games/internal/spec"

@@ -5,9 +5,9 @@ import (
 	"strings"
 	"time"
 
-	"codeberg.org/ubunatic/loom"
 	"loom-games/internal/snake"
 	"loom-games/internal/spec"
+	"ubunatic.com/loom"
 )
 
 // Style palette matching v0 ANSI mocks

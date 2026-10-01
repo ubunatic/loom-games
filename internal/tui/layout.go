@@ -1,8 +1,8 @@
 package tui
 
 import (
-	"codeberg.org/ubunatic/loom"
 	"loom-games/internal/snake"
+	"ubunatic.com/loom"
 )
 
 const (

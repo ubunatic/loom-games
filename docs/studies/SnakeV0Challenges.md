@@ -20,7 +20,7 @@ When running with `GOWORK=off`, Go ignores the top-level `go.work` file and stri
 
 ### Solution
 - Configured a local `go.work` linking `.` and `../loom`.
-- In `go.mod`, explicitly declared `replace codeberg.org/ubunatic/loom => ../loom` alongside required module declarations.
+- In `go.mod`, explicitly declared `replace ubunatic.com/loom => ../loom` alongside required module declarations.
 - Executed `GOWORK=off go mod tidy` to ensure `go.mod` and `go.sum` remain fully synchronized and self-consistent for isolated builds.
 
 ```mermaid

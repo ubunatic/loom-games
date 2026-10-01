@@ -3,13 +3,13 @@ module loom-games
 go 1.25.0
 
 require (
-	codeberg.org/ubunatic/loom v0.2.17
 	github.com/google/jsonschema-go v0.4.3
 	github.com/spf13/cobra v1.10.2
 	golang.org/x/sys v0.46.0
 	golang.org/x/term v0.44.0
 	gopkg.in/yaml.v3 v3.0.1
 	ubunatic.com/cati v0.2.6
+	ubunatic.com/loom v0.2.18
 )
 
 require (

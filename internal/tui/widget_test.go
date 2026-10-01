@@ -7,11 +7,11 @@ import (
 	"testing"
 	"time"
 
-	"codeberg.org/ubunatic/loom"
 	"loom-games/internal/snake"
 	"loom-games/internal/spec"
 	"loom-games/internal/storage"
 	"loom-games/internal/tui"
+	"ubunatic.com/loom"
 )
 
 func TestGameWidgetControls(t *testing.T) {

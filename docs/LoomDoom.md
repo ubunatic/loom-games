@@ -169,3 +169,26 @@ Pass `--debug` to show the info bar from startup. In capture mode, the bar adds 
 diagnostics row with helper process state, grab/focus/relative-mouse state, key and
 mouse events written to the input ring, and the most recent helper error. A helper
 startup failure remains visible in the bar so the rest of the session can be inspected.
+
+## 7. IWADs and Game-State Limits
+
+### IWAD files (047)
+Known IWADs live in `spec/doom.yaml` (`iwads`: name, file, SHA-1, size, URL, gzip). `--wad <name>` searches
+`$DOOMWADDIR`, `~/.local/share/games/doom`, `/usr/share/games/doom`, `/usr/share/doom` and always passes `-iwad`
+explicitly, so Chocolate Doom's own IWAD search order never decides which game starts. A value containing `/` or
+ending in `.wad` is a path.
+
+Pitfalls:
+- wad-archive.com "download" links return an HTML ad page, not the file. The real file is the archive.org mirror
+  (`.../DATA/<2 hex>.zip/<sha1 path>.wad.gz`, gzip); verify by SHA-1 (doom1 shareware v1.9:
+  `5b2e249b9c5133ec987b3ea77596381dc0d6bc1d`, 4196020 bytes).
+- Freedoom comes from the Fedora `freedoom` packages and has no fetch metadata; `wad fetch freedoom1` errors.
+
+### Reading game state (041)
+The Fedora `chocolate-doom` binary is stripped and exports no data symbols, so the LD_PRELOAD shim cannot read
+`gamestate`, `menuactive` or `players[]` by name. Game state and HUD values need either an own Doom build with a
+hook or recognition from the 320x200 frame (status bar at y 168-199); 041 compares both.
+
+### Rendering cost (040)
+At 194x67 sextant a frame takes ~90 ms to render in Go (037 benchmark), which caps play at ~11-14 FPS on large
+terminals regardless of the HUD; 040 tracks the speed-up.

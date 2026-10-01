@@ -110,9 +110,12 @@ typedef uint32_t (*sdl_get_window_flags_fn)(SDL_Window *);
 typedef const char *(*sdl_get_error_fn)(void);
 typedef const char *(*sdl_get_current_video_driver_fn)(void);
 typedef void *(*sdl_get_window_surface_fn)(SDL_Window *);
-typedef uint32_t (*sdl_map_rgb_fn)(SDL_PixelFormat *, uint8_t, uint8_t, uint8_t);
+typedef const char *(*sdl_get_pixel_format_name_fn)(uint32_t);
+typedef int (*sdl_pixel_format_enum_to_masks_fn)(uint32_t, int *, uint32_t *, uint32_t *, uint32_t *, uint32_t *);
+typedef uint32_t (*sdl_map_rgba_fn)(const SDL_PixelFormat *, uint8_t, uint8_t, uint8_t, uint8_t);
 typedef int (*sdl_fill_rect_fn)(void *, const void *, uint32_t);
 typedef int (*sdl_update_window_surface_fn)(SDL_Window *);
+typedef int (*sdl_set_window_opacity_fn)(SDL_Window *, float);
 
 static volatile sig_atomic_t g_running = 1;
 static FILE *g_trace;
@@ -144,16 +147,36 @@ static void trace_event(const SDL_Event *ev) {
     }
 }
 
+static int apply_window_opacity(SDL_Window *win, sdl_set_window_opacity_fn set_opacity_fn,
+                                sdl_get_error_fn get_error_fn, const char *reason) {
+    if (!set_opacity_fn) {
+        tracef("opacity fallback method=SDL_SetWindowOpacity unavailable reason=%s", reason);
+        return -1;
+    }
+    if (set_opacity_fn(win, 0.5f) < 0) {
+        const char *error = get_error_fn ? get_error_fn() : "SDL_SetWindowOpacity failed";
+        tracef("opacity fallback method=SDL_SetWindowOpacity opacity=0.50 reason=%s error=%s",
+               reason, error);
+        return -1;
+    }
+    tracef("opacity fallback method=SDL_SetWindowOpacity opacity=0.50 reason=%s", reason);
+    return 0;
+}
+
 static int present_capture_surface(SDL_Window *win,
                                    sdl_get_window_surface_fn get_surface_fn,
-                                   sdl_map_rgb_fn map_rgb_fn,
+                                   sdl_get_pixel_format_name_fn get_format_name_fn,
+                                   sdl_pixel_format_enum_to_masks_fn format_masks_fn,
+                                   sdl_map_rgba_fn map_rgba_fn,
                                    sdl_fill_rect_fn fill_rect_fn,
                                    sdl_update_window_surface_fn update_surface_fn,
+                                   sdl_set_window_opacity_fn set_opacity_fn,
                                    sdl_get_error_fn get_error_fn,
                                    input_ring *ring) {
-    if (!get_surface_fn || !map_rgb_fn || !fill_rect_fn || !update_surface_fn) {
+    if (!get_surface_fn || !map_rgba_fn || !fill_rect_fn || !update_surface_fn) {
         set_capture_error(ring, "missing SDL2 window surface symbols");
         tracef("surface error: missing SDL2 window surface symbols");
+        apply_window_opacity(win, set_opacity_fn, get_error_fn, "surface symbols unavailable");
         return -1;
     }
 
@@ -162,20 +185,49 @@ static int present_capture_surface(SDL_Window *win,
         const char *error = get_error_fn ? get_error_fn() : "SDL_GetWindowSurface failed";
         set_capture_error(ring, error);
         tracef("surface error: %s", error);
+        apply_window_opacity(win, set_opacity_fn, get_error_fn, "SDL_GetWindowSurface failed");
         return -1;
     }
 
     SDL_PixelFormat *format = NULL;
     memcpy(&format, (unsigned char *)surface + offsetof(SDL_SurfaceFormatPrefix, format), sizeof(format));
-    uint32_t magenta = map_rgb_fn(format, 255, 32, 160);
-    if (fill_rect_fn(surface, NULL, magenta) < 0 || update_surface_fn(win) < 0) {
+    uint32_t format_code = 0;
+    memcpy(&format_code, format, sizeof(format_code));
+    int bits_per_pixel = 0;
+    uint32_t red_mask = 0, green_mask = 0, blue_mask = 0, alpha_mask = 0;
+    int format_known = format_masks_fn &&
+                       format_masks_fn(format_code, &bits_per_pixel, &red_mask, &green_mask,
+                                       &blue_mask, &alpha_mask);
+    const char *format_name = get_format_name_fn ? get_format_name_fn(format_code) : NULL;
+    tracef("surface format=%s code=0x%08x bpp=%d masks=R%08x,G%08x,B%08x,A%08x alpha=%s",
+           format_name ? format_name : "(unavailable)", format_code, bits_per_pixel,
+           red_mask, green_mask, blue_mask, alpha_mask,
+           format_known && alpha_mask ? "yes" : "no");
+    if (!format_known) {
+        const char *error = get_error_fn ? get_error_fn() : "SDL_PixelFormatEnumToMasks failed";
+        tracef("surface format error: %s", error);
+    }
+
+    uint32_t magenta = map_rgba_fn(format, 255, 32, 160, 128);
+    if (fill_rect_fn(surface, NULL, magenta) < 0) {
         const char *error = get_error_fn ? get_error_fn() : "SDL window surface update failed";
         set_capture_error(ring, error);
-        tracef("surface error: %s", error);
+        tracef("surface fill error: %s", error);
+        apply_window_opacity(win, set_opacity_fn, get_error_fn, "SDL_FillRect failed");
+        return -1;
+    }
+    if (update_surface_fn(win) < 0) {
+        const char *error = get_error_fn ? get_error_fn() : "SDL_UpdateWindowSurface failed";
+        set_capture_error(ring, error);
+        tracef("surface update error: %s", error);
+        apply_window_opacity(win, set_opacity_fn, get_error_fn, "SDL_UpdateWindowSurface failed");
         return -1;
     }
 
-    tracef("surface presented color=magenta");
+    tracef("surface method=SDL_MapRGBA color=magenta alpha=128 presented");
+    if (!format_known || !alpha_mask) {
+        apply_window_opacity(win, set_opacity_fn, get_error_fn, "surface pixel format has no alpha channel");
+    }
     return 0;
 }
 
@@ -296,10 +348,16 @@ int main(int argc, char **argv) {
         (sdl_get_current_video_driver_fn)dlsym(sdl, "SDL_GetCurrentVideoDriver");
     sdl_get_window_surface_fn get_window_surface_fn =
         (sdl_get_window_surface_fn)dlsym(sdl, "SDL_GetWindowSurface");
-    sdl_map_rgb_fn map_rgb_fn = (sdl_map_rgb_fn)dlsym(sdl, "SDL_MapRGB");
+    sdl_get_pixel_format_name_fn get_format_name_fn =
+        (sdl_get_pixel_format_name_fn)dlsym(sdl, "SDL_GetPixelFormatName");
+    sdl_pixel_format_enum_to_masks_fn format_masks_fn =
+        (sdl_pixel_format_enum_to_masks_fn)dlsym(sdl, "SDL_PixelFormatEnumToMasks");
+    sdl_map_rgba_fn map_rgba_fn = (sdl_map_rgba_fn)dlsym(sdl, "SDL_MapRGBA");
     sdl_fill_rect_fn fill_rect_fn = (sdl_fill_rect_fn)dlsym(sdl, "SDL_FillRect");
     sdl_update_window_surface_fn update_window_surface_fn =
         (sdl_update_window_surface_fn)dlsym(sdl, "SDL_UpdateWindowSurface");
+    sdl_set_window_opacity_fn set_window_opacity_fn =
+        (sdl_set_window_opacity_fn)dlsym(sdl, "SDL_SetWindowOpacity");
 
     if (!init_fn || !quit_fn || !create_window_fn || !destroy_window_fn ||
         !show_cursor_fn || !set_relative_mouse_mode_fn || !poll_event_fn) {
@@ -344,8 +402,9 @@ int main(int argc, char **argv) {
 
     uint32_t created_flags = get_window_flags_fn ? get_window_flags_fn(win) : 0;
     tracef("window after create flags=0x%08x", created_flags);
-    present_capture_surface(win, get_window_surface_fn, map_rgb_fn, fill_rect_fn,
-                            update_window_surface_fn, get_error_fn, ring);
+    present_capture_surface(win, get_window_surface_fn, get_format_name_fn, format_masks_fn,
+                            map_rgba_fn, fill_rect_fn, update_window_surface_fn,
+                            set_window_opacity_fn, get_error_fn, ring);
 
     if (raise_window_fn) {
         raise_window_fn(win);

@@ -113,6 +113,10 @@ func TestCaptureSDL2ABIConstants(t *testing.T) {
 		"offsetof(SDL_WindowEventLayout, event) == 12",
 		"offsetof(SDL_KeyboardEventLayout, scancode) == 16",
 		"offsetof(SDL_KeyboardEventLayout, modifiers) == 24",
+		"surface format=%s code=0x%08x",
+		"surface method=SDL_MapRGBA color=magenta alpha=128 presented",
+		"method=SDL_SetWindowOpacity opacity=0.50",
+		"surface update error: %s",
 	} {
 		if !strings.Contains(string(source), assertion) {
 			t.Errorf("capture helper is missing SDL2 ABI assertion %q", assertion)

@@ -126,6 +126,8 @@ Set `LOOM_DOOM_CAPTURE_TRACE=/path/to/capture.log` to opt in to a helper trace. 
 selected SDL video driver, window flags after creation and raise, focus request errors, surface
 presentation errors, and each raw SDL event type (including window-event IDs). The trace is
 written by the helper and flushed after each line so it can be inspected while capture is running.
+The capture surface uses an approximately 50% alpha magenta fill when its SDL pixel format has an
+alpha channel; otherwise the helper logs that format and tries `SDL_SetWindowOpacity(0.5)`.
 
 Key behaviors:
 

@@ -42,3 +42,9 @@ no checksum check and no short name.
 - Live check (user): `loom-doom --wad doom1` shows the original title screen and E1M1.
 
 ## 4. Progress
+- M1 delivered (`8dea7c9`, IWAD names, fetch and list): spec `iwads` list (doom1 with URL/SHA-1/size/gzip,
+  freedoom1/2 local only), `--wad` resolves names (values with `/` or `.wad` stay paths), `wad fetch` verifies
+  size and SHA-1 in a temp file before rename, `wad list`, completion, docs, httptest tests. Host quota run passed.
+  Host live checks of the installed binary: `wad list` finds doom1 and both Freedooms; a real `wad fetch doom1`
+  into a scratch HOME produced SHA-1 `5b2e249b...`; unknown name and Freedoom fetch give clear errors.
+  Awaiting user live check: `loom-doom --wad doom1`.

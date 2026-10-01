@@ -190,3 +190,26 @@ hidden. Trace: SDL3 wayland, ARGB8888 alpha 0x20 presented, relative mode active
 second without a click. Open: window flags right after create show no fullscreen bit (0x40000010; Wayland
 fullscreen is asynchronous in SDL3, window requested at 1280x720); FOCUS_LOST + LEAVE 20 ms after start; keys 0;
 exit after ~5.5 s via "Escape/quit/signal" (the reason does not say which).
+User follow-up: the tint covered only an area at the top right, not the screen (so not fullscreen). The user
+pressed Escape to end it; the key landed in the unprinted final partial second, so keys=0 is not conclusive.
+
+## 10. M7 — SDL3 transparent fullscreen as the real capture path
+Goal: with `LOOM_DOOM_CAPTURE_SDL3=1` (still opt-in; default path unchanged until the user validates), the SDL3
+transparent window covers the whole screen and forwards input to Doom through the existing ring, without a click.
+Pre-Work / Required Refinements (from M6b):
+- Fullscreen for real: after create, call `SDL_SetWindowFullscreen(win, true)` and `SDL_SyncWindow`, and wait for
+  `SDL_EVENT_WINDOW_ENTER_FULLSCREEN` (trace it). Fallback if it does not arrive within ~1 s: size the borderless
+  window to `SDL_GetDisplayBounds` of its display (and/or `SDL_MaximizeWindow`); trace which path won and the
+  final window size.
+- Trace every window event by name (incl. FOCUS_GAINED, ENTER, ENTER/LEAVE_FULLSCREEN, RESIZED) and flush the
+  final partial per-second bucket on exit. Exit reasons must be distinct (quit event, signal, release key).
+Milestone:
+- Forward keys and relative mouse motion and buttons/wheel from SDL3 events into the input ring with the same
+  ABI as the SDL2 path (SDL3 layouts differ: pin keyboard/motion/button/wheel event offsets against upstream
+  SDL3 headers, like M6). Keep the status header (grab/focus/relative/error bits, key and mouse counters)
+  updated so the `--debug` info line works unchanged.
+- Drop the canary's 15 s timeout and its Escape exit (Doom needs Escape); keep the SDL2 path's existing release
+  and quit semantics.
+- Raise the window and request focus after fullscreen; trace whether focus is gained.
+- Live acceptance (user): `LOOM_DOOM_CAPTURE_SDL3=1 loom-doom --mode capture --debug` shows a faint tint over the
+  whole screen, Doom visible through it, keys and mouse work without a click, info line counters rise.

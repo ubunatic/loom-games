@@ -110,16 +110,11 @@ func TestHUDTogglePaintsAndRestoresFrameCells(t *testing.T) {
 	}
 }
 
-func TestHUDFrameSparklineScalesAgainstTargetAndClampsSpike(t *testing.T) {
-	values := []float64{27, 28, 29, 30, 28, 31, 29, 30, 27, 28, 29, 30, 31, 28, 30, 200}
-	got := []rune(frameSparkline(values, 35))
-	if len(got) != 16 || got[15] != '█' {
-		t.Fatalf("sparkline = %q, want 16 cells and a capped spike", string(got))
-	}
-	for i, block := range got[:15] {
-		if block == '█' || block == '▁' {
-			t.Fatalf("ordinary sample %d collapsed to %q in %q", i, block, string(got))
-		}
+func TestHUDFrameSparklineUsesFixed200MillisecondRange(t *testing.T) {
+	values := []float64{27, 28, 29, 30, 28, 31, 29, 30, 27, 28, 29, 30, 31, 100, 30, 250}
+	got := []rune(frameSparkline(values))
+	if len(got) != 16 || got[13] != '▄' || got[15] != '█' {
+		t.Fatalf("sparkline = %q, want 100ms at half-scale and 250ms clamped to top", string(got))
 	}
 }
 

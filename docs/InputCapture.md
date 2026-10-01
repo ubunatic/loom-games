@@ -137,13 +137,18 @@ falls back to the primary display and traces that choice. The timestamped trace 
 flags, and per-second mouse-motion event counts after shrinking. With the variable unset, capture
 keeps the normal 32×32 window behavior.
 
-For the opt-in SDL3 transparency canary, run `LOOM_DOOM_CAPTURE_SDL3=1 loom-doom --mode capture`.
-This bypasses the normal SDL2 helper path and loads `libSDL3.so.0` directly. It creates a
-borderless fullscreen window using `SDL_WINDOW_TRANSPARENT`, presents a faint magenta surface
-(alpha `0x20`), raises it, and enables relative mouse mode. It forwards no input to the game and
-exits when Escape is pressed or after 15 seconds. Set `LOOM_DOOM_CAPTURE_TRACE=/path/to/capture.log`
-to record the SDL3 driver, requested/actual flags, surface format, SDL errors, LEAVE/FOCUS events,
-and per-second key and mouse-motion counts. The default SDL2 behavior is unchanged.
+For the opt-in SDL3 capture path, run `LOOM_DOOM_CAPTURE_SDL3=1 loom-doom --mode capture`.
+This bypasses the normal SDL2 helper path and loads `libSDL3.so.0` directly. It requests a
+borderless fullscreen transparent window and waits for `SDL_EVENT_WINDOW_ENTER_FULLSCREEN`; if
+the compositor does not report entry promptly, it positions and sizes the window to the display
+bounds. It presents a faint magenta surface (alpha `0x20`), raises the window, and enables relative
+mouse mode. Keyboard, relative motion, buttons, and wheel events are translated into the existing
+SDL2 event ABI and written to the shared input ring. Escape or M toggles the grab, a click can
+re-engage it, and F10, Ctrl-Q, a window close, or a signal releases capture. Capture otherwise
+runs until stopped. Set `LOOM_DOOM_CAPTURE_TRACE=/path/to/capture.log` to record every SDL3 window
+event by name, fullscreen method and final dimensions, focus/grab changes, errors, per-second key
+and motion counts, the final partial count bucket, and the exit reason. The default SDL2 behavior
+is unchanged.
 
 Key behaviors:
 

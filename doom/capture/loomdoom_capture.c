@@ -42,12 +42,68 @@ typedef struct {
     uint64_t timestamp;
     uint32_t window_id, keyboard_id;
     int32_t scancode, keycode;
+    uint16_t modifiers, raw;
+    uint8_t down, repeat;
 } SDL3_KeyboardEventLayout;
+
+typedef struct {
+    uint32_t type, reserved;
+    uint64_t timestamp;
+    uint32_t window_id, mouse_id, state;
+    float x, y, xrel, yrel;
+} SDL3_MouseMotionEventLayout;
+
+typedef struct {
+    uint32_t type, reserved;
+    uint64_t timestamp;
+    uint32_t window_id, mouse_id;
+    uint8_t button, down, clicks, padding;
+    float x, y;
+} SDL3_MouseButtonEventLayout;
+
+typedef struct {
+    uint32_t type, reserved;
+    uint64_t timestamp;
+    uint32_t window_id, mouse_id;
+    float x, y;
+    int32_t direction;
+    float mouse_x, mouse_y;
+    int32_t integer_x, integer_y;
+} SDL3_MouseWheelEventLayout;
+
+typedef struct {
+    uint32_t type, reserved;
+    uint64_t timestamp;
+    uint32_t window_id;
+    int32_t data1, data2;
+} SDL3_WindowEventLayout;
+
+typedef struct {
+    int x, y, w, h;
+} SDL3_Rect;
 
 _Static_assert(offsetof(SDL3_SurfaceFormatPrefix, format) == 4, "SDL3 surface format offset");
 _Static_assert(sizeof(SDL3_Event) == 128, "SDL3 SDL_Event ABI size");
 _Static_assert(offsetof(SDL3_Event, bytes) == 0, "SDL3 SDL_Event byte view");
 _Static_assert(offsetof(SDL3_KeyboardEventLayout, keycode) == 28, "SDL3 keycode offset");
+_Static_assert(offsetof(SDL3_KeyboardEventLayout, modifiers) == 32, "SDL3 key modifiers offset");
+_Static_assert(offsetof(SDL3_KeyboardEventLayout, down) == 36, "SDL3 key down offset");
+_Static_assert(sizeof(SDL3_KeyboardEventLayout) == 40, "SDL3 keyboard event size");
+_Static_assert(offsetof(SDL3_MouseMotionEventLayout, xrel) == 36, "SDL3 motion xrel offset");
+_Static_assert(offsetof(SDL3_MouseMotionEventLayout, yrel) == 40, "SDL3 motion yrel offset");
+_Static_assert(sizeof(SDL3_MouseMotionEventLayout) == 48, "SDL3 motion event size");
+_Static_assert(offsetof(SDL3_MouseButtonEventLayout, button) == 24, "SDL3 button ID offset");
+_Static_assert(offsetof(SDL3_MouseButtonEventLayout, x) == 28, "SDL3 button x offset");
+_Static_assert(sizeof(SDL3_MouseButtonEventLayout) == 40, "SDL3 button event size");
+_Static_assert(offsetof(SDL3_MouseWheelEventLayout, x) == 24, "SDL3 wheel x offset");
+_Static_assert(offsetof(SDL3_MouseWheelEventLayout, direction) == 32, "SDL3 wheel direction offset");
+_Static_assert(offsetof(SDL3_MouseWheelEventLayout, integer_x) == 44, "SDL3 wheel integer x offset");
+_Static_assert(offsetof(SDL3_MouseWheelEventLayout, integer_y) == 48, "SDL3 wheel integer y offset");
+_Static_assert(sizeof(SDL3_MouseWheelEventLayout) == 56, "SDL3 wheel event size");
+_Static_assert(offsetof(SDL3_WindowEventLayout, window_id) == 16, "SDL3 window ID offset");
+_Static_assert(offsetof(SDL3_WindowEventLayout, data1) == 20, "SDL3 window data1 offset");
+_Static_assert(offsetof(SDL3_WindowEventLayout, data2) == 24, "SDL3 window data2 offset");
+_Static_assert(sizeof(SDL3_WindowEventLayout) == 32, "SDL3 window event size");
 
 typedef struct {
     uint32_t type, timestamp, window_id;
@@ -128,16 +184,24 @@ enum {
     SDL3_INIT_EVENTS = 0x00004000u,
     SDL3_WINDOW_FULLSCREEN = 0x0000000000000001ULL,
     SDL3_WINDOW_BORDERLESS = 0x0000000000000010ULL,
+    SDL3_WINDOW_INPUT_FOCUS = 0x0000000000000200ULL,
     SDL3_WINDOW_TRANSPARENT = 0x0000000040000000ULL,
     SDL3_EVENT_QUIT = 0x100,
     SDL3_EVENT_WINDOW_SHOWN = 0x202,
-    SDL3_EVENT_WINDOW_MOUSE_ENTER = 0x20b,
-    SDL3_EVENT_WINDOW_MOUSE_LEAVE = 0x20c,
-    SDL3_EVENT_WINDOW_FOCUS_GAINED = 0x20d,
-    SDL3_EVENT_WINDOW_FOCUS_LOST = 0x20e,
+    SDL3_EVENT_WINDOW_RESIZED = 0x206,
+    SDL3_EVENT_WINDOW_MOUSE_ENTER = 0x20c,
+    SDL3_EVENT_WINDOW_MOUSE_LEAVE = 0x20d,
+    SDL3_EVENT_WINDOW_FOCUS_GAINED = 0x20e,
+    SDL3_EVENT_WINDOW_FOCUS_LOST = 0x20f,
+    SDL3_EVENT_WINDOW_CLOSE_REQUESTED = 0x210,
+    SDL3_EVENT_WINDOW_ENTER_FULLSCREEN = 0x217,
+    SDL3_EVENT_WINDOW_LEAVE_FULLSCREEN = 0x218,
     SDL3_EVENT_KEY_DOWN = 0x300,
     SDL3_EVENT_KEY_UP = 0x301,
     SDL3_EVENT_MOUSE_MOTION = 0x400,
+    SDL3_EVENT_MOUSE_BUTTON_DOWN = 0x401,
+    SDL3_EVENT_MOUSE_BUTTON_UP = 0x402,
+    SDL3_EVENT_MOUSE_WHEEL = 0x403,
     SDL3_KEY_ESCAPE = 0x1b
 };
 
@@ -172,6 +236,7 @@ typedef int (*sdl_set_window_fullscreen_fn)(SDL_Window *, uint32_t);
 typedef void (*sdl_set_window_size_fn)(SDL_Window *, int, int);
 
 static volatile sig_atomic_t g_running = 1;
+static volatile sig_atomic_t g_signal_received;
 static FILE *g_trace;
 
 static void set_capture_error(input_ring *ring, const char *message);
@@ -324,7 +389,7 @@ static void set_capture_error(input_ring *ring, const char *message) {
 }
 
 static void handle_signal(int sig) {
-    (void)sig;
+    g_signal_received = sig;
     g_running = 0;
 }
 
@@ -344,6 +409,7 @@ static int push_event(input_ring *ring, const SDL_Event *ev) {
 }
 
 static uint8_t held_scancodes[512];
+static uint32_t held_key_symbols[512];
 
 static void release_held_keys(input_ring *ring) {
     for (int sc = 0; sc < 512; sc++) {
@@ -356,14 +422,130 @@ static void release_held_keys(input_ring *ring) {
             /* keysym: scancode at 16 (uint32), sym at 20 (uint32), mod at 24 (uint16) */
             uint32_t val = sc;
             memcpy(up.bytes + SDL_KEY_SCANCODE_OFFSET, &val, sizeof(val));
-            uint32_t sym = (1u << 30) | val;
+            uint32_t sym = held_key_symbols[sc] ? held_key_symbols[sc] : ((1u << 30) | val);
+            held_key_symbols[sc] = 0;
             memcpy(up.bytes + offsetof(SDL_KeyboardEventLayout, symbol), &sym, sizeof(sym));
             push_event(ring, &up);
         }
     }
 }
 
-static int run_sdl3_canary(void) {
+static const char *sdl3_window_event_name(uint32_t type) {
+    switch (type) {
+    case 0x202: return "SHOWN";
+    case 0x203: return "HIDDEN";
+    case 0x204: return "EXPOSED";
+    case 0x205: return "MOVED";
+    case 0x206: return "RESIZED";
+    case 0x207: return "PIXEL_SIZE_CHANGED";
+    case 0x208: return "METAL_VIEW_RESIZED";
+    case 0x209: return "MINIMIZED";
+    case 0x20a: return "MAXIMIZED";
+    case 0x20b: return "RESTORED";
+    case SDL3_EVENT_WINDOW_MOUSE_ENTER: return "MOUSE_ENTER";
+    case SDL3_EVENT_WINDOW_MOUSE_LEAVE: return "MOUSE_LEAVE";
+    case SDL3_EVENT_WINDOW_FOCUS_GAINED: return "FOCUS_GAINED";
+    case SDL3_EVENT_WINDOW_FOCUS_LOST: return "FOCUS_LOST";
+    case SDL3_EVENT_WINDOW_CLOSE_REQUESTED: return "CLOSE_REQUESTED";
+    case 0x211: return "HIT_TEST";
+    case 0x212: return "ICC_PROFILE_CHANGED";
+    case 0x213: return "DISPLAY_CHANGED";
+    case 0x214: return "DISPLAY_SCALE_CHANGED";
+    case 0x215: return "SAFE_AREA_CHANGED";
+    case 0x216: return "OCCLUDED";
+    case SDL3_EVENT_WINDOW_ENTER_FULLSCREEN: return "ENTER_FULLSCREEN";
+    case SDL3_EVENT_WINDOW_LEAVE_FULLSCREEN: return "LEAVE_FULLSCREEN";
+    case 0x219: return "DESTROYED";
+    case 0x21a: return "HDR_STATE_CHANGED";
+    case 0x21b: return "SETTINGS_CHANGED";
+    default: return "UNKNOWN_WINDOW_EVENT";
+    }
+}
+
+static int sdl3_is_window_event(uint32_t type) {
+    return type >= 0x202 && type <= 0x21b;
+}
+
+static void trace_sdl3_window_event(const SDL3_Event *event) {
+    const SDL3_WindowEventLayout *window = (const SDL3_WindowEventLayout *)(const void *)event->bytes;
+    tracef("SDL3 window_event=%s type=0x%x window_id=%u data1=%d data2=%d",
+           sdl3_window_event_name(event->type), event->type,
+           window->window_id, window->data1, window->data2);
+}
+
+static int32_t sdl3_float_to_int(float value) {
+    if (value > 2147483000.0f) return INT32_MAX;
+    if (value < -2147483000.0f) return INT32_MIN;
+    return (int32_t)value;
+}
+
+static void sdl3_set_common_sdl2_fields(SDL_Event *target, uint64_t timestamp, uint32_t window_id) {
+    uint32_t sdl2_timestamp = (uint32_t)(timestamp / 1000000ULL);
+    memcpy(target->bytes + 4, &sdl2_timestamp, sizeof(sdl2_timestamp));
+    memcpy(target->bytes + 8, &window_id, sizeof(window_id));
+}
+
+static int sdl3_to_sdl2_event(const SDL3_Event *source, SDL_Event *target) {
+    memset(target, 0, sizeof(*target));
+    uint64_t timestamp = 0;
+    uint32_t window_id = 0;
+    memcpy(&timestamp, source->bytes + 8, sizeof(timestamp));
+    memcpy(&window_id, source->bytes + 16, sizeof(window_id));
+    target->type = source->type;
+    sdl3_set_common_sdl2_fields(target, timestamp, window_id);
+
+    if (source->type == SDL3_EVENT_KEY_DOWN || source->type == SDL3_EVENT_KEY_UP) {
+        const SDL3_KeyboardEventLayout *key = (const SDL3_KeyboardEventLayout *)(const void *)source->bytes;
+        int32_t scancode = key->scancode, keycode = key->keycode;
+        uint16_t modifiers = key->modifiers;
+        target->bytes[12] = key->down ? 1 : 0;
+        target->bytes[13] = key->repeat;
+        memcpy(target->bytes + 16, &scancode, sizeof(scancode));
+        memcpy(target->bytes + 20, &keycode, sizeof(keycode));
+        memcpy(target->bytes + 24, &modifiers, sizeof(modifiers));
+        return 1;
+    }
+    if (source->type == SDL3_EVENT_MOUSE_MOTION) {
+        const SDL3_MouseMotionEventLayout *motion = (const SDL3_MouseMotionEventLayout *)(const void *)source->bytes;
+        int32_t x = sdl3_float_to_int(motion->x), y = sdl3_float_to_int(motion->y);
+        int32_t xrel = sdl3_float_to_int(motion->xrel), yrel = sdl3_float_to_int(motion->yrel);
+        memcpy(target->bytes + 12, &motion->mouse_id, sizeof(motion->mouse_id));
+        memcpy(target->bytes + 16, &motion->state, sizeof(motion->state));
+        memcpy(target->bytes + 20, &x, sizeof(x));
+        memcpy(target->bytes + 24, &y, sizeof(y));
+        memcpy(target->bytes + 28, &xrel, sizeof(xrel));
+        memcpy(target->bytes + 32, &yrel, sizeof(yrel));
+        return 1;
+    }
+    if (source->type == SDL3_EVENT_MOUSE_BUTTON_DOWN || source->type == SDL3_EVENT_MOUSE_BUTTON_UP) {
+        const SDL3_MouseButtonEventLayout *button = (const SDL3_MouseButtonEventLayout *)(const void *)source->bytes;
+        int32_t x = sdl3_float_to_int(button->x), y = sdl3_float_to_int(button->y);
+        memcpy(target->bytes + 12, &button->mouse_id, sizeof(button->mouse_id));
+        target->bytes[16] = button->button;
+        target->bytes[17] = button->down ? 1 : 0;
+        target->bytes[18] = button->clicks;
+        memcpy(target->bytes + 20, &x, sizeof(x));
+        memcpy(target->bytes + 24, &y, sizeof(y));
+        return 1;
+    }
+    if (source->type == SDL3_EVENT_MOUSE_WHEEL) {
+        const SDL3_MouseWheelEventLayout *wheel = (const SDL3_MouseWheelEventLayout *)(const void *)source->bytes;
+        int32_t x = wheel->integer_x, y = wheel->integer_y;
+        int32_t mouse_x = sdl3_float_to_int(wheel->mouse_x), mouse_y = sdl3_float_to_int(wheel->mouse_y);
+        memcpy(target->bytes + 12, &wheel->mouse_id, sizeof(wheel->mouse_id));
+        memcpy(target->bytes + 16, &x, sizeof(x));
+        memcpy(target->bytes + 20, &y, sizeof(y));
+        memcpy(target->bytes + 24, &wheel->direction, sizeof(wheel->direction));
+        memcpy(target->bytes + 28, &wheel->x, sizeof(wheel->x));
+        memcpy(target->bytes + 32, &wheel->y, sizeof(wheel->y));
+        memcpy(target->bytes + 36, &mouse_x, sizeof(mouse_x));
+        memcpy(target->bytes + 40, &mouse_y, sizeof(mouse_y));
+        return 1;
+    }
+    return 0;
+}
+
+static int run_sdl3_capture(input_ring *ring) {
     typedef bool (*init_fn)(uint32_t);
     typedef void (*quit_fn)(void);
     typedef SDL_Window *(*create_window_fn)(const char *, int, int, uint64_t);
@@ -373,6 +555,13 @@ static int run_sdl3_canary(void) {
     typedef bool (*relative_mode_fn)(SDL_Window *, bool);
     typedef bool (*poll_event_fn)(SDL3_Event *);
     typedef void (*delay_fn)(uint32_t);
+    typedef bool (*fullscreen_fn)(SDL_Window *, bool);
+    typedef bool (*sync_window_fn)(SDL_Window *);
+    typedef uint32_t (*get_display_fn)(SDL_Window *);
+    typedef bool (*get_display_bounds_fn)(uint32_t, SDL3_Rect *);
+    typedef bool (*set_window_position_fn)(SDL_Window *, int, int);
+    typedef bool (*set_window_size_fn)(SDL_Window *, int, int);
+    typedef void (*get_window_size_fn)(SDL_Window *, int *, int *);
     typedef void *(*get_surface_fn)(SDL_Window *);
     typedef uint32_t (*map_rgba_fn)(void *, uint8_t, uint8_t, uint8_t, uint8_t);
     typedef bool (*fill_surface_fn)(void *, const void *, uint32_t);
@@ -395,6 +584,13 @@ static int run_sdl3_canary(void) {
     SDL3_SYM(relative_mode_fn, SetWindowRelativeMouseMode);
     SDL3_SYM(poll_event_fn, PollEvent);
     SDL3_SYM(delay_fn, Delay);
+    SDL3_SYM(fullscreen_fn, SetWindowFullscreen);
+    SDL3_SYM(sync_window_fn, SyncWindow);
+    SDL3_SYM(get_display_fn, GetDisplayForWindow);
+    SDL3_SYM(get_display_bounds_fn, GetDisplayBounds);
+    SDL3_SYM(set_window_position_fn, SetWindowPosition);
+    SDL3_SYM(set_window_size_fn, SetWindowSize);
+    SDL3_SYM(get_window_size_fn, GetWindowSize);
     SDL3_SYM(get_surface_fn, GetWindowSurface);
     SDL3_SYM(map_rgba_fn, MapSurfaceRGBA);
     SDL3_SYM(fill_surface_fn, FillSurfaceRect);
@@ -407,6 +603,7 @@ static int run_sdl3_canary(void) {
 #define SDL3_REQUIRE(name) do { \
         if (!(name)) { \
             tracef("SDL3 missing symbol=SDL_" #name); \
+            set_capture_error(ring, "SDL3 required symbol missing; see capture trace"); \
             missing_symbol = 1; \
         } \
     } while (0)
@@ -419,6 +616,13 @@ static int run_sdl3_canary(void) {
     SDL3_REQUIRE(SetWindowRelativeMouseMode);
     SDL3_REQUIRE(PollEvent);
     SDL3_REQUIRE(Delay);
+    SDL3_REQUIRE(SetWindowFullscreen);
+    SDL3_REQUIRE(SyncWindow);
+    SDL3_REQUIRE(GetDisplayForWindow);
+    SDL3_REQUIRE(GetDisplayBounds);
+    SDL3_REQUIRE(SetWindowPosition);
+    SDL3_REQUIRE(SetWindowSize);
+    SDL3_REQUIRE(GetWindowSize);
     SDL3_REQUIRE(GetWindowSurface);
     SDL3_REQUIRE(MapSurfaceRGBA);
     SDL3_REQUIRE(FillSurfaceRect);
@@ -431,23 +635,63 @@ static int run_sdl3_canary(void) {
     }
     if (!Init(SDL3_INIT_VIDEO | SDL3_INIT_EVENTS)) {
         tracef("SDL3_Init error: %s", GetError());
+        set_capture_error(ring, GetError());
         dlclose(sdl);
         return 1;
     }
 
     const char *driver = GetCurrentVideoDriver ? GetCurrentVideoDriver() : NULL;
     tracef("SDL3 video_driver=%s", driver ? driver : "(unavailable)");
-    const uint64_t flags = SDL3_WINDOW_FULLSCREEN | SDL3_WINDOW_BORDERLESS | SDL3_WINDOW_TRANSPARENT;
-    SDL_Window *window = CreateWindow("loom-doom SDL3 transparency canary", 1280, 720, flags);
+    const uint64_t flags = SDL3_WINDOW_BORDERLESS | SDL3_WINDOW_TRANSPARENT;
+    SDL_Window *window = CreateWindow("loom-doom SDL3 capture surface", 1280, 720, flags);
     if (!window) {
         tracef("SDL3_CreateWindow error: %s", GetError());
+        set_capture_error(ring, GetError());
         Quit();
         dlclose(sdl);
         return 1;
     }
-    const uint64_t actual_flags = GetWindowFlags(window);
-    tracef("SDL3 window flags=0x%016llx requested=fullscreen|borderless|transparent",
-           (unsigned long long)actual_flags);
+    bool fullscreen_entered = false;
+    if (!SetWindowFullscreen(window, true)) tracef("SDL3_SetWindowFullscreen error: %s", GetError());
+    if (!SyncWindow(window)) tracef("SDL3_SyncWindow error: %s", GetError());
+    struct timespec fullscreen_started, now;
+    clock_gettime(CLOCK_MONOTONIC, &fullscreen_started);
+    while (1) {
+        clock_gettime(CLOCK_MONOTONIC, &now);
+        if (elapsed_ms(fullscreen_started, now) >= 1000 || fullscreen_entered) break;
+        SDL3_Event pending;
+        while (PollEvent(&pending)) {
+            if (sdl3_is_window_event(pending.type)) {
+                trace_sdl3_window_event(&pending);
+                if (pending.type == SDL3_EVENT_WINDOW_ENTER_FULLSCREEN) fullscreen_entered = true;
+            }
+        }
+        Delay(5);
+    }
+    if (fullscreen_entered) {
+        tracef("SDL3 fullscreen path=ENTER_FULLSCREEN");
+    } else {
+        tracef("SDL3 fullscreen fallback=display-bounds reason=ENTER_FULLSCREEN timeout");
+        if (SetWindowFullscreen(window, false) && !SyncWindow(window)) {
+            tracef("SDL3_SyncWindow after fullscreen leave error: %s", GetError());
+        }
+        SDL3_Rect bounds = {0, 0, 0, 0};
+        uint32_t display = GetDisplayForWindow(window);
+        if (GetDisplayBounds(display, &bounds) && bounds.w > 0 && bounds.h > 0) {
+            bool positioned = SetWindowPosition(window, bounds.x, bounds.y);
+            bool sized = SetWindowSize(window, bounds.w, bounds.h);
+            bool synced = SyncWindow(window);
+            tracef("SDL3 fullscreen fallback=display-bounds display=%u rect=%d,%d %dx%d position=%s size=%s sync=%s",
+                   display, bounds.x, bounds.y, bounds.w, bounds.h,
+                   positioned ? "ok" : "error", sized ? "ok" : "error", synced ? "ok" : "error");
+        } else {
+            tracef("SDL3 display-bounds fallback error: %s", GetError());
+        }
+    }
+    int window_w = 0, window_h = 0;
+    GetWindowSize(window, &window_w, &window_h);
+    tracef("SDL3 final window size=%dx%d flags=0x%016llx",
+           window_w, window_h, (unsigned long long)GetWindowFlags(window));
 
     void *surface = GetWindowSurface(window);
     if (!surface) {
@@ -466,51 +710,155 @@ static int run_sdl3_canary(void) {
             tracef("SDL3 surface method=SDL_MapSurfaceRGBA+SDL_FillSurfaceRect alpha=0x20 presented");
         }
     }
-    if (!RaiseWindow(window)) tracef("SDL3_RaiseWindow error: %s", GetError());
-    if (!SetWindowRelativeMouseMode(window, true)) {
-        tracef("SDL3_SetWindowRelativeMouseMode error: %s", GetError());
+    if (!fullscreen_entered) {
+        surface = GetWindowSurface(window);
+        if (!surface) {
+            tracef("SDL3 fallback surface error: %s", GetError());
+        } else {
+            uint32_t tint = MapSurfaceRGBA(surface, 255, 32, 160, 0x20);
+            if (!FillSurfaceRect(surface, NULL, tint)) tracef("SDL3 fallback fill error: %s", GetError());
+            else if (!UpdateWindowSurface(window)) tracef("SDL3 fallback present error: %s", GetError());
+            else tracef("SDL3 fallback surface presented alpha=0x20");
+        }
     }
-    else tracef("SDL3 relative_mouse_mode=active");
+    if (!RaiseWindow(window)) tracef("SDL3_RaiseWindow error: %s", GetError());
+    bool grab_active = true;
+    bool focused = (GetWindowFlags(window) & SDL3_WINDOW_INPUT_FOCUS) != 0;
+    bool relative_active = SetWindowRelativeMouseMode(window, true);
+    if (!relative_active) {
+        tracef("SDL3_SetWindowRelativeMouseMode error: %s", GetError());
+        set_capture_error(ring, GetError());
+    } else tracef("SDL3 relative_mouse_mode=active");
+    uint32_t status = STATUS_RUNNING | STATUS_GRAB_ACTIVE |
+                      (focused ? STATUS_FOCUSED : 0u) | (relative_active ? STATUS_RELATIVE : 0u);
+    set_status(ring, status);
 
     printf("READY\n");
     fflush(stdout);
 
     SDL3_Event event;
-    struct timespec started, bucket;
-    clock_gettime(CLOCK_MONOTONIC, &started);
-    bucket = started;
+    struct timespec bucket;
+    clock_gettime(CLOCK_MONOTONIC, &bucket);
     uint32_t key_events = 0, motion_events = 0;
     g_running = 1;
+    g_signal_received = 0;
     struct sigaction sa;
     memset(&sa, 0, sizeof(sa));
     sa.sa_handler = handle_signal;
     sigaction(SIGINT, &sa, NULL);
     sigaction(SIGTERM, &sa, NULL);
-    tracef("SDL3 canary running timeout_seconds=15 exit_key=Escape");
+    const char *exit_reason = "unknown";
+    tracef("SDL3 capture running");
     while (g_running) {
-        struct timespec now;
-        clock_gettime(CLOCK_MONOTONIC, &now);
-        if (elapsed_ms(started, now) >= 15000) break;
         while (PollEvent(&event)) {
+            if (sdl3_is_window_event(event.type)) {
+                trace_sdl3_window_event(&event);
+                if (event.type == SDL3_EVENT_WINDOW_FOCUS_GAINED) {
+                    focused = true;
+                    status |= STATUS_FOCUSED;
+                    if (grab_active) {
+                        relative_active = SetWindowRelativeMouseMode(window, true);
+                        if (relative_active) status |= STATUS_RELATIVE;
+                        else {
+                            status &= ~STATUS_RELATIVE;
+                            set_capture_error(ring, GetError());
+                            tracef("SDL3 relative mode on focus error: %s", GetError());
+                        }
+                    }
+                    set_status(ring, status);
+                } else if (event.type == SDL3_EVENT_WINDOW_FOCUS_LOST) {
+                    focused = false;
+                    status &= ~STATUS_FOCUSED;
+                    status &= ~STATUS_RELATIVE;
+                    relative_active = false;
+                    release_held_keys(ring);
+                    SetWindowRelativeMouseMode(window, false);
+                    set_status(ring, status);
+                } else if (event.type == SDL3_EVENT_WINDOW_CLOSE_REQUESTED) {
+                    exit_reason = "window-close";
+                    g_running = 0;
+                }
+                continue;
+            }
+            if (event.type == SDL3_EVENT_QUIT) {
+                exit_reason = "quit-event";
+                g_running = 0;
+                break;
+            }
             if (event.type == SDL3_EVENT_KEY_DOWN || event.type == SDL3_EVENT_KEY_UP) {
                 key_events++;
-                if (event.type == SDL3_EVENT_KEY_DOWN) {
-                    int32_t key = 0;
-                    memcpy(&key, event.bytes + offsetof(SDL3_KeyboardEventLayout, keycode), sizeof(key));
-                    if (key == SDL3_KEY_ESCAPE) g_running = 0;
+                SDL_Event translated;
+                if (!sdl3_to_sdl2_event(&event, &translated)) continue;
+                const SDL3_KeyboardEventLayout *key = (const SDL3_KeyboardEventLayout *)(const void *)event.bytes;
+                uint32_t scancode = (uint32_t)key->scancode;
+                uint16_t modifiers = key->modifiers;
+                if (event.type == SDL3_EVENT_KEY_DOWN &&
+                    ((scancode == SDL_SCANCODE_Q && (modifiers & 0x00c0)) || scancode == SDL_SCANCODE_F10)) {
+                    exit_reason = scancode == SDL_SCANCODE_F10 ? "release-key-f10" : "release-key-ctrl-q";
+                    g_running = 0;
+                    break;
+                }
+                if (event.type == SDL3_EVENT_KEY_DOWN && scancode < sizeof(held_scancodes)) {
+                    held_scancodes[scancode] = 1;
+                    held_key_symbols[scancode] = (uint32_t)key->keycode;
+                } else if (event.type == SDL3_EVENT_KEY_UP && scancode < sizeof(held_scancodes)) {
+                    held_scancodes[scancode] = 0;
+                    held_key_symbols[scancode] = 0;
+                }
+                if (!push_event(ring, &translated)) set_capture_error(ring, "SDL3 input ring full; key event dropped");
+                if (event.type == SDL3_EVENT_KEY_DOWN &&
+                    (scancode == SDL_SCANCODE_ESCAPE || scancode == SDL_SCANCODE_M)) {
+                    grab_active = !grab_active;
+                    if (!grab_active) {
+                        release_held_keys(ring);
+                        SetWindowRelativeMouseMode(window, false);
+                        relative_active = false;
+                        status &= ~STATUS_RELATIVE;
+                    } else if (focused) {
+                        relative_active = SetWindowRelativeMouseMode(window, true);
+                        if (relative_active) status |= STATUS_RELATIVE;
+                        else {
+                            status &= ~STATUS_RELATIVE;
+                            set_capture_error(ring, GetError());
+                            tracef("SDL3 relative mode re-enable error: %s", GetError());
+                        }
+                    }
+                    if (grab_active) status |= STATUS_GRAB_ACTIVE;
+                    else status &= ~STATUS_GRAB_ACTIVE;
+                    set_status(ring, status);
+                    tracef("SDL3 grab_active=%s", grab_active ? "yes" : "no");
                 }
             } else if (event.type == SDL3_EVENT_MOUSE_MOTION) {
                 motion_events++;
-            } else if (event.type == SDL3_EVENT_WINDOW_MOUSE_LEAVE) {
-                tracef("SDL3 event=LEAVE type=0x%x", event.type);
-            } else if (event.type == SDL3_EVENT_WINDOW_FOCUS_GAINED) {
-                tracef("SDL3 event=FOCUS_GAINED type=0x%x", event.type);
-            } else if (event.type == SDL3_EVENT_WINDOW_FOCUS_LOST) {
-                tracef("SDL3 event=FOCUS_LOST type=0x%x", event.type);
-            } else if (event.type == SDL3_EVENT_QUIT) {
-                g_running = 0;
+                if (grab_active) {
+                    SDL_Event translated;
+                    if (sdl3_to_sdl2_event(&event, &translated) && !push_event(ring, &translated)) {
+                        set_capture_error(ring, "SDL3 input ring full; mouse event dropped");
+                    }
+                }
+            } else if (event.type == SDL3_EVENT_MOUSE_BUTTON_DOWN ||
+                       event.type == SDL3_EVENT_MOUSE_BUTTON_UP || event.type == SDL3_EVENT_MOUSE_WHEEL) {
+                SDL_Event translated;
+                if (event.type == SDL3_EVENT_MOUSE_BUTTON_DOWN && !grab_active) {
+                    grab_active = true;
+                    status |= STATUS_GRAB_ACTIVE;
+                    relative_active = focused && SetWindowRelativeMouseMode(window, true);
+                    if (relative_active) status |= STATUS_RELATIVE;
+                    else status &= ~STATUS_RELATIVE;
+                    set_status(ring, status);
+                    tracef("SDL3 grab re-engaged by click relative=%s", relative_active ? "yes" : "no");
+                }
+                if (grab_active && sdl3_to_sdl2_event(&event, &translated) && !push_event(ring, &translated)) {
+                    set_capture_error(ring, "SDL3 input ring full; mouse event dropped");
+                }
             }
         }
+        if (g_signal_received) {
+            exit_reason = g_signal_received == SIGINT ? "signal-SIGINT" :
+                          g_signal_received == SIGTERM ? "signal-SIGTERM" : "signal";
+            g_running = 0;
+        }
+        struct timespec now;
         clock_gettime(CLOCK_MONOTONIC, &now);
         if (elapsed_ms(bucket, now) >= 1000) {
             tracef("SDL3 events_per_second keys=%u mouse_motion=%u", key_events, motion_events);
@@ -520,8 +868,17 @@ static int run_sdl3_canary(void) {
         }
         Delay(10);
     }
-    tracef("SDL3 canary exit reason=%s", g_running ? "15s timeout" : "Escape/quit/signal");
+    if (g_signal_received && strcmp(exit_reason, "unknown") == 0) {
+        exit_reason = g_signal_received == SIGINT ? "signal-SIGINT" :
+                      g_signal_received == SIGTERM ? "signal-SIGTERM" : "signal";
+    }
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    tracef("SDL3 events_per_second keys=%u mouse_motion=%u interval_ms=%d final=1",
+           key_events, motion_events, elapsed_ms(bucket, now));
+    tracef("SDL3 exit reason=%s", exit_reason);
+    release_held_keys(ring);
     SetWindowRelativeMouseMode(window, false);
+    set_status(ring, 0);
     DestroyWindow(window);
     Quit();
     dlclose(sdl);
@@ -542,11 +899,6 @@ int main(int argc, char **argv) {
         if (!g_trace) fprintf(stderr, "Failed to open capture trace %s: %s\n", trace_path, strerror(errno));
     }
 
-    const char *sdl3_env = getenv("LOOM_DOOM_CAPTURE_SDL3");
-    if (sdl3_env && strcmp(sdl3_env, "1") == 0) {
-        return run_sdl3_canary();
-    }
-
     int fd = open(shm_path, O_RDWR | O_CLOEXEC);
     if (fd < 0) {
         fprintf(stderr, "Failed to open input SHM %s: %s\n", shm_path, strerror(errno));
@@ -565,6 +917,14 @@ int main(int argc, char **argv) {
     if (ring == MAP_FAILED) {
         fprintf(stderr, "Failed to mmap input SHM: %s\n", strerror(errno));
         return 1;
+    }
+
+    const char *sdl3_env = getenv("LOOM_DOOM_CAPTURE_SDL3");
+    if (sdl3_env && strcmp(sdl3_env, "1") == 0) {
+        int result = run_sdl3_capture(ring);
+        munmap(ring, INPUT_BYTES);
+        if (g_trace) fclose(g_trace);
+        return result;
     }
 
     void *sdl = dlopen("libSDL2-2.0.so.0", RTLD_LAZY);

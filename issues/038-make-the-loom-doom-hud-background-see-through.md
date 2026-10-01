@@ -37,3 +37,8 @@ User decisions (2026-10-01, after the 037 MVP):
   (like snake), HUD background from spec values; tests on fixed frames for the formula (e.g. average (100,80,60),
   dim .5, opacity .5, panel (18,18,24) -> (34,29,27)), per render and color mode; existing HUD tests updated.
 - User live check: scene visible through the HUD, text readable; user tunes values in `spec/doom.yaml`.
+
+## 4. Progress
+- Delivered (`71078cd`): `spec/doom.yaml` (hud.background dim 0.5, opacity 0.5, panel [18,18,24]) with schema,
+  Makefile copy rules into `internal/spec/` (`make install` picks up edits), validated loader, HUD formula from
+  the spec, tests incl. invalid values and the (34,29,27) example. Host quota run passed. Awaiting user live check.

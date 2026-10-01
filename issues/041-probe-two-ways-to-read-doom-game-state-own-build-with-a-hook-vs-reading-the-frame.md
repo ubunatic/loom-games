@@ -65,3 +65,9 @@ The approach decides the design of all of these, so it is probed first (`docs/Ca
   game_state 0, health 100, ammo 50; attract-mode demos show health and ammo changing (65-100, 1-50) and the title
   screen as game_state 3. Findings for the report: on the title screen `has_player` stays true with health 0, so
   "in game" must come from game_state, not has_player; the menu flag was not exercised (no key input headless).
+- M2 delivered (probe B frame recognition): one-shot `cmd/frame-dump` copies the current frame
+  SHM to PNG and never launches the game. WAD-composed stand-ins from local `doom1.wad` and `PLAYPAL` cover 19
+  cases (health 0/7/42/100/200, ammo 0/123, all three key slots empty/present with STKEYS0-5, menu-over-game,
+  intermission, title); results are labelled stand-ins and live accuracy is not measured. Error rate: 0/19. Three
+  benchmark runs on Ryzen 5 PRO 5650U: 206,252 / 207,084 / 209,816 ns/frame (mean 207,717 ns, 0 allocations),
+  about 0.73% of the 28.6 ms budget at 35 FPS. Quota run passed. Host/user can capture real frames during play.

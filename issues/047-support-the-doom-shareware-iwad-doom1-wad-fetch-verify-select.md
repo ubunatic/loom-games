@@ -1,6 +1,6 @@
 # 047 — Support the Doom shareware IWAD (doom1.wad): fetch, verify, select
 
-**Status**: Open
+**Status**: Closed — doom1 shareware IWAD: --wad doom1, wad fetch (size+SHA-1 verified), wad list, spec-driven; user verified live
 **Priority**: P2 (Medium)
 **Severity**: Minor
 **Category**: Feature

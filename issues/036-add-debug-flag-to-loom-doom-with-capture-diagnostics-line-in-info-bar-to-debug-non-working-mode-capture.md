@@ -44,3 +44,17 @@ Review notes / Pre-Work for a follow-up milestone:
   forcing the info bar on, when capture fails and `--debug` is not set.
 - Unrelated pre-existing bug: root `version.go` declares `package loom-games` (invalid), so `go vet .` fails;
   introduced by the v0.1.1 release bump `b9c7f73`. The developer worked around it with a temporary overlay.
+
+## 5. M2 — Fix capture focus so input reaches Doom
+User confirmed live: `capture: helper running | grab on | focus no | rel yes | keys 0 | mouse 0`; key presses
+and mouse moves did nothing. (`version.go` package name is fixed in `e45a65b`; no overlay needed now.)
+
+Pre-Work / Required Refinements:
+- When capture fails and `--debug` is not set, don't degrade silently: return the error or force the info bar on.
+
+M2 tasks:
+- Find why the hidden grab surface never gets focus (window flags, size/visibility, Wayland vs X11 —
+  a hidden/1x1 window usually cannot take keyboard focus on Wayland) and make the surface take focus on start
+  (e.g. visible small/borderless window, `SDL_RaiseWindow`, `SDL_SetWindowInputFocus`, keyboard grab).
+- Live acceptance: `loom-doom --mode capture --debug` shows `focus yes`, and `keys`/`mouse` counters rise when
+  the user presses keys and moves the mouse; Doom reacts. Record the actual display server used.

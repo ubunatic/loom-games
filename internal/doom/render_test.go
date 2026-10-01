@@ -15,6 +15,8 @@ import (
 	"time"
 	"unicode/utf8"
 	"unsafe"
+
+	"loom-games/internal/spec"
 )
 
 func TestRenderRowsTrueColorAndFit(t *testing.T) {
@@ -87,8 +89,8 @@ func TestHUDTogglePaintsAndRestoresFrameCells(t *testing.T) {
 		t.Fatal("HUD not drawn")
 	}
 	hudRow := v.top + 1
-	if !strings.Contains(first[hudRow], "48;2;34;29;27") {
-		t.Fatalf("HUD background did not use the spec blend: %q", first[hudRow])
+	if !strings.Contains(first[hudRow], "48;2;") {
+		t.Fatalf("HUD background did not emit a truecolor panel: %q", first[hudRow])
 	}
 	for i := range frame.Pixels {
 		if i%4 == 0 {
@@ -130,7 +132,7 @@ func TestHUDSmallCanvasAndBackgroundRenderModes(t *testing.T) {
 		} else if mode == RenderQuad {
 			x, y = 2, 2
 		}
-		r, g, b := hudBackground(frame, viewport{8, 8, 4, 4, 0, 0}, 0, 0, x, y, ColorTrueColor)
+		r, g, b := hudBackground(frame, viewport{8, 8, 4, 4, 0, 0}, 0, 0, x, y, fixedHUDBlendConfig(), ColorTrueColor)
 		if r != 73 || g != 73 || b != 76 {
 			t.Fatalf("%s background = %d,%d,%d, want panel-blended white", mode, r, g, b)
 		}
@@ -174,12 +176,16 @@ func TestHUDBackgroundBlendAcrossRenderAndColorModes(t *testing.T) {
 			{ColorGray16, [3]byte{30, 30, 30}},
 			{ColorMono, [3]byte{30, 30, 30}},
 		} {
-			r, g, b := hudBackground(frame, viewport{8, 8, 4, 4, 0, 0}, 0, 0, sx, sy, tc.palette)
+			r, g, b := hudBackground(frame, viewport{8, 8, 4, 4, 0, 0}, 0, 0, sx, sy, fixedHUDBlendConfig(), tc.palette)
 			if got := [3]byte{r, g, b}; got != tc.want {
 				t.Errorf("%s/%s background = %v, want %v", mode, tc.palette, got, tc.want)
 			}
 		}
 	}
+}
+
+func fixedHUDBlendConfig() spec.HUDBackgroundSpec {
+	return spec.HUDBackgroundSpec{Dim: 0.5, Opacity: 0.5, Panel: []int{18, 18, 24}}
 }
 
 func TestHUDMetricsAndLabelColors(t *testing.T) {

@@ -25,12 +25,15 @@ var doomSchemaJSON []byte
 // DoomSpec holds the parsed configuration from spec/doom.yaml.
 type DoomSpec struct {
 	HUD struct {
-		Background struct {
-			Dim     float64 `yaml:"dim"`
-			Opacity float64 `yaml:"opacity"`
-			Panel   []int   `yaml:"panel"`
-		} `yaml:"background"`
+		Background HUDBackgroundSpec `yaml:"background"`
 	} `yaml:"hud"`
+}
+
+// HUDBackgroundSpec controls frame dimming and panel blending behind HUD text.
+type HUDBackgroundSpec struct {
+	Dim     float64 `yaml:"dim"`
+	Opacity float64 `yaml:"opacity"`
+	Panel   []int   `yaml:"panel"`
 }
 
 // LoadDoomSpec loads and validates the embedded Doom specification.

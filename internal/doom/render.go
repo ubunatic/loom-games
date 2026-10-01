@@ -696,7 +696,7 @@ func drawHUD(canvas []string, frame Frame, cols, rows int, mode RenderMode, colo
 		var b strings.Builder
 		b.WriteString("\x1b[0m")
 		for col := 0; col < limit; col++ {
-			br, bg, bb := hudBackground(frame, v, left+col-v.left, top+row-v.top, x, y, color)
+			br, bg, bb := hudBackground(frame, v, left+col-v.left, top+row-v.top, x, y, doomSpec.HUD.Background, color)
 			fg := hudForeground(row, col, string(text))
 			fmt.Fprintf(&b, "\x1b[38;2;%s;48;2;%d;%d;%dm%c", fg, br, bg, bb, text[col])
 		}
@@ -742,7 +742,7 @@ func ansiColumnOffset(row string, column int) int {
 	return len(row)
 }
 
-func hudBackground(frame Frame, v viewport, col, row, sx, sy int, palette ColorMode) (byte, byte, byte) {
+func hudBackground(frame Frame, v viewport, col, row, sx, sy int, config spec.HUDBackgroundSpec, palette ColorMode) (byte, byte, byte) {
 	if frame.Width <= 0 || frame.Height <= 0 || len(frame.Pixels) < frame.Width*frame.Height*4 {
 		return 0, 0, 0
 	}
@@ -767,8 +767,8 @@ func hudBackground(frame Frame, v viewport, col, row, sx, sy int, palette ColorM
 	}
 	for c := range sum {
 		average := float64(sum[c]) / float64(max(1, n))
-		panel := float64(doomSpec.HUD.Background.Panel[c])
-		bg := doomSpec.HUD.Background.Opacity*panel + (1-doomSpec.HUD.Background.Opacity)*(average*doomSpec.HUD.Background.Dim)
+		panel := float64(config.Panel[c])
+		bg := config.Opacity*panel + (1-config.Opacity)*(average*config.Dim)
 		sum[c] = int(math.Round(bg))
 	}
 	r, g, b := byte(sum[0]), byte(sum[1]), byte(sum[2])

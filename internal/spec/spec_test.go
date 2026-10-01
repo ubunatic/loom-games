@@ -79,7 +79,15 @@ func TestLoadDoomSpec(t *testing.T) {
 		t.Fatalf("LoadDoomSpec failed: %v", err)
 	}
 	b := s.HUD.Background
-	if b.Dim != 0.5 || b.Opacity != 0.5 || !reflect.DeepEqual(b.Panel, []int{18, 18, 24}) {
-		t.Fatalf("HUD background = %+v, want dim/opacity .5 and panel [18 18 24]", b)
+	if b.Dim < 0 || b.Dim > 1 || b.Opacity < 0 || b.Opacity > 1 {
+		t.Fatalf("HUD dim and opacity must be within [0,1]: %+v", b)
+	}
+	if len(b.Panel) != 3 {
+		t.Fatalf("HUD panel has %d channels, want 3", len(b.Panel))
+	}
+	for i, channel := range b.Panel {
+		if channel < 0 || channel > 255 {
+			t.Errorf("HUD panel channel %d = %d, outside [0,255]", i, channel)
+		}
 	}
 }

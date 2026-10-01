@@ -42,3 +42,11 @@ User decisions (2026-10-01, after the 037 MVP):
 - Delivered (`71078cd`): `spec/doom.yaml` (hud.background dim 0.5, opacity 0.5, panel [18,18,24]) with schema,
   Makefile copy rules into `internal/spec/` (`make install` picks up edits), validated loader, HUD formula from
   the spec, tests incl. invalid values and the (34,29,27) example. Host quota run passed. Awaiting user live check.
+- User tuned the spec live to dim 0.8, opacity 0.2 (`f796a3d`). This breaks two tests that pin the old values:
+  `TestLoadDoomSpec` (spec_test.go:82) and `TestHUDBackgroundBlendAcrossRenderAndColorModes` (render_test.go:172).
+
+### M2 Pre-Work / Required Refinements
+1. Tests must not depend on the tunable values in `spec/doom.yaml` (`docs/Spec.md`: no duplicated spec values).
+   `TestLoadDoomSpec` checks only that values load and lie in the schema bounds. The blend test passes its own
+   fixed dim/opacity/panel into the blend (e.g. `hudBackground` takes the background config as a parameter) and
+   keeps the (34,29,27) example for dim .5, opacity .5.

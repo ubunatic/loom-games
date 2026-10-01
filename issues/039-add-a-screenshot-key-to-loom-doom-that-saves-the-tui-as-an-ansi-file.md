@@ -25,12 +25,11 @@ exact screens to tickets (e.g. 038), and keep design references that stay text, 
   sent to Doom.
 - Show a short confirmation with the file path (e.g. in the HUD or info bar for a few seconds).
 
-Open points (user decision, ask before implementing):
-1. Which key. Taken: m, i, q, r, s, f, c, v, F10, F12 (HUD), Ctrl+G (release), Ctrl+Q (quit). Doom uses F1-F11
-   and Pause. Candidates: Ctrl+P, Ctrl+S, or Print Screen in the grabber (the desktop may take Print Screen
-   before the terminal sees it).
-2. Where to save. Candidates: current directory, or `$XDG_PICTURES_DIR/loom-doom/` with a timestamped name
-   such as `loom-doom-20261001-153000.ansi`; maybe a `--screenshot-dir` flag.
+Decisions (user, 2026-10-01):
+1. Key: Ctrl+P (not the Print Screen key). Taken keys for reference: m, i, q, r, s, f, c, v, F10, F12 (HUD),
+   Ctrl+G (release), Ctrl+Q (quit); Doom uses F1-F11 and Pause. Plain `p` must still reach Doom.
+2. Location: `~/Pictures/Screenshots/loom-doom/` (create if missing), timestamped names such as
+   `loom-doom-20261001-153000.ansi`.
 
 ## 3. Implementation & Verification Plan
 - Tests: the written file equals the rendered rows for a fixed frame (with and without HUD); file naming; the

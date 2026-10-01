@@ -55,3 +55,6 @@ The approach decides the design of all of these, so it is probed first (`docs/Ca
   3. Measure ns per frame (benchmark) against the 28.6 ms budget at 35 FPS, and the error rate per case.
 - M3 (report): comparison table (values covered, accuracy, cost per frame, effort, reuse for other games), the
   states B cannot tell apart, and a recommendation in this section. Leave the ticket open for the user.
+- M1 blocked (dev-041, no changes): the Chocolate Doom source build needs SDL2 headers; none are installed
+  (`pkg-config` finds no sdl2, SDL2_mixer, SDL2_net). Fedora packages: `sdl2-compat-devel SDL2_mixer-devel
+  SDL2_net-devel`. Waiting for the user to install them.

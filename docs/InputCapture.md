@@ -37,7 +37,7 @@ Terminal (Tilix / Foot)
               ├── createInputQueue()     → /dev/shm/loom_doom_input_*  (SHM ring)
               ├── StartGrabCapture()     → doom-capture process
               │     [doom/capture/loomdoom_capture.c]
-              │       ├── Creates 32×32 visible borderless SDL window and requests focus
+              │       ├── Creates 32×32 visible borderless SDL window, presents a magenta surface, requests focus
               │       ├── SDL_ShowCursor(0) + SDL_SetRelativeMouseMode(1)
               │       │     Wayland: zwp_pointer_constraints hides OS cursor
               │       │     X11:     XGrabPointer hides OS cursor
@@ -121,6 +121,11 @@ Built with: `gcc -O2 -Wall -Wextra -Werror -std=c11`
 
 SDL2 is loaded at runtime via `dlopen("libSDL2-2.0.so.0", RTLD_LAZY)` — no compile-time
 SDL2 dev headers required. Symbols are resolved with `dlsym` before `SDL_Init`.
+
+Set `LOOM_DOOM_CAPTURE_TRACE=/path/to/capture.log` to opt in to a helper trace. It records the
+selected SDL video driver, window flags after creation and raise, focus request errors, surface
+presentation errors, and each raw SDL event type (including window-event IDs). The trace is
+written by the helper and flushed after each line so it can be inspected while capture is running.
 
 Key behaviors:
 

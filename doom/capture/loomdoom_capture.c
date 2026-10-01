@@ -3,6 +3,8 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
+#include <stdarg.h>
+#include <stddef.h>
 #include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -15,12 +17,38 @@
 
 typedef struct SDL_Window SDL_Window;
 typedef int SDL_bool;
+typedef struct SDL_PixelFormat SDL_PixelFormat;
+typedef struct {
+    uint32_t flags;
+    SDL_PixelFormat *format;
+} SDL_SurfaceFormatPrefix;
+
+typedef struct {
+    uint32_t type, timestamp, window_id;
+    uint8_t event, padding[3];
+    int32_t data1, data2;
+} SDL_WindowEventLayout;
+
+typedef struct {
+    uint32_t type, timestamp, window_id;
+    uint8_t state, repeat, padding[2];
+    int32_t scancode, symbol;
+    uint16_t modifiers, padding2;
+    uint32_t unused;
+} SDL_KeyboardEventLayout;
 
 typedef union SDL_Event {
     uint32_t type;
     uint64_t alignment;
     unsigned char bytes[56];
 } SDL_Event;
+
+_Static_assert(sizeof(SDL_Event) == 56, "SDL2 SDL_Event ABI size");
+_Static_assert(offsetof(SDL_Event, bytes) == 0, "SDL2 SDL_Event byte view");
+_Static_assert(offsetof(SDL_WindowEventLayout, event) == 12, "SDL2 window event ID offset");
+_Static_assert(offsetof(SDL_KeyboardEventLayout, scancode) == 16, "SDL2 key scancode offset");
+_Static_assert(offsetof(SDL_KeyboardEventLayout, modifiers) == 24, "SDL2 key modifiers offset");
+_Static_assert(offsetof(SDL_SurfaceFormatPrefix, format) == 8, "SDL2 surface format offset");
 
 #define INPUT_CAPACITY 256u
 #define INPUT_BYTES (64u + INPUT_CAPACITY * 56u)
@@ -63,6 +91,10 @@ enum {
     SDL_SCANCODE_F10 = 67
 };
 
+#define SDL_WINDOW_EVENT_ID_OFFSET ((unsigned)offsetof(SDL_WindowEventLayout, event))
+#define SDL_KEY_SCANCODE_OFFSET ((unsigned)offsetof(SDL_KeyboardEventLayout, scancode))
+#define SDL_KEY_MODIFIERS_OFFSET ((unsigned)offsetof(SDL_KeyboardEventLayout, modifiers))
+
 typedef int (*sdl_init_fn)(uint32_t);
 typedef void (*sdl_quit_fn)(void);
 typedef SDL_Window *(*sdl_create_window_fn)(const char *, int, int, int, int, uint32_t);
@@ -76,8 +108,76 @@ typedef void (*sdl_raise_window_fn)(SDL_Window *);
 typedef int (*sdl_set_window_input_focus_fn)(SDL_Window *);
 typedef uint32_t (*sdl_get_window_flags_fn)(SDL_Window *);
 typedef const char *(*sdl_get_error_fn)(void);
+typedef const char *(*sdl_get_current_video_driver_fn)(void);
+typedef void *(*sdl_get_window_surface_fn)(SDL_Window *);
+typedef uint32_t (*sdl_map_rgb_fn)(SDL_PixelFormat *, uint8_t, uint8_t, uint8_t);
+typedef int (*sdl_fill_rect_fn)(void *, const void *, uint32_t);
+typedef int (*sdl_update_window_surface_fn)(SDL_Window *);
 
 static volatile sig_atomic_t g_running = 1;
+static FILE *g_trace;
+
+static void set_capture_error(input_ring *ring, const char *message);
+
+static void tracef(const char *format, ...) {
+    if (!g_trace) return;
+    va_list args;
+    va_start(args, format);
+    vfprintf(g_trace, format, args);
+    va_end(args);
+    fputc('\n', g_trace);
+    fflush(g_trace);
+}
+
+static void trace_event(const SDL_Event *ev) {
+    uint32_t window_id = 0;
+    if (ev->type == SDL_WINDOWEVENT || ev->type == SDL_KEYDOWN || ev->type == SDL_KEYUP ||
+        ev->type == SDL_MOUSEMOTION || ev->type == SDL_MOUSEBUTTONDOWN ||
+        ev->type == SDL_MOUSEBUTTONUP || ev->type == SDL_MOUSEWHEEL) {
+        memcpy(&window_id, ev->bytes + 8, sizeof(window_id));
+    }
+    if (ev->type == SDL_WINDOWEVENT) {
+        tracef("event type=0x%03x window_id=%u window_event_id=%u", ev->type, window_id,
+               ev->bytes[SDL_WINDOW_EVENT_ID_OFFSET]);
+    } else {
+        tracef("event type=0x%03x window_id=%u", ev->type, window_id);
+    }
+}
+
+static int present_capture_surface(SDL_Window *win,
+                                   sdl_get_window_surface_fn get_surface_fn,
+                                   sdl_map_rgb_fn map_rgb_fn,
+                                   sdl_fill_rect_fn fill_rect_fn,
+                                   sdl_update_window_surface_fn update_surface_fn,
+                                   sdl_get_error_fn get_error_fn,
+                                   input_ring *ring) {
+    if (!get_surface_fn || !map_rgb_fn || !fill_rect_fn || !update_surface_fn) {
+        set_capture_error(ring, "missing SDL2 window surface symbols");
+        tracef("surface error: missing SDL2 window surface symbols");
+        return -1;
+    }
+
+    void *surface = get_surface_fn(win);
+    if (!surface) {
+        const char *error = get_error_fn ? get_error_fn() : "SDL_GetWindowSurface failed";
+        set_capture_error(ring, error);
+        tracef("surface error: %s", error);
+        return -1;
+    }
+
+    SDL_PixelFormat *format = NULL;
+    memcpy(&format, (unsigned char *)surface + offsetof(SDL_SurfaceFormatPrefix, format), sizeof(format));
+    uint32_t magenta = map_rgb_fn(format, 255, 32, 160);
+    if (fill_rect_fn(surface, NULL, magenta) < 0 || update_surface_fn(win) < 0) {
+        const char *error = get_error_fn ? get_error_fn() : "SDL window surface update failed";
+        set_capture_error(ring, error);
+        tracef("surface error: %s", error);
+        return -1;
+    }
+
+    tracef("surface presented color=magenta");
+    return 0;
+}
 
 static void set_status(input_ring *ring, uint32_t flags) {
 	uint32_t error = atomic_load_explicit((_Atomic uint32_t *)(void *)(ring->reserved), memory_order_relaxed) & STATUS_ERROR;
@@ -127,9 +227,9 @@ static void release_held_keys(input_ring *ring) {
             /* SDL_KeyboardEvent: type at 0, timestamp at 4, windowID at 8, state (0) at 12, repeat at 13 */
             /* keysym: scancode at 16 (uint32), sym at 20 (uint32), mod at 24 (uint16) */
             uint32_t val = sc;
-            memcpy(up.bytes + 16, &val, sizeof(val));
+            memcpy(up.bytes + SDL_KEY_SCANCODE_OFFSET, &val, sizeof(val));
             uint32_t sym = (1u << 30) | val;
-            memcpy(up.bytes + 20, &sym, sizeof(sym));
+            memcpy(up.bytes + offsetof(SDL_KeyboardEventLayout, symbol), &sym, sizeof(sym));
             push_event(ring, &up);
         }
     }
@@ -143,6 +243,11 @@ int main(int argc, char **argv) {
 
     int test_mode = (argc >= 3 && strcmp(argv[2], "--test") == 0);
     const char *shm_path = argv[1];
+    const char *trace_path = getenv("LOOM_DOOM_CAPTURE_TRACE");
+    if (trace_path && *trace_path) {
+        g_trace = fopen(trace_path, "w");
+        if (!g_trace) fprintf(stderr, "Failed to open capture trace %s: %s\n", trace_path, strerror(errno));
+    }
 
     int fd = open(shm_path, O_RDWR | O_CLOEXEC);
     if (fd < 0) {
@@ -187,10 +292,19 @@ int main(int argc, char **argv) {
     sdl_set_window_input_focus_fn set_window_input_focus_fn = (sdl_set_window_input_focus_fn)dlsym(sdl, "SDL_SetWindowInputFocus");
     sdl_get_window_flags_fn get_window_flags_fn = (sdl_get_window_flags_fn)dlsym(sdl, "SDL_GetWindowFlags");
     sdl_get_error_fn get_error_fn = (sdl_get_error_fn)dlsym(sdl, "SDL_GetError");
+    sdl_get_current_video_driver_fn get_current_video_driver_fn =
+        (sdl_get_current_video_driver_fn)dlsym(sdl, "SDL_GetCurrentVideoDriver");
+    sdl_get_window_surface_fn get_window_surface_fn =
+        (sdl_get_window_surface_fn)dlsym(sdl, "SDL_GetWindowSurface");
+    sdl_map_rgb_fn map_rgb_fn = (sdl_map_rgb_fn)dlsym(sdl, "SDL_MapRGB");
+    sdl_fill_rect_fn fill_rect_fn = (sdl_fill_rect_fn)dlsym(sdl, "SDL_FillRect");
+    sdl_update_window_surface_fn update_window_surface_fn =
+        (sdl_update_window_surface_fn)dlsym(sdl, "SDL_UpdateWindowSurface");
 
     if (!init_fn || !quit_fn || !create_window_fn || !destroy_window_fn ||
         !show_cursor_fn || !set_relative_mouse_mode_fn || !poll_event_fn) {
         set_capture_error(ring, "missing required SDL2 symbols");
+        tracef("SDL symbol error: missing required SDL2 symbols");
         fprintf(stderr, "Missing required SDL2 symbols\n");
         dlclose(sdl);
         munmap(ring, INPUT_BYTES);
@@ -199,12 +313,16 @@ int main(int argc, char **argv) {
 
     if (init_fn(SDL_INIT_VIDEO | SDL_INIT_EVENTS) < 0) {
         const char *message = get_error_fn ? get_error_fn() : "SDL_Init failed";
+        tracef("SDL_Init error: %s", message);
         set_capture_error(ring, message);
         fprintf(stderr, "SDL_Init failed\n");
         dlclose(sdl);
         munmap(ring, INPUT_BYTES);
         return 1;
     }
+
+    const char *video_driver = get_current_video_driver_fn ? get_current_video_driver_fn() : NULL;
+    tracef("video_driver=%s", video_driver ? video_driver : "(unavailable)");
 
     SDL_Window *win = create_window_fn(
         "loom-doom capture surface",
@@ -215,6 +333,7 @@ int main(int argc, char **argv) {
 
     if (!win) {
         const char *message = get_error_fn ? get_error_fn() : "Failed to create grab window";
+        tracef("window create error: %s", message);
         set_capture_error(ring, message);
         fprintf(stderr, "Failed to create grab window\n");
         quit_fn();
@@ -223,11 +342,20 @@ int main(int argc, char **argv) {
         return 1;
     }
 
+    uint32_t created_flags = get_window_flags_fn ? get_window_flags_fn(win) : 0;
+    tracef("window after create flags=0x%08x", created_flags);
+    present_capture_surface(win, get_window_surface_fn, map_rgb_fn, fill_rect_fn,
+                            update_window_surface_fn, get_error_fn, ring);
+
     if (raise_window_fn) {
         raise_window_fn(win);
     }
+    uint32_t raised_flags = get_window_flags_fn ? get_window_flags_fn(win) : 0;
+    tracef("window after raise flags=0x%08x", raised_flags);
     if (set_window_input_focus_fn && set_window_input_focus_fn(win) < 0) {
-        set_capture_error(ring, get_error_fn ? get_error_fn() : "SDL_SetWindowInputFocus failed");
+        const char *error = get_error_fn ? get_error_fn() : "SDL_SetWindowInputFocus failed";
+        set_capture_error(ring, error);
+        tracef("focus request error: %s", error);
     }
     if (set_window_grab_fn) {
         set_window_grab_fn(win, 1);
@@ -271,13 +399,14 @@ int main(int argc, char **argv) {
         int got_event = 0;
         while (poll_event_fn(&ev)) {
             got_event = 1;
+            trace_event(&ev);
             if (ev.type == SDL_QUIT) {
                 g_running = 0;
                 break;
             }
 
             if (ev.type == SDL_WINDOWEVENT) {
-                uint8_t event_id = ev.bytes[12];
+                uint8_t event_id = ev.bytes[SDL_WINDOW_EVENT_ID_OFFSET];
                 if (event_id == SDL_WINDOWEVENT_FOCUS_LOST) {
                     /* Focus lost: release held keys and show cursor */
                     release_held_keys(ring);
@@ -305,9 +434,9 @@ int main(int argc, char **argv) {
 
             if (ev.type == SDL_KEYDOWN || ev.type == SDL_KEYUP) {
                 uint32_t scancode = 0;
-                memcpy(&scancode, ev.bytes + 16, sizeof(scancode));
+                memcpy(&scancode, ev.bytes + SDL_KEY_SCANCODE_OFFSET, sizeof(scancode));
                 uint16_t mods = 0;
-                memcpy(&mods, ev.bytes + 24, sizeof(mods));
+                memcpy(&mods, ev.bytes + SDL_KEY_MODIFIERS_OFFSET, sizeof(mods));
 
                 if (ev.type == SDL_KEYDOWN) {
                     if (scancode < 512) {
@@ -387,6 +516,7 @@ int main(int argc, char **argv) {
     quit_fn();
     dlclose(sdl);
     munmap(ring, INPUT_BYTES);
+    if (g_trace) fclose(g_trace);
 
     return 0;
 }

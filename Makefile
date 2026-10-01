@@ -7,6 +7,7 @@ BINARY  := snake
 DOOM_BINARY := loom-doom
 PREFIX  ?= /usr/local
 DOOM_SHIM := libloomdoom.so
+INTERNAL_SHIM := internal/doom/libloomdoom.so
 DOOM_CAPTURE := doom-capture
 INTERNAL_CAPTURE := internal/doom/doom-capture
 
@@ -72,7 +73,7 @@ release: check ⚙️  # release the project using harnez
 	harnez release
 
 clean: ⚙️  # remove build artifacts
-	rm -f $(BINARY) $(DOOM_BINARY) $(DOOM_SHIM) $(DOOM_CAPTURE) $(INTERNAL_SHIM) $(INTERNAL_CAPTURE)
+	rm -f $(BINARY) $(DOOM_BINARY) $(DOOM_SHIM) $(DOOM_CAPTURE)
 
 test-q1: 🤖  # run tests under Quota-1 enforcement
 	harnez exec --quota-1 -- $(MAKE) test

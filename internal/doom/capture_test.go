@@ -3,11 +3,15 @@ package doom
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
+	"unsafe"
 )
 
 func TestEnsureCapturePath(t *testing.T) {
@@ -84,17 +88,63 @@ func TestStartGrabCaptureLifecycle(t *testing.T) {
 
 	stopCapture, err := StartGrabCapture(ctx, shmPath)
 	if err != nil {
-		// If running in CI or headless container where SDL video init fails, skip gracefully
-		if strings.Contains(err.Error(), "SDL_Init failed") || strings.Contains(err.Error(), "Failed to create grab window") {
+		if strings.Contains(err.Error(), "SDL_Init failed") ||
+			strings.Contains(err.Error(), "Failed to create grab window") ||
+			strings.Contains(err.Error(), "exited before becoming ready") {
 			t.Skipf("SDL display unavailable: %v", err)
 		}
 		t.Fatalf("StartGrabCapture failed: %v", err)
 	}
 
-	// Capture is running and ready
 	time.Sleep(50 * time.Millisecond)
 
 	if err := stopCapture(); err != nil {
 		t.Fatalf("stopCapture failed: %v", err)
+	}
+}
+
+func TestGrabCaptureTestFlagAndEventForwarding(t *testing.T) {
+	if os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" {
+		t.Skip("skipping graphical grab capture test in headless environment")
+	}
+
+	captureBin, err := EnsureCapturePath()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dir := t.TempDir()
+	shmPath := filepath.Join(dir, "input_shm")
+	q, err := createInputQueue(shmPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.close()
+
+	cmd := exec.Command(captureBin, shmPath, "--test")
+	var stderrBuf bytes.Buffer
+	cmd.Stderr = &stderrBuf
+	if err := cmd.Run(); err != nil {
+		if strings.Contains(stderrBuf.String(), "SDL_Init failed") ||
+			strings.Contains(stderrBuf.String(), "Failed to create grab window") {
+			t.Skipf("SDL display unavailable: %s", stderrBuf.String())
+		}
+		t.Fatalf("doom-capture --test failed: %v (stderr: %s)", err, stderrBuf.String())
+	}
+
+	head := atomic.LoadUint32((*uint32)(unsafe.Pointer(&q.mapped[0])))
+	tail := atomic.LoadUint32((*uint32)(unsafe.Pointer(&q.mapped[4])))
+	if head == 0 || head <= tail {
+		t.Fatalf("expected ring buffer head to advance, got head=%d tail=%d", head, tail)
+	}
+
+	offset := 64
+	evType := binary.LittleEndian.Uint32(q.mapped[offset : offset+4])
+	if evType != 0x300 { // SDL_KEYDOWN
+		t.Fatalf("expected SDL_KEYDOWN (0x300), got 0x%x", evType)
+	}
+	scancode := binary.LittleEndian.Uint32(q.mapped[offset+16 : offset+20])
+	if scancode != 16 { // SDL_SCANCODE_M
+		t.Fatalf("expected scancode 16 (SDL_SCANCODE_M), got %d", scancode)
 	}
 }

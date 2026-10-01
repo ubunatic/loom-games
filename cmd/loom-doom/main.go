@@ -49,7 +49,7 @@ func execute(args []string, out io.Writer) error {
 		return doom.RunSession(ctx, runner, doom.Renderer{Out: os.Stdout, Mode: doom.RenderMode(renderMode), Color: doom.ColorMode(colorMode), Scale: doom.ScaleMode(scaleMode)}, fps)
 	}}
 	root.SetOut(out)
-	root.Long = root.Short + "\n\nTerminal hotkeys: r/R cycle half -> quad -> six; v/V cycle viewport (scaled -> fullwidth -> safe); c/C cycle truecolor -> gray256 -> gray16 -> mono; m/M toggle mouse capture; i/I toggle render info; F10, q/Q or Ctrl-C quit. In terminal mode WASD, arrows, Space, Enter, Esc, Tab, 1-7, Y/N and modifiers go to Doom; s/S is gameplay input. Hybrid mode injects terminal mouse input and uses native window keyboard input."
+	root.Long = root.Short + "\n\nTerminal hotkeys: r/R cycle half -> quad -> six; v/V cycle viewport (scaled -> fullwidth -> safe); c/C cycle truecolor -> gray256 -> gray16 -> mono; m/M toggle mouse capture (or Esc in capture mode); i/I toggle render info; F10, q/Q or Ctrl-C quit. In terminal mode WASD, arrows, Space, Enter, Esc, Tab, 1-7, Y/N and modifiers go to Doom; s/S is gameplay input. Hybrid mode injects terminal mouse input and uses native window keyboard input. Capture mode uses a hidden grab surface for desktop cursor hiding and fine-grained mouse steering."
 	root.SetArgs(args)
 	root.Flags().StringVar(&mode, "mode", "hybrid", "native window (choco), headless capture (terminal), native window and terminal (hybrid), or hidden grab capture (capture)")
 	root.Flags().IntVar(&fps, "fps", 35, "terminal frame rate")

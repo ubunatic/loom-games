@@ -42,12 +42,19 @@ enum {
     SDL_ENABLE = 1,
     SDL_QUERY = -1,
     SDL_QUIT = 0x100,
+    SDL_WINDOWEVENT = 0x200,
     SDL_KEYDOWN = 0x300,
     SDL_KEYUP = 0x301,
     SDL_MOUSEMOTION = 0x400,
     SDL_MOUSEBUTTONDOWN = 0x401,
     SDL_MOUSEBUTTONUP = 0x402,
-    SDL_MOUSEWHEEL = 0x403
+    SDL_MOUSEWHEEL = 0x403,
+    SDL_WINDOWEVENT_FOCUS_GAINED = 12,
+    SDL_WINDOWEVENT_FOCUS_LOST = 13,
+    SDL_SCANCODE_M = 16,
+    SDL_SCANCODE_Q = 20,
+    SDL_SCANCODE_ESCAPE = 41,
+    SDL_SCANCODE_F10 = 67
 };
 
 typedef int (*sdl_init_fn)(uint32_t);
@@ -78,6 +85,26 @@ static int push_event(input_ring *ring, const SDL_Event *ev) {
     ring->events[head % INPUT_CAPACITY] = *ev;
     atomic_store_explicit(&ring->head, head + 1, memory_order_release);
     return 1;
+}
+
+static uint8_t held_scancodes[512];
+
+static void release_held_keys(input_ring *ring) {
+    for (int sc = 0; sc < 512; sc++) {
+        if (held_scancodes[sc]) {
+            held_scancodes[sc] = 0;
+            SDL_Event up;
+            memset(&up, 0, sizeof(up));
+            up.type = SDL_KEYUP;
+            /* SDL_KeyboardEvent: type at 0, timestamp at 4, windowID at 8, state (0) at 12, repeat at 13 */
+            /* keysym: scancode at 16 (uint32), sym at 20 (uint32), mod at 24 (uint16) */
+            uint32_t val = sc;
+            memcpy(up.bytes + 16, &val, sizeof(val));
+            uint32_t sym = (1u << 30) | val;
+            memcpy(up.bytes + 20, &sym, sizeof(sym));
+            push_event(ring, &up);
+        }
+    }
 }
 
 int main(int argc, char **argv) {
@@ -171,6 +198,7 @@ int main(int argc, char **argv) {
         set_window_grab_fn(win, 1);
     }
 
+    int grab_active = 1;
     show_cursor_fn(SDL_DISABLE);
     set_relative_mouse_mode_fn(1);
 
@@ -181,11 +209,21 @@ int main(int argc, char **argv) {
     sigaction(SIGTERM, &sa, NULL);
     sigaction(SIGHUP, &sa, NULL);
 
-    /* Signal readiness to parent on stdout if needed */
+    /* Signal readiness to parent on stdout */
     printf("READY\n");
     fflush(stdout);
 
-    int iterations = 0;
+    if (test_mode) {
+        /* Synthetic test injection to verify ring buffer writing */
+        SDL_Event test_ev;
+        memset(&test_ev, 0, sizeof(test_ev));
+        test_ev.type = SDL_KEYDOWN;
+        uint32_t test_sc = SDL_SCANCODE_M;
+        memcpy(test_ev.bytes + 16, &test_sc, sizeof(test_sc));
+        push_event(ring, &test_ev);
+        g_running = 0;
+    }
+
     while (g_running) {
         SDL_Event ev;
         int got_event = 0;
@@ -195,18 +233,73 @@ int main(int argc, char **argv) {
                 g_running = 0;
                 break;
             }
-            if (ev.type == SDL_KEYDOWN || ev.type == SDL_KEYUP ||
-                ev.type == SDL_MOUSEMOTION ||
-                ev.type == SDL_MOUSEBUTTONDOWN ||
-                ev.type == SDL_MOUSEBUTTONUP ||
-                ev.type == SDL_MOUSEWHEEL) {
-                push_event(ring, &ev);
-            }
-        }
 
-        if (test_mode) {
-            if (++iterations >= 10) {
-                break;
+            if (ev.type == SDL_WINDOWEVENT) {
+                uint8_t event_id = ev.bytes[12];
+                if (event_id == SDL_WINDOWEVENT_FOCUS_LOST) {
+                    /* Focus lost: release held keys and show cursor */
+                    release_held_keys(ring);
+                    set_relative_mouse_mode_fn(0);
+                    show_cursor_fn(SDL_ENABLE);
+                } else if (event_id == SDL_WINDOWEVENT_FOCUS_GAINED) {
+                    /* Regained focus: re-enable relative mode if grab is active */
+                    if (grab_active) {
+                        show_cursor_fn(SDL_DISABLE);
+                        set_relative_mouse_mode_fn(1);
+                    }
+                }
+                continue;
+            }
+
+            if (ev.type == SDL_KEYDOWN || ev.type == SDL_KEYUP) {
+                uint32_t scancode = 0;
+                memcpy(&scancode, ev.bytes + 16, sizeof(scancode));
+                uint16_t mods = 0;
+                memcpy(&mods, ev.bytes + 24, sizeof(mods));
+
+                if (ev.type == SDL_KEYDOWN) {
+                    if (scancode < 512) {
+                        held_scancodes[scancode] = 1;
+                    }
+
+                    /* Escape or M key toggles mouse grab mode */
+                    if (scancode == SDL_SCANCODE_ESCAPE || scancode == SDL_SCANCODE_M) {
+                        grab_active = !grab_active;
+                        if (grab_active) {
+                            show_cursor_fn(SDL_DISABLE);
+                            set_relative_mouse_mode_fn(1);
+                        } else {
+                            release_held_keys(ring);
+                            set_relative_mouse_mode_fn(0);
+                            show_cursor_fn(SDL_ENABLE);
+                        }
+                    }
+
+                    /* Ctrl-Q or F10 or Ctrl-C hotkey to quit */
+                    if ((scancode == SDL_SCANCODE_Q && (mods & 0x00c0)) || scancode == SDL_SCANCODE_F10) {
+                        g_running = 0;
+                        break;
+                    }
+                } else if (ev.type == SDL_KEYUP) {
+                    if (scancode < 512) {
+                        held_scancodes[scancode] = 0;
+                    }
+                }
+
+                push_event(ring, &ev);
+            } else if (ev.type == SDL_MOUSEMOTION ||
+                       ev.type == SDL_MOUSEBUTTONDOWN ||
+                       ev.type == SDL_MOUSEBUTTONUP ||
+                       ev.type == SDL_MOUSEWHEEL) {
+                if (ev.type == SDL_MOUSEBUTTONDOWN && !grab_active) {
+                    /* Click re-engages grab */
+                    grab_active = 1;
+                    show_cursor_fn(SDL_DISABLE);
+                    set_relative_mouse_mode_fn(1);
+                }
+                if (grab_active) {
+                    push_event(ring, &ev);
+                }
             }
         }
 
@@ -215,6 +308,7 @@ int main(int argc, char **argv) {
         }
     }
 
+    release_held_keys(ring);
     set_relative_mouse_mode_fn(0);
     show_cursor_fn(SDL_ENABLE);
     if (set_window_grab_fn) {

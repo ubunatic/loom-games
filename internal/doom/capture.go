@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -134,14 +135,15 @@ func StartGrabCapture(ctx context.Context, shmPath string) (func() error, error)
 		return nil, err
 	}
 
-	cmd := exec.CommandContext(ctx, captureBin, shmPath)
+	cmd := exec.Command(captureBin, shmPath)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, fmt.Errorf("capture stdout pipe: %w", err)
 	}
-	cmd.Stderr = os.Stderr
+	var stderrBuf bytes.Buffer
+	cmd.Stderr = &stderrBuf
 
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("start doom-capture: %w", err)
@@ -168,6 +170,10 @@ func StartGrabCapture(ctx context.Context, shmPath string) (func() error, error)
 		if err != nil {
 			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 			_ = cmd.Wait()
+			errDetail := strings.TrimSpace(stderrBuf.String())
+			if errDetail != "" {
+				return nil, fmt.Errorf("initialize capture grab surface: %s (%w)", errDetail, err)
+			}
 			return nil, fmt.Errorf("initialize capture grab surface: %w", err)
 		}
 	case <-time.After(3 * time.Second):
@@ -180,29 +186,24 @@ func StartGrabCapture(ctx context.Context, shmPath string) (func() error, error)
 		return nil, ctx.Err()
 	}
 
-	stopped := make(chan struct{})
+	var closeOnce sync.Once
 	var closeErr error
 	closeFn := func() error {
-		select {
-		case <-stopped:
-			return closeErr
-		default:
-		}
-		close(stopped)
+		closeOnce.Do(func() {
+			if cmd.Process != nil {
+				_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
+				done := make(chan error, 1)
+				go func() { done <- cmd.Wait() }()
 
-		if cmd.Process != nil {
-			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
-			done := make(chan error, 1)
-			go func() { done <- cmd.Wait() }()
-
-			select {
-			case <-done:
-			case <-time.After(1 * time.Second):
-				_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-				<-done
+				select {
+				case <-done:
+				case <-time.After(1 * time.Second):
+					_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+					<-done
+				}
 			}
-		}
-		return nil
+		})
+		return closeErr
 	}
 
 	return closeFn, nil

@@ -401,7 +401,7 @@ func (p *inputTranslator) sequence(seq string, now time.Time) error {
 		return nil
 	}
 	if strings.HasPrefix(seq, "\x1b[<") {
-		if !p.mouse || p.mode == "choco" {
+		if !p.mouse || p.mode == "choco" || p.mode == "capture" {
 			return nil
 		}
 		parts := strings.Split(seq[3:len(seq)-1], ";")

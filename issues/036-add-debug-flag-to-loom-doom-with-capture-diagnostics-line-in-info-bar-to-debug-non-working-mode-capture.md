@@ -179,3 +179,8 @@ SDL3; it is `SDL_SetWindowRelativeMouseMode(SDL_Window *, bool)`. All other load
 - The symbol error trace must name each missing symbol.
 - Add a test that every SDL3 name the helper loads is declared in the upstream SDL3 headers (the M6 test pinned
   constants and layouts but not function names). Same check for the SDL2 path if cheap.
+
+**M6b delivered (SDL3 symbol fix)**: commit `13e7c5e`. Uses `SDL_SetWindowRelativeMouseMode`, traces each missing
+symbol by name, and tests SDL3 names against upstream headers. Host check: every SDL name in the embedded helper
+exists in the installed library it is meant for (SDL3-only names in libSDL3, the rest in libSDL2).
+`make test-q1` green. Awaiting the user's live re-run.

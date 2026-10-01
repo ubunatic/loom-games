@@ -287,7 +287,7 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 		_, err := io.WriteString(r.Out, mouseTracking(false))
 		result = errors.Join(result, err)
 	}()
-	state := renderState{mode: r.Mode, color: r.Color, scale: r.Scale, info: r.Debug, capture: r.Capture, started: time.Now()}
+	state := renderState{mode: r.Mode, color: r.Color, scale: r.Scale, debug: r.Debug, info: r.Debug, capture: r.Capture, started: time.Now()}
 	if state.mode == "" {
 		state.mode = RenderSix
 	}
@@ -340,6 +340,7 @@ type renderState struct {
 	mode              RenderMode
 	color             ColorMode
 	scale             ScaleMode
+	debug             bool
 	info              bool
 	mouse             bool
 	capture           *CaptureDiagnostics
@@ -471,7 +472,7 @@ func (s renderState) frameRows(frame Frame, cols, height, target int, now time.T
 			telemetry, guide, _ := strings.Cut(lines[0], " | [r]")
 			lines = []string{telemetry, "[r]" + guide}
 		}
-		if s.capture != nil {
+		if s.captureDiagnosticsVisible() {
 			lines = append(lines, s.capture.line())
 		}
 		for _, text := range lines {
@@ -488,15 +489,19 @@ func (s renderState) statusHeight(cols, rows int) int {
 		return 0
 	}
 	if cols < 260 && rows > 2 {
-		if s.capture != nil {
+		if s.captureDiagnosticsVisible() {
 			return 3
 		}
 		return 2
 	}
-	if s.capture != nil {
+	if s.captureDiagnosticsVisible() {
 		return 2
 	}
 	return 1
+}
+
+func (s renderState) captureDiagnosticsVisible() bool {
+	return s.debug && s.capture != nil
 }
 
 func (s renderState) infoVisible() bool {

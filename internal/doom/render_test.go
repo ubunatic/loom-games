@@ -61,7 +61,7 @@ func TestCaptureDiagnosticsInfoLine(t *testing.T) {
 	queue := &inputQueue{mapped: make([]byte, inputSHMSize)}
 	diagnostics := &CaptureDiagnostics{queue: queue}
 	diagnostics.markRunning(true, nil)
-	state := renderState{info: true, capture: diagnostics}
+	state := renderState{debug: true, info: true, capture: diagnostics}
 	frame := Frame{Width: FrameWidth, Height: FrameHeight, Pixels: make([]byte, FrameWidth*FrameHeight*4)}
 	rows := state.frameRows(frame, 160, 12, 35, time.Unix(1, 0))
 	if len(rows) != 12 {
@@ -89,6 +89,29 @@ func TestCaptureDiagnosticsInfoLine(t *testing.T) {
 	rows = state.frameRows(frame, 160, 12, 35, time.Unix(1, 0))
 	if !strings.Contains(strings.Join(rows, "\n"), "error: capture surface exited") {
 		t.Fatalf("capture failure did not force the info bar on: %q", rows)
+	}
+}
+
+func TestCaptureDiagnosticsInfoBarRequiresDebug(t *testing.T) {
+	queue := &inputQueue{mapped: make([]byte, inputSHMSize)}
+	diagnostics := &CaptureDiagnostics{queue: queue}
+	frame := Frame{Width: FrameWidth, Height: FrameHeight, Pixels: make([]byte, FrameWidth*FrameHeight*4)}
+	plain := renderState{info: true}
+	withoutDebug := renderState{info: true, capture: diagnostics}
+	withoutDebugRows := withoutDebug.frameRows(frame, 160, 12, 35, time.Unix(1, 0))
+	if strings.Contains(strings.Join(withoutDebugRows, "\n"), "capture:") {
+		t.Fatalf("capture diagnostics shown without --debug: %q", withoutDebugRows)
+	}
+	if withoutDebug.statusHeight(160, 12) != plain.statusHeight(160, 12) {
+		t.Fatalf("capture row reserved without --debug: got status height %d, baseline %d", withoutDebug.statusHeight(160, 12), plain.statusHeight(160, 12))
+	}
+	withDebug := renderState{debug: true, info: true, capture: diagnostics}
+	withDebugRows := withDebug.frameRows(frame, 160, 12, 35, time.Unix(1, 0))
+	if !strings.Contains(strings.Join(withDebugRows, "\n"), "capture: backend starting") {
+		t.Fatalf("capture diagnostics missing with --debug: %q", withDebugRows)
+	}
+	if withDebug.statusHeight(160, 12) != plain.statusHeight(160, 12)+1 {
+		t.Fatalf("debug capture status height = %d, want baseline %d plus one", withDebug.statusHeight(160, 12), plain.statusHeight(160, 12))
 	}
 }
 

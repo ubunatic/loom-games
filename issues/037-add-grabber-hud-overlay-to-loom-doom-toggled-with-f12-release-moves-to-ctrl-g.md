@@ -66,3 +66,26 @@ Mockup: `docs/design/loom-doom-hud.ansi` (`cat` it in a 24-bit terminal). Top-le
    range the terminal can send) and add a test that raw 0x0C does not toggle the HUD.
 3. Match the mockup's colors: per-label colors (GRAB blue, FPS/FRAME amber, INPUT green, LAT pink, TERM violet),
    light values, dim units/hint row. Currently only the first 5 columns get one label color.
+- M2 delivered (`bccd539`, grabber keys and metrics): helper F12 increments a HUD toggle counter in the status
+  word's high 24 bits (consumed, not forwarded), Ctrl+G (L/R Ctrl, mask 0x00c0) releases in SDL3 and SDL2 paths;
+  last-input CLOCK_MONOTONIC ms stamp at SHM offset 60 (error text 40 -> 36 bytes); HUD shows keys/s, mouse/s,
+  LAT last/p95/max over 64 samples; help, info bar and docs updated; Ctrl+L no longer toggles (`hudToggleKey`).
+  Host quota run still fails: `TestHUDTogglePaintsAndRestoresFrameCells` "HUD not drawn" (render_test.go:80).
+- User live check of M2 (SDL3, 194x67, sextant, truecolor): HUD toggles with F12 in and out of grab, Ctrl+G
+  releases, plain keys work. "Looks good as MVP". Screenshot showed: FRAME sparkline all full-height blocks with
+  max 200 ms; INPUT 0/s keys and 0/s mouse while LAT had values; FPS 14 / 35 at 59.3 ms. The see-through
+  background is deferred by the user to a follow-up ticket.
+
+### M3 Pre-Work / Required Refinements (fix round)
+1. Make `TestHUDTogglePaintsAndRestoresFrameCells` pass: derive the fixture from the renderer's real viewport
+   computation (sizes that satisfy drawHUD's guards) instead of guessing a size.
+2. LAT = input stamped -> frame written and flushed: take the sample right after the frame write/flush returns.
+   Document the limit in docs/LoomDoom.md (one sample per frame, last input event, Doom tic delay included).
+3. FRAME sparkline: scale so typical frames are not all full blocks (e.g. relative to the target frame time, or
+   clamp outliers, p95-based); test with a fixed series containing one 200 ms spike.
+4. INPUT rates: verify keys/s and mouse/s count in capture mode (helper counters at offsets 12/16) and in terminal
+   mode; test the rate computation on fixed counter samples across frames.
+5. FPS cost: add a benchmark for frame rendering at 194x67 sextant with the HUD off and on and report both numbers.
+   If the HUD costs more than a few percent, cut per-cell `fmt.Fprintf` and repeated escape codes (emit color only
+   when it changes) and the per-cell pixel loops.
+6. One quota run per change: `go vet ./...` and re-read each changed test against its code path before the run.

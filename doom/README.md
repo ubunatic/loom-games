@@ -15,13 +15,19 @@ copyrighted Doom game data.
 After installation, launch it again with:
 
 ```sh
-loom-doom
+chocolate-freedoom
+```
+
+Or run the enhanced Go terminal/hybrid/capture client:
+
+```sh
+loom-doom --mode capture
 ```
 
 The installer needs `curl`, `unzip`, and `sha256sum`. If your Linux
 distribution is not detected, install the `chocolate-doom` package yourself and
 rerun the installer. Ensure `~/.local/bin` is on your `PATH` to use
-`loom-doom` from a terminal.
+`chocolate-freedoom` from a terminal.
 
 Upstream projects:
 

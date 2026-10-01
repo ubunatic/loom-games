@@ -1,7 +1,7 @@
 # 038 — Make the loom-doom HUD background see-through
 
 **Status**: Open
-**Priority**: P3 (Low)
+**Priority**: P2 (Medium)
 **Severity**: Minor
 **Category**: Feature
 **Related**: 037 (HUD overlay MVP)
@@ -23,7 +23,17 @@ sextant, truecolor). The user accepted it as MVP and deferred the see-through ba
   live: the dim factor may be too strong for Doom's dark palette, the average may sample the wrong pixels
   (viewport scaling), or the color may be lost when composing the row.
 
+User decisions (2026-10-01, after the 037 MVP):
+- Dim 50% (was x0.35) and opacity 50%. Definitions: `dim` scales the averaged frame color behind a HUD cell;
+  `opacity` is the share of the HUD panel color (mockup (18,18,24)) laid over it:
+  `bg = opacity * panel + (1 - opacity) * (average * dim)`. Gray modes convert the result as today.
+- Both values (and the panel color) live in the app's embedded YAML spec so the user can tune them in `./spec/`
+  (spec-driven approach, `docs/Spec.md`): new `spec/doom.yaml` with schema `spec/schemas/doom.schema.json`,
+  copied into `internal/spec/` by Makefile rules like `snake.yaml`, embedded and loaded in Go; no hardcoded copy
+  of these values in Go code. Schema bounds: dim and opacity 0..1, panel color three 0..255 ints.
+
 ## 3. Implementation & Verification Plan
-- Reproduce on a fixed frame and compare the HUD cell background to the mockup's values; adjust the dim factor
-  if needed (the user decides the brightness).
-- Tests on fixed frames per render and color mode; user live check.
+- One milestone: doom spec file, schema, Makefile copy rules, loader with schema validation and spec tests
+  (like snake), HUD background from spec values; tests on fixed frames for the formula (e.g. average (100,80,60),
+  dim .5, opacity .5, panel (18,18,24) -> (34,30,27)), per render and color mode; existing HUD tests updated.
+- User live check: scene visible through the HUD, text readable; user tunes values in `spec/doom.yaml`.

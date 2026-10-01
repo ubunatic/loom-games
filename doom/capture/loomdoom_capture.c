@@ -214,13 +214,15 @@ int main(int argc, char **argv) {
     fflush(stdout);
 
     if (test_mode) {
-        /* Synthetic test injection to verify ring buffer writing */
+        /* Synthetic test injection to verify ring buffer writing and held key release */
         SDL_Event test_ev;
         memset(&test_ev, 0, sizeof(test_ev));
         test_ev.type = SDL_KEYDOWN;
         uint32_t test_sc = SDL_SCANCODE_M;
         memcpy(test_ev.bytes + 16, &test_sc, sizeof(test_sc));
+        held_scancodes[SDL_SCANCODE_M] = 1;
         push_event(ring, &test_ev);
+        release_held_keys(ring);
         g_running = 0;
     }
 

@@ -179,17 +179,29 @@ func TestGrabCaptureTestFlagAndEventForwarding(t *testing.T) {
 
 	head := atomic.LoadUint32((*uint32)(unsafe.Pointer(&q.mapped[0])))
 	tail := atomic.LoadUint32((*uint32)(unsafe.Pointer(&q.mapped[4])))
-	if head == 0 || head <= tail {
-		t.Fatalf("expected ring buffer head to advance, got head=%d tail=%d", head, tail)
+	if head < 2 || head <= tail {
+		t.Fatalf("expected ring buffer head to advance by at least 2 events, got head=%d tail=%d", head, tail)
 	}
 
-	offset := 64
-	evType := binary.LittleEndian.Uint32(q.mapped[offset : offset+4])
-	if evType != 0x300 { // SDL_KEYDOWN
-		t.Fatalf("expected SDL_KEYDOWN (0x300), got 0x%x", evType)
+	// 1. Keydown event
+	offset0 := 64
+	evType0 := binary.LittleEndian.Uint32(q.mapped[offset0 : offset0+4])
+	if evType0 != 0x300 { // SDL_KEYDOWN
+		t.Fatalf("expected SDL_KEYDOWN (0x300), got 0x%x", evType0)
 	}
-	scancode := binary.LittleEndian.Uint32(q.mapped[offset+16 : offset+20])
-	if scancode != 16 { // SDL_SCANCODE_M
-		t.Fatalf("expected scancode 16 (SDL_SCANCODE_M), got %d", scancode)
+	scancode0 := binary.LittleEndian.Uint32(q.mapped[offset0+16 : offset0+20])
+	if scancode0 != 16 { // SDL_SCANCODE_M
+		t.Fatalf("expected scancode 16 (SDL_SCANCODE_M), got %d", scancode0)
+	}
+
+	// 2. Synthetic keyup event from release_held_keys
+	offset1 := 64 + inputEventSize
+	evType1 := binary.LittleEndian.Uint32(q.mapped[offset1 : offset1+4])
+	if evType1 != 0x301 { // SDL_KEYUP
+		t.Fatalf("expected SDL_KEYUP (0x301), got 0x%x", evType1)
+	}
+	scancode1 := binary.LittleEndian.Uint32(q.mapped[offset1+16 : offset1+20])
+	if scancode1 != 16 { // SDL_SCANCODE_M
+		t.Fatalf("expected release scancode 16 (SDL_SCANCODE_M), got %d", scancode1)
 	}
 }

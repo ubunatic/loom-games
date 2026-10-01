@@ -190,26 +190,25 @@ func startGrabCaptureWithCmd(ctx context.Context, shmPath string, cancel context
 	case <-ctx.Done():
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 		_ = cmd.Wait()
+		errDetail := strings.TrimSpace(stderrBuf.String())
+		if errDetail != "" {
+			return nil, nil, fmt.Errorf("%w: %s", ctx.Err(), errDetail)
+		}
 		return nil, nil, ctx.Err()
 	}
 
+	exitCh := make(chan error, 1)
 	stopped := make(chan struct{})
 	var closeOnce sync.Once
-	var closeErr error
 
 	// Monitor child exit: if helper exits unexpectedly (e.g. quit key / F10 / crash), cancel session
 	go func() {
 		waitErr := cmd.Wait()
+		exitCh <- waitErr
 		select {
 		case <-stopped:
 			// intentional teardown via closeFn
 		default:
-			if waitErr != nil && !errors.Is(waitErr, os.ErrProcessDone) {
-				var exitErr *exec.ExitError
-				if !errors.As(waitErr, &exitErr) || exitErr.ExitCode() != 0 {
-					closeErr = waitErr
-				}
-			}
 			if cancel != nil {
 				cancel()
 			}
@@ -217,26 +216,22 @@ func startGrabCaptureWithCmd(ctx context.Context, shmPath string, cancel context
 	}()
 
 	closeFn := func() error {
+		var closeErr error
 		closeOnce.Do(func() {
 			close(stopped)
 			if cmd.Process != nil {
 				_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
-				done := make(chan struct{})
-				go func() {
-					for {
-						if err := syscall.Kill(cmd.Process.Pid, 0); errors.Is(err, syscall.ESRCH) {
-							break
-						}
-						time.Sleep(10 * time.Millisecond)
-					}
-					close(done)
-				}()
-
 				select {
-				case <-done:
+				case err := <-exitCh:
+					if err != nil && !errors.Is(err, os.ErrProcessDone) {
+						var exitErr *exec.ExitError
+						if !errors.As(err, &exitErr) || exitErr.ExitCode() != 0 {
+							closeErr = err
+						}
+					}
 				case <-time.After(1 * time.Second):
 					_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-					<-done
+					<-exitCh
 				}
 			}
 		})

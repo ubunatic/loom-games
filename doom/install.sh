@@ -57,7 +57,7 @@ fi
 
 script_dir=$(dirname -- "${BASH_SOURCE[0]}")
 install -m 755 "${script_dir}/play.sh" "${install_dir}/play.sh"
-ln -sfn "${install_dir}/play.sh" "${bin_dir}/loom-doom"
+ln -sfn "${install_dir}/play.sh" "${bin_dir}/chocolate-freedoom"
 
-printf 'LOOM DOOM is installed. Launching Freedoom Phase 1 with Chocolate Doom...\n'
-"${bin_dir}/loom-doom"
+printf 'Freedoom data is installed. Launching Freedoom Phase 1 with Chocolate Doom...\n'
+"${bin_dir}/chocolate-freedoom"

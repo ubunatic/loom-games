@@ -117,3 +117,21 @@ Size, position, focus and grab code unchanged. `make test-q1` green (display var
 with alpha mask, magenta drawn at alpha 128 and presented, so the opacity fallback did not run. The compositor
 ignores the buffer alpha (SDL2's Wayland window surface is treated as opaque). A transparent fullscreen
 capture surface is therefore not viable on this path.
+
+## 8. M5 — Canary: fullscreen grab, then shrink to 1x1
+User idea: start fullscreen so the pointer is necessarily over the surface and the Wayland pointer lock engages
+without a click, then shrink the window to 1x1 px so the terminal is visible again. Later (only if this canary
+passes): an `m` TUI toggle that re-runs fullscreen -> lock -> shrink whenever the loom-doom terminal gains focus
+(DECSET 1004 focus events or a TUI click), with a helper-side release key and a ~1 s debounce.
+
+This milestone is the canary only:
+- Behind an opt-in env var (e.g. `LOOM_DOOM_CAPTURE_SHRINK=1`; default behaviour unchanged): create the helper
+  window fullscreen-desktop on the display under the pointer, present the surface, raise/focus, enable relative
+  mouse mode; once `SDL_WINDOW_INPUT_FOCUS` and `SDL_WINDOW_MOUSE_FOCUS` are both set (or ENTER + FOCUS_GAINED
+  seen; time out after ~2 s and trace it), resize to 1x1 (leave fullscreen first) and re-present.
+- Trace with timestamps: each phase (fullscreen, lock-ready or timeout, shrink), window flags after each phase,
+  and every event after the shrink, including MOUSEMOTION counts per second, so we see whether relative mouse
+  events keep flowing after the shrink and whether LEAVE/FOCUS_LOST arrive.
+- Keys must keep flowing regardless; mouse motion after the shrink is the open question.
+- Live acceptance (user): with the env var set, no click needed; after the shrink the terminal shows the game,
+  Doom reacts to keys and mouse. Outcome decides whether to build the `m` toggle (M6) or keep a larger window.

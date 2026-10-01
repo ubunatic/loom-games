@@ -58,3 +58,10 @@ The approach decides the design of all of these, so it is probed first (`docs/Ca
 - M1 blocked (dev-041, no changes): the Chocolate Doom source build needs SDL2 headers; none are installed
   (`pkg-config` finds no sdl2, SDL2_mixer, SDL2_net). Fedora packages: `sdl2-compat-devel SDL2_mixer-devel
   SDL2_net-devel`. User installed them; pkg-config finds sdl2 2.32.72, SDL2_mixer 2.8.1, SDL2_net 2.4.0.
+- M1 delivered (`7cdeb39`, probe A hook build): Chocolate Doom 3.1.1 pinned by SHA-256, hook at the end of
+  `G_Ticker` publishes a 64-byte seqlock block (`/dev/shm/loom_doom_state_041`), Go reader with tests. Build 21 s,
+  binary 3,001,632 bytes; needs only SDL2 (mixer, net, png, samplerate disabled). Quota run passed.
+  Host live check (headless, SDL dummy video, no window): host rebuild from scratch ok; `-warp 1 1` gives tic +35/s,
+  game_state 0, health 100, ammo 50; attract-mode demos show health and ammo changing (65-100, 1-50) and the title
+  screen as game_state 3. Findings for the report: on the title screen `has_player` stays true with health 0, so
+  "in game" must come from game_state, not has_player; the menu flag was not exercised (no key input headless).

@@ -269,6 +269,19 @@ func TestHUDLatencySamplesOnlyOnNewInputStamp(t *testing.T) {
 	}
 }
 
+func BenchmarkScaleFrame(b *testing.B) {
+	frame := Frame{Width: FrameWidth, Height: FrameHeight, Pixels: make([]byte, FrameWidth*FrameHeight*4)}
+	for i := 0; i < len(frame.Pixels); i += 4 {
+		frame.Pixels[i], frame.Pixels[i+1], frame.Pixels[i+2], frame.Pixels[i+3] = byte(i), byte(i>>3), byte(i>>5), 255
+	}
+	v := viewport{width: 194, height: 201, cols: 194, rows: 67}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_ = scaleFrame(frame, v, RenderSix)
+	}
+}
+
 func BenchmarkRenderHUD194x67Sextant(b *testing.B) {
 	frame := Frame{Width: FrameWidth, Height: FrameHeight, Pixels: make([]byte, FrameWidth*FrameHeight*4)}
 	for i := 0; i < len(frame.Pixels); i += 4 {

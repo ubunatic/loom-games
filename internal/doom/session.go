@@ -23,7 +23,7 @@ func RunSession(ctx context.Context, runner Runner, renderer Renderer, fps int) 
 	if mode == "" {
 		mode = "choco"
 	}
-	if mode != "choco" && mode != "terminal" && mode != "hybrid" {
+	if mode != "choco" && mode != "terminal" && mode != "hybrid" && mode != "capture" {
 		return fmt.Errorf("invalid Doom input mode %q", mode)
 	}
 	var translator *inputTranslator
@@ -47,6 +47,13 @@ func RunSession(ctx context.Context, runner Runner, renderer Renderer, fps int) 
 		}
 		defer func() { result = errors.Join(result, queue.close()) }()
 		runner.Env = append(runner.Env, "LOOM_DOOM_INPUT_SHM="+path, "LOOM_DOOM_INPUT_MODE="+mode)
+		if mode == "capture" {
+			stopCapture, err := StartGrabCapture(ctx, path)
+			if err != nil {
+				return err
+			}
+			defer func() { result = errors.Join(result, stopCapture()) }()
+		}
 		cols, rows := 0, 0
 		if renderer.Out != nil && term.IsTerminal(int(renderer.Out.Fd())) {
 			if w, h, err := term.GetSize(int(renderer.Out.Fd())); err == nil {

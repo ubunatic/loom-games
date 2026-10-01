@@ -52,7 +52,7 @@ func TestRunnerHelper(t *testing.T) {
 }
 
 func TestRunnerModeEnvironment(t *testing.T) {
-	for _, mode := range []string{"choco", "terminal", "hybrid"} {
+	for _, mode := range []string{"choco", "terminal", "hybrid", "capture"} {
 		t.Run(mode, func(t *testing.T) {
 			r, path := testRunner(t)
 			r.Mode = mode
@@ -65,7 +65,7 @@ func TestRunnerModeEnvironment(t *testing.T) {
 				t.Fatal(err)
 			}
 			want := "x11\nopengl"
-			if mode == "terminal" {
+			if mode == "terminal" || mode == "capture" {
 				want = "dummy\nsoftware"
 			}
 			if string(data) != want {

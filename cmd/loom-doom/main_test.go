@@ -103,8 +103,9 @@ func TestFlagValueCompletion(t *testing.T) {
 		directive cobra.ShellCompDirective
 		described bool
 	}{
-		{"mode", []string{"--mode", ""}, []string{"choco", "terminal", "hybrid"}, cobra.ShellCompDirectiveNoFileComp, true},
+		{"mode", []string{"--mode", ""}, []string{"choco", "terminal", "hybrid", "capture"}, cobra.ShellCompDirectiveNoFileComp, true},
 		{"mode prefix", []string{"--mode", "te"}, []string{"terminal"}, cobra.ShellCompDirectiveNoFileComp, true},
+		{"mode capture prefix", []string{"--mode", "ca"}, []string{"capture"}, cobra.ShellCompDirectiveNoFileComp, true},
 		{"mode equals", []string{"--mode=hy"}, []string{"hybrid"}, cobra.ShellCompDirectiveNoFileComp, true},
 		{"mode unknown", []string{"--mode", "bad"}, nil, cobra.ShellCompDirectiveNoFileComp, true},
 		{"render mode", []string{"--render-mode", ""}, []string{"half", "quad", "six"}, cobra.ShellCompDirectiveNoFileComp, true},

@@ -7,7 +7,8 @@ BINARY  := snake
 DOOM_BINARY := loom-doom
 PREFIX  ?= /usr/local
 DOOM_SHIM := libloomdoom.so
-INTERNAL_SHIM := internal/doom/libloomdoom.so
+DOOM_CAPTURE := doom-capture
+INTERNAL_CAPTURE := internal/doom/doom-capture
 
 help: 🤖  # show this help
 	@grep -E '^[a-zA-Z_-]+:.*[⚙🤖].*#+' $(MAKEFILE_LIST) | \
@@ -22,12 +23,18 @@ build: internal/spec/snake.yaml internal/spec/snake.schema.json doom-shim build-
 build-doom: doom-shim ⚙️  # build loom-doom
 	go build -o $(DOOM_BINARY) ./cmd/loom-doom
 
-doom-shim: $(DOOM_SHIM) $(INTERNAL_SHIM) ⚙️  # build the Chocolate Doom SDL2 capture shim
+doom-shim: $(DOOM_SHIM) $(INTERNAL_SHIM) $(DOOM_CAPTURE) $(INTERNAL_CAPTURE) ⚙️  # build the Chocolate Doom SDL2 capture shim and grab surface helper
 
 $(DOOM_SHIM): doom/shim/loomdoom_shim.c
 	$(CC) -O2 -Wall -Wextra -Werror -std=c11 -shared -fPIC -o $@ $< -ldl -lrt -lpthread
 
 $(INTERNAL_SHIM): $(DOOM_SHIM)
+	cp $< $@
+
+$(DOOM_CAPTURE): doom/capture/loomdoom_capture.c
+	$(CC) -O2 -Wall -Wextra -Werror -std=c11 -o $@ $< -ldl -lrt -lpthread
+
+$(INTERNAL_CAPTURE): $(DOOM_CAPTURE)
 	cp $< $@
 
 internal/spec/snake.yaml: spec/snake.yaml
@@ -65,7 +72,7 @@ release: check ⚙️  # release the project using harnez
 	harnez release
 
 clean: ⚙️  # remove build artifacts
-	rm -f $(BINARY) $(DOOM_BINARY) $(DOOM_SHIM)
+	rm -f $(BINARY) $(DOOM_BINARY) $(DOOM_SHIM) $(DOOM_CAPTURE) $(INTERNAL_SHIM) $(INTERNAL_CAPTURE)
 
 test-q1: 🤖  # run tests under Quota-1 enforcement
 	harnez exec --quota-1 -- $(MAKE) test

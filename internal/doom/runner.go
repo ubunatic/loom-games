@@ -59,7 +59,7 @@ func (r Runner) Run(ctx context.Context) error {
 			cmd.Env = replaceEnv(cmd.Env, key, value)
 		}
 	}
-	if r.Mode == "terminal" {
+	if r.Mode == "terminal" || r.Mode == "capture" {
 		cmd.Env = replaceEnv(cmd.Env, "SDL_VIDEODRIVER", "dummy")
 		cmd.Env = replaceEnv(cmd.Env, "SDL_RENDER_DRIVER", "software")
 	}

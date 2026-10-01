@@ -23,8 +23,8 @@ func execute(args []string, out io.Writer) error {
 	var mode, renderMode, colorMode, scaleMode, wad, shim string
 	var fps int
 	root := &cobra.Command{Use: "loom-doom", Short: "Play Doom in Chocolate Doom or render its live framebuffer in the terminal", SilenceUsage: true, SilenceErrors: true, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
-		if mode != "choco" && mode != "terminal" && mode != "hybrid" {
-			return fmt.Errorf("invalid --mode %q: expected choco, terminal, or hybrid", mode)
+		if mode != "choco" && mode != "terminal" && mode != "hybrid" && mode != "capture" {
+			return fmt.Errorf("invalid --mode %q: expected choco, terminal, hybrid, or capture", mode)
 		}
 		if renderMode != "half" && renderMode != "quad" && renderMode != "six" {
 			return fmt.Errorf("invalid --render-mode %q: expected half, quad, or six", renderMode)
@@ -43,7 +43,7 @@ func execute(args []string, out io.Writer) error {
 		ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		runner := doom.Runner{Mode: mode, WAD: wad, Shim: shim, Stdout: os.Stderr, Stderr: os.Stderr}
-		if mode == "terminal" {
+		if mode == "terminal" || mode == "capture" {
 			runner.Env = []string{"SDL_VIDEODRIVER=dummy", "SDL_RENDER_DRIVER=software"}
 		}
 		return doom.RunSession(ctx, runner, doom.Renderer{Out: os.Stdout, Mode: doom.RenderMode(renderMode), Color: doom.ColorMode(colorMode), Scale: doom.ScaleMode(scaleMode)}, fps)
@@ -51,7 +51,7 @@ func execute(args []string, out io.Writer) error {
 	root.SetOut(out)
 	root.Long = root.Short + "\n\nTerminal hotkeys: r/R cycle half -> quad -> six; v/V cycle viewport (scaled -> fullwidth -> safe); c/C cycle truecolor -> gray256 -> gray16 -> mono; m/M toggle mouse capture; i/I toggle render info; F10, q/Q or Ctrl-C quit. In terminal mode WASD, arrows, Space, Enter, Esc, Tab, 1-7, Y/N and modifiers go to Doom; s/S is gameplay input. Hybrid mode injects terminal mouse input and uses native window keyboard input."
 	root.SetArgs(args)
-	root.Flags().StringVar(&mode, "mode", "hybrid", "native window (choco), headless capture (terminal), or native window and terminal (hybrid)")
+	root.Flags().StringVar(&mode, "mode", "hybrid", "native window (choco), headless capture (terminal), native window and terminal (hybrid), or hidden grab capture (capture)")
 	root.Flags().IntVar(&fps, "fps", 35, "terminal frame rate")
 	root.Flags().StringVar(&renderMode, "render-mode", "six", "terminal pixel grouping: half, quad, or six")
 	root.Flags().StringVar(&scaleMode, "scale", string(doom.ScaleScaled), "viewport scaling: scaled, safe, or fullwidth")
@@ -63,7 +63,7 @@ func execute(args []string, out io.Writer) error {
 		flag    string
 		choices []string
 	}{
-		{"mode", []string{"choco\tNative Chocolate Doom window", "terminal\tHeadless capture in the terminal", "hybrid\tNative window and terminal"}},
+		{"mode", []string{"choco\tNative Chocolate Doom window", "terminal\tHeadless capture in the terminal", "hybrid\tNative window and terminal", "capture\tHidden grab surface with cursor hiding and fine mouse steering"}},
 		{"render-mode", []string{"half\tHalf-block pixels", "quad\tQuadrant-block pixels", "six\tSextant-block pixels"}},
 		{"scale", []string{"scaled\tProportionally scaled viewport", "safe\tFixed integer-scaled safe display", "fullwidth\tStretch horizontally to full terminal width"}},
 		{"color", []string{"truecolor\tFull RGB", "gray256\t256 luminance levels", "gray16\t16 grayscale shades", "mono\tDithered black and white"}},

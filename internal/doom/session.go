@@ -47,6 +47,7 @@ func RunSession(ctx context.Context, runner Runner, renderer Renderer, fps int) 
 			return err
 		}
 		defer func() { result = errors.Join(result, queue.close()) }()
+		renderer.input = queue
 		runner.Env = append(runner.Env, "LOOM_DOOM_INPUT_SHM="+path, "LOOM_DOOM_INPUT_MODE="+mode)
 		if mode == "capture" {
 			captureDiagnostics = &CaptureDiagnostics{queue: queue}

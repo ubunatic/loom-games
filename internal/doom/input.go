@@ -17,7 +17,7 @@ import (
 
 // openKeyboard owns terminal input for the session. Polling bounds shutdown
 // latency without closing stdin or leaving a blocked reader behind.
-func openKeyboard(ctx context.Context, in *os.File, cancel context.CancelFunc, options ...*inputTranslator) (<-chan byte, func() error, error) {
+func openKeyboard(ctx context.Context, in *os.File, cancel context.CancelFunc, options ...*inputTranslator) (<-chan int, func() error, error) {
 	if in == nil {
 		in = os.Stdin
 	}
@@ -30,7 +30,7 @@ func openKeyboard(ctx context.Context, in *os.File, cancel context.CancelFunc, o
 		return nil, nil, fmt.Errorf("keyboard raw mode: %w", err)
 	}
 	inputCtx, stop := context.WithCancel(ctx)
-	keys := make(chan byte, 32)
+	keys := make(chan int, 32)
 	done := make(chan struct{})
 	var readErr error
 	go func() {
@@ -54,7 +54,7 @@ func openKeyboard(ctx context.Context, in *os.File, cancel context.CancelFunc, o
 	return keys, closeInput, nil
 }
 
-func readKeys(ctx context.Context, fd int, keys chan<- byte, cancel context.CancelFunc, options ...*inputTranslator) error {
+func readKeys(ctx context.Context, fd int, keys chan<- int, cancel context.CancelFunc, options ...*inputTranslator) error {
 	var translator *inputTranslator
 	if len(options) > 0 {
 		translator = options[0]
@@ -66,7 +66,7 @@ func readKeys(ctx context.Context, fd int, keys chan<- byte, cancel context.Canc
 				translator.rows = h
 			}
 		}
-		translator.shortcut = func(key byte) error {
+		translator.shortcut = func(key int) error {
 			if key == 'q' || key == 'Q' || key == 3 {
 				cancel()
 				return nil
@@ -164,7 +164,7 @@ func readKeys(ctx context.Context, fd int, keys chan<- byte, cancel context.Canc
 		}
 		if translator != nil && key != 0x1b {
 			if key == 'm' || key == 'M' {
-				if err := translator.shortcut(key); err != nil {
+				if err := translator.shortcut(int(key)); err != nil {
 					return err
 				}
 				continue
@@ -196,7 +196,7 @@ func readKeys(ctx context.Context, fd int, keys chan<- byte, cancel context.Canc
 		case 'r', 'R', 'v', 'V', 'm', 'M', 'i', 'I', 'c', 'C':
 			// Coalesce excessive key repeats rather than delaying a queued quit.
 			select {
-			case keys <- buf[0]:
+			case keys <- int(buf[0]):
 			default:
 			}
 		}
@@ -263,6 +263,8 @@ const (
 	targetPixelWidth  = 1280
 )
 
+const hudToggleKey = 1 << 8
+
 type inputTranslator struct {
 	mode          string
 	captureRegrab func() bool
@@ -272,7 +274,7 @@ type inputTranslator struct {
 	x, y          int
 	position      bool
 	buttons       uint32
-	shortcut      func(byte) error
+	shortcut      func(int) error
 	kittyReports  bool
 	cols, rows    int
 	mouseScale    int
@@ -401,7 +403,7 @@ func (p *inputTranslator) sequence(seq string, now time.Time) error {
 		parts := strings.Split(seq[2:len(seq)-1], ";")
 		if len(parts) >= 1 && parts[0] == "24" {
 			if p.shortcut != nil {
-				return p.shortcut(12)
+				return p.shortcut(hudToggleKey)
 			}
 			return nil
 		}
@@ -497,7 +499,7 @@ func (p *inputTranslator) sequence(seq string, now time.Time) error {
 		}
 		if code < 128 && strings.ContainsRune("qQrRiIcCvVmM", rune(code)) || p.mode != "terminal" && code < 128 {
 			if action == 1 && p.shortcut != nil {
-				return p.shortcut(byte(code))
+				return p.shortcut(code)
 			}
 			return nil
 		}

@@ -44,7 +44,8 @@ Terminal (Tilix / Foot)
               │       ├── Writes "READY\n" to stdout → Go unblocks
               │       ├── Polls SDL events: KEYDOWN/KEYUP/MOUSEMOTION/BUTTONS
               │       ├── Writes SDL_Event structs into SHM input ring (sole writer)
-              │       ├── Grab toggle: Esc or M → releases grab, restores cursor
+              │       ├── F12 toggles HUD through the SHM status word; never reaches Doom
+              │       ├── Ctrl+G releases grab; Esc/M toggles grab and restores cursor
               │       ├── Focus tracking: releases held keys on FOCUS_LOST
               │       └── Quit: F10 or Ctrl-Q → exits → Go cancel() propagates
               ├── Runner.Run()           [internal/doom/runner.go]
@@ -67,15 +68,16 @@ Shared between the Go host process, the `doom-capture` C helper, and `libloomdoo
 | :--- | :--- | :--- | :--- |
 | `head` | 0 | 4 bytes (`uint32`) | Read index |
 | `tail` | 4 | 4 bytes (`uint32`) | Write index |
-| Capture status | 8 | 4 bytes | Running, grab, focus, relative mouse, and error flags |
+| Capture status / HUD count | 8 | 4 bytes | Low byte has running/grab/focus/relative/error/backend flags; high 24 bits count F12 HUD toggles |
 | Key event count | 12 | 4 bytes | Successfully written key down/up events |
 | Mouse event count | 16 | 4 bytes | Successfully written mouse motion/button/wheel events |
 | Capture request | 20 | 4 bytes | Atomic request; value `1` asks SDL3 helper to regrab, helper clears it |
-| Last error | 24 | 40 bytes | First helper error, NUL-padded UTF-8 |
+| Last error | 24 | 36 bytes | First helper error, NUL-padded UTF-8 |
+| Last input time | 60 | 4 bytes | Monotonic milliseconds when the latest key/mouse event entered the ring; `uint32` wrap |
 | Ring slots | 64 | 256 × 56 bytes | `SDL_Event` union |
 
 - **Path**: `/dev/shm/loom_doom_input_*` (unique suffix per session)
-- **Total size**: `64 + 256 × 56 = 14 464 bytes`
+- **Total size**: `64 + 256 × 56 = 14 400 bytes`
 - **Event size**: 56 bytes — matches `sizeof(SDL_Event)` on 64-bit Linux
 - **Writer in terminal mode**: `inputTranslator` goroutine in `input.go`
 - **Writer in capture mode**: `doom-capture` C process only (SGR mouse push suppressed)
@@ -138,8 +140,9 @@ The SDL3 surface is borderless and transparent, positioned and sized to display 
 entering fullscreen state. Untinted pixels are zero RGBA; set `LOOM_DOOM_CAPTURE_TINT=1` for a
 faint magenta tint with premultiplied alpha. It re-presents after expose and resize events, and
 forwards keys, relative motion, buttons, and wheel events through the existing input ring. Press
-`F12` or move focus away to release and hide the surface; focus the terminal and press `m` to
-regrab. `Ctrl+Q` or `F10` in the grabber quits the session. The SDL2 fallback keeps its small
+`Ctrl+G` or move focus away to release and hide the surface. `F12` toggles the HUD through the
+SHM status word; the helper consumes both keys so Doom never receives them. Focus the terminal
+and press `m` to regrab. `Ctrl+Q` or `F10` in the grabber quits the session. The SDL2 fallback keeps its small
 visible window and existing controls.
 
 Wayland findings: SDL2 surface alpha was treated as opaque, and GNOME also made an SDL3 window
@@ -156,9 +159,11 @@ Key behaviors:
 | `SDL_MOUSEMOTION` | Written as `SDL_MOUSEMOTION` with `xrel`/`yrel` |
 | `SDL_MOUSEBUTTONDOWN/UP` | Written verbatim to SHM ring |
 | `SDL_WINDOWEVENT_FOCUS_LOST` | SDL2 releases held keys; SDL3 releases the grab, stops relative mode, and hides its window |
-| SDL2 `Esc` or `M` key | Releases grab; cursor visible |
+| SDL2 `Esc` or `M` key | Toggles grab; cursor visible while released |
+| `F12` | Toggles HUD; consumed by helper |
+| `Ctrl+G` | Releases grab; consumed even if already released; plain `g` is forwarded |
 | SDL2 `F10` or `Ctrl-Q` | Calls `SDL_Quit()` and exits with code 0 |
-| SDL3 `F12` or `FOCUS_LOST` | Disables relative mode and hides the surface; helper stays available |
+| SDL3 `Ctrl+G` or `FOCUS_LOST` | Disables relative mode and hides the surface; helper stays available |
 | SDL3 `F10` or `Ctrl-Q` | Exits helper and cancels the session |
 | SDL3 TUI `m` | Sets the SHM regrab request; helper shows and sizes to display bounds again |
 
@@ -187,8 +192,10 @@ and embedded at build time, so end-users need no C toolchain.
 
 | Key | Effect |
 | :--- | :--- |
-| `Esc` | Release grab; cursor visible; press any key to re-grab |
+| `Esc` | Toggle grab; cursor visible while released |
 | `M` | Same as Esc — toggle |
+| `Ctrl+G` | Release grab; harmless and consumed while already released |
+| `F12` | Toggle HUD; never forwarded to Doom |
 | `F10` | Quit capture helper → session ends |
 | `Ctrl-Q` | Same as F10 |
 

@@ -39,6 +39,12 @@
 * **`internal/doom/input.go`**: Raw terminal keyboard and SGR mouse event translator that converts terminal stdin into SDL2 keyboard and mouse motion/button events.
 * **`internal/doom/shm.go`**: Reader for the atomic shared memory frame protocol.
 
+The rendered frame includes a compact HUD, toggled with **F12**. It reports grab state,
+FPS and frame time, recent frame times, input rates, measurable event-to-terminal latency,
+terminal size, and render/color modes. Its per-cell background samples the frame beneath it
+and dims that color. In capture mode, **F12** toggles the HUD while the grab surface has focus;
+**Ctrl+G** releases the grab. `m` requests another grab.
+
 ---
 
 ## 2. Frame Interception & IPC Protocol
@@ -104,6 +110,7 @@ Standard monospace terminal character cells have an approximate **$1:2$ width-to
 | **`c` / `C`** | Cycle color palette (`truecolor` $\rightarrow$ `gray256` $\rightarrow$ `gray16` $\rightarrow$ `mono`) | UI Overlay |
 | **`m` / `M`** | Toggle SGR mouse tracking capture | UI / Input |
 | **`i` / `I`** | Toggle bottom telemetry status bar | UI Overlay |
+| **`F12`** | Toggle top-left HUD | UI Overlay |
 | **`F10` / `q` / `Q`** | Quit session cleanly | Engine / CLI |
 | **`W` `A` `S` `D`** | Player movement (Forward / Strafe Left / Backward / Strafe Right) | Game Input |
 | **`Space`** | Use / Open door | Game Input |
@@ -133,15 +140,19 @@ Benefits over terminal mode:
 
 | Key | Function |
 | :--- | :--- |
-| SDL2 `Esc` / `M` | Release grab — cursor visible |
+| SDL2 `Esc` / `M` | Toggle grab — cursor visible while released |
+| `F12` | Toggle HUD; consumed by grabber |
+| `Ctrl+G` | Release grab; consumed; harmless when already released |
 | SDL2 `F10` / `Ctrl-Q` | Quit capture helper → session ends |
 
-In SDL3 capture mode, `F12` or losing window focus releases the grab, hides the surface, and stops
-relative mouse mode; press `m` in the terminal to request another grab. `Ctrl+Q` or `F10` in the
-grabber quits the whole Doom session. The `--debug` info bar reports the selected SDL backend and
+In SDL3 capture mode, losing window focus releases the grab and hides the surface; `Ctrl+G` does
+the same while consuming both key events (plain `g` still reaches Doom). `F12` toggles the HUD
+without forwarding the key to Doom. Press `m` in the terminal to request another grab. `Ctrl+Q`
+or `F10` in the grabber quits the whole Doom session. The `--debug` info bar reports the selected SDL backend and
 lists these controls. Wayland requires the pointer to stay over the surface for relative pointer
 lock; its fullscreen state and SDL2 surfaces did not composite alpha correctly. The shared input
-header uses byte 20 for the atomic regrab request; byte 24 begins the 40-byte last-error field.
+header uses byte 20 for the atomic regrab request, bytes 24–59 for the 36-byte last-error field,
+and byte 60 for the monotonic input timestamp. The status word's upper 24 bits count F12 HUD toggles.
 
 For full architecture, ABI, C helper internals, and Wayland/X11 notes see
 **[`docs/InputCapture.md`](InputCapture.md)**.

@@ -7,6 +7,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -79,7 +80,8 @@ type Renderer struct {
 	Scale   ScaleMode
 	Debug   bool
 	Capture *CaptureDiagnostics
-	keys    <-chan byte
+	keys    <-chan int
+	input   *inputQueue
 }
 
 type viewport struct {
@@ -288,7 +290,10 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 		_, err := io.WriteString(r.Out, mouseTracking(false))
 		result = errors.Join(result, err)
 	}()
-	state := renderState{mode: r.Mode, color: r.Color, scale: r.Scale, debug: r.Debug, info: r.Debug, capture: r.Capture, started: time.Now()}
+	state := renderState{mode: r.Mode, color: r.Color, scale: r.Scale, debug: r.Debug, info: r.Debug, capture: r.Capture, input: r.input, started: time.Now()}
+	if state.input != nil {
+		state.hudToggleSeen = state.input.hudToggleCount()
+	}
 	if state.mode == "" {
 		state.mode = RenderSix
 	}
@@ -314,6 +319,13 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 				}
 			}
 		case <-ticker.C:
+			if state.input != nil {
+				count := state.input.hudToggleCount()
+				if (count-state.hudToggleSeen)&1 != 0 {
+					state.hud = !state.hud
+				}
+				state.hudToggleSeen = count
+			}
 			frame, err := reader.ReadFrame()
 			if err != nil {
 				if err == ErrUninitialized || err == ErrTornFrame {
@@ -332,23 +344,36 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 			if err := drawRows(r.Out, screen, canvas, cols, rows); err != nil {
 				return err
 			}
-			state.recordFrame(time.Now())
+			flushed := time.Now()
+			state.recordFrame(flushed)
+			state.refreshInputMetrics(flushed)
 		}
 	}
 }
 
 type renderState struct {
-	mode              RenderMode
-	color             ColorMode
-	scale             ScaleMode
-	debug             bool
-	info              bool
-	hud               bool
-	mouse             bool
-	capture           *CaptureDiagnostics
-	measured          float64
-	started           time.Time
-	rendered, skipped uint64
+	mode                RenderMode
+	color               ColorMode
+	scale               ScaleMode
+	debug               bool
+	info                bool
+	hud                 bool
+	mouse               bool
+	capture             *CaptureDiagnostics
+	input               *inputQueue
+	measured            float64
+	started             time.Time
+	rendered, skipped   uint64
+	hudToggleSeen       uint32
+	frameTimes          []float64
+	frameMaxMS          float64
+	lastFlush           time.Time
+	keyRate, mouseRate  float64
+	lastKeys, lastMouse uint32
+	inputSampleAt       time.Time
+	lastInputTimestamp  uint32
+	latencies           []float64
+	latencyNow          float64
 }
 
 func (s renderState) scaleMode() ScaleMode {
@@ -363,6 +388,17 @@ func (s renderState) scaleMode() ScaleMode {
 }
 
 func (s *renderState) recordFrame(now time.Time) {
+	if !s.lastFlush.IsZero() {
+		ms := float64(now.Sub(s.lastFlush)) / float64(time.Millisecond)
+		s.frameTimes = append(s.frameTimes, ms)
+		if len(s.frameTimes) > 16 {
+			s.frameTimes = s.frameTimes[len(s.frameTimes)-16:]
+		}
+		if ms > s.frameMaxMS {
+			s.frameMaxMS = ms
+		}
+	}
+	s.lastFlush = now
 	s.rendered++
 	if elapsed := now.Sub(s.started).Seconds(); elapsed >= 1 {
 		s.measured = float64(s.rendered) / elapsed
@@ -370,9 +406,35 @@ func (s *renderState) recordFrame(now time.Time) {
 	}
 }
 
-func (s *renderState) handleKey(key byte) {
+func (s *renderState) refreshInputMetrics(now time.Time) {
+	if s.input == nil {
+		return
+	}
+	keys, mouse := s.input.inputCounters()
+	if !s.inputSampleAt.IsZero() {
+		seconds := now.Sub(s.inputSampleAt).Seconds()
+		if seconds > 0 {
+			s.keyRate = float64(uint32(keys-s.lastKeys)) / seconds
+			s.mouseRate = float64(uint32(mouse-s.lastMouse)) / seconds
+		}
+	}
+	s.inputSampleAt, s.lastKeys, s.lastMouse = now, keys, mouse
+	stamp := s.input.lastInputTimestamp()
+	if stamp != 0 && stamp != s.lastInputTimestamp {
+		if ms, ok := s.input.lastInputLatencyMS(); ok {
+			s.latencyNow = ms
+			s.latencies = append(s.latencies, ms)
+			if len(s.latencies) > 64 {
+				s.latencies = s.latencies[len(s.latencies)-64:]
+			}
+		}
+		s.lastInputTimestamp = stamp
+	}
+}
+
+func (s *renderState) handleKey(key int) {
 	switch key {
-	case 12: // F12 is translated to this private hotkey by the terminal parser.
+	case hudToggleKey:
 		s.hud = !s.hud
 	case 'c', 'C':
 		switch s.color {
@@ -504,18 +566,105 @@ func (s renderState) hudLines(frame Frame, cols, target, rows int) []string {
 	}
 	grab := "off / terminal input"
 	if s.capture != nil {
-		grab = s.capture.line()
+		grab = s.capture.hudGrabLine()
+	}
+	frameMS := 0.0
+	if len(s.frameTimes) > 0 {
+		frameMS = s.frameTimes[len(s.frameTimes)-1]
+	}
+	maxFrame := "--"
+	if s.frameMaxMS > 0 {
+		maxFrame = fmt.Sprintf("%.0f", s.frameMaxMS)
+	}
+	latNow, p95, latMax := "--", "--", "--"
+	if len(s.latencies) > 0 {
+		latNow, p95, latMax = fmt.Sprintf("%.1f", s.latencyNow), fmt.Sprintf("%.1f", percentile(s.latencies, .95)), fmt.Sprintf("%.1f", maxFloat(s.latencies))
 	}
 	lines := []string{
 		"GRAB  " + grab,
-		fmt.Sprintf("FPS   %.0f / %d", fps, target),
-		"FRAME ▂▃▄▅▆▇█▆▄▂  max -- ms",
-		"INPUT keys --/s  mouse --/s",
-		"LAT   -- ms",
+		fmt.Sprintf("FPS   %.0f / %d  %.1f ms", fps, target, frameMS),
+		fmt.Sprintf("FRAME %s  max %s ms", frameSparkline(s.frameTimes), maxFrame),
+		fmt.Sprintf("INPUT keys %.0f/s  mouse %.0f/s", s.keyRate, s.mouseRate),
+		fmt.Sprintf("LAT   %s ms  p95 %s  max %s", latNow, p95, latMax),
 		fmt.Sprintf("TERM  %dx%d  %s  %s", cols, rows, mode, color),
 		"F12 hud  ^G release  m grab  ^Q quit",
 	}
 	return lines
+}
+
+func frameSparkline(values []float64) string {
+	const blocks = "▁▂▃▄▅▆▇█"
+	levels := []rune(blocks)
+	if len(values) == 0 {
+		return "▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁"
+	}
+	out := make([]rune, 16)
+	start := max(0, len(values)-len(out))
+	maxValue := 0.0
+	for _, v := range values[start:] {
+		if v > maxValue {
+			maxValue = v
+		}
+	}
+	if maxValue < 1 {
+		maxValue = 1
+	}
+	for i := range out {
+		index := len(values) - len(out) + i
+		value := 0.0
+		if index >= 0 {
+			value = values[index]
+		}
+		level := min(len(levels)-1, int(value/maxValue*float64(len(levels)-1)))
+		out[i] = levels[level]
+	}
+	return string(out)
+}
+
+func hudForeground(row, col int, text string) string {
+	if row == 6 {
+		return "130;130;140"
+	}
+	if col < 5 {
+		switch row {
+		case 0:
+			return "120;200;255"
+		case 1, 2:
+			return "255;200;80"
+		case 3:
+			return "110;220;120"
+		case 4:
+			return "255;120;180"
+		case 5:
+			return "190;140;255"
+		}
+	}
+	for _, unit := range []string{" ms", "/s", "p95", " max", "24-bit"} {
+		if start := strings.Index(text, unit); start >= 0 && col >= start && col < start+len(unit) {
+			return "130;130;140"
+		}
+	}
+	return "235;235;235"
+}
+
+func percentile(values []float64, quantile float64) float64 {
+	if len(values) == 0 {
+		return 0
+	}
+	sorted := append([]float64(nil), values...)
+	sort.Float64s(sorted)
+	index := int(math.Ceil(float64(len(sorted))*quantile)) - 1
+	return sorted[max(0, min(index, len(sorted)-1))]
+}
+
+func maxFloat(values []float64) float64 {
+	maximum := 0.0
+	for _, value := range values {
+		if value > maximum {
+			maximum = value
+		}
+	}
+	return maximum
 }
 
 func drawHUD(canvas []string, frame Frame, cols, rows int, mode RenderMode, color ColorMode, lines []string, v viewport) []string {
@@ -540,7 +689,7 @@ func drawHUD(canvas []string, frame Frame, cols, rows int, mode RenderMode, colo
 	}
 	for row := 0; row < keep && top+row < len(canvas); row++ {
 		text := []rune(lines[row])
-		limit := min(len(text), min(cols-left, v.cols-1))
+		limit := min(len(text), min(40, min(cols-left, v.cols-1)))
 		original := canvas[top+row]
 		prefixEnd := ansiColumnOffset(original, left)
 		suffixStart := ansiColumnOffset(original, left+limit)
@@ -548,10 +697,7 @@ func drawHUD(canvas []string, frame Frame, cols, rows int, mode RenderMode, colo
 		b.WriteString("\x1b[0m")
 		for col := 0; col < limit; col++ {
 			br, bg, bb := hudBackground(frame, v, left+col-v.left, top+row-v.top, x, y, color)
-			fg := "235;235;235"
-			if col < 5 {
-				fg = "120;200;255"
-			}
+			fg := hudForeground(row, col, string(text))
 			fmt.Fprintf(&b, "\x1b[38;2;%s;48;2;%d;%d;%dm%c", fg, br, bg, bb, text[col])
 		}
 		b.WriteString("\x1b[0m")

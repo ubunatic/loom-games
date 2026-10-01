@@ -10,9 +10,11 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf8"
+	"unsafe"
 )
 
 func TestRenderRowsTrueColorAndFit(t *testing.T) {
@@ -39,7 +41,7 @@ func TestHotkeyModeCycleAndInfoToggle(t *testing.T) {
 	for _, keys := range []string{"rrriix", "RRRIIZ"} {
 		s := renderState{mode: RenderHalf}
 		for i, key := range []byte(keys) {
-			s.handleKey(key)
+			s.handleKey(int(key))
 			wantMode := []RenderMode{RenderQuad, RenderSix, RenderHalf, RenderHalf, RenderHalf, RenderHalf}[i]
 			if s.mode != wantMode || s.info != (i == 3) {
 				t.Fatalf("key %q: state %+v", key, s)
@@ -49,7 +51,7 @@ func TestHotkeyModeCycleAndInfoToggle(t *testing.T) {
 	// Verify hotkey cycle starting from default unspecified mode (six -> half -> quad -> six)
 	s := renderState{}
 	for i, key := range []byte("rrri") {
-		s.handleKey(key)
+		s.handleKey(int(key))
 		wantMode := []RenderMode{RenderHalf, RenderQuad, RenderSix, RenderSix}[i]
 		if s.mode != wantMode || s.info != (i == 3) {
 			t.Fatalf("key %q: state %+v", key, s)
@@ -63,33 +65,39 @@ func TestHUDTogglePaintsAndRestoresFrameCells(t *testing.T) {
 		frame.Pixels[i], frame.Pixels[i+1], frame.Pixels[i+2], frame.Pixels[i+3] = 100, 80, 60, 255
 	}
 	s := renderState{mode: RenderHalf}
-	base := s.frameRows(frame, 80, 24, 35, time.Unix(1, 0))
-	s.handleKey(12)
+	v := fitViewport(frame.Width, frame.Height, 80, 24, RenderHalf)
+	base := renderRows(frame, 80, 24, RenderHalf, v, ColorTrueColor)
+	s.handleKey(12) // Ctrl+L is an ordinary input key, not the HUD sentinel.
+	if s.hud {
+		t.Fatal("raw Ctrl+L byte toggled HUD")
+	}
+	s.handleKey(hudToggleKey)
 	if !s.hud {
 		t.Fatal("F12 did not enable HUD")
 	}
-	first := s.frameRows(frame, 80, 24, 35, time.Unix(1, 0))
+	first := drawHUD(renderRows(frame, 80, 24, RenderHalf, v, ColorTrueColor), frame, 80, 24, RenderHalf, ColorTrueColor, s.hudLines(frame, 80, 35, 24), v)
 	if !strings.Contains(strings.Join(first, "\n"), "GRAB") {
 		t.Fatal("HUD not drawn")
 	}
-	if !strings.Contains(first[1], "48;2;35;28;21") {
-		t.Fatalf("HUD background was not frame average dimmed by .35: %q", first[1])
+	hudRow := v.top + 1
+	if !strings.Contains(first[hudRow], "48;2;35;28;21") {
+		t.Fatalf("HUD background was not frame average dimmed by .35: %q", first[hudRow])
 	}
 	for i := range frame.Pixels {
 		if i%4 == 0 {
 			frame.Pixels[i] = 200
 		}
 	}
-	changed := s.frameRows(frame, 80, 24, 35, time.Unix(1, 0))
-	if changed[1] == first[1] {
+	changed := drawHUD(renderRows(frame, 80, 24, RenderHalf, v, ColorTrueColor), frame, 80, 24, RenderHalf, ColorTrueColor, s.hudLines(frame, 80, 35, 24), v)
+	if changed[hudRow] == first[hudRow] {
 		t.Fatal("HUD background was not refreshed with changed underlying frame")
 	}
-	s.handleKey(12)
+	s.handleKey(hudToggleKey)
 	if s.hud {
 		t.Fatal("F12 did not disable HUD")
 	}
-	off := s.frameRows(frame, 80, 24, 35, time.Unix(1, 0))
-	if strings.Contains(strings.Join(off, "\n"), "GRAB") || off[1] == changed[1] || off[1] == base[1] {
+	off := renderRows(frame, 80, 24, RenderHalf, v, ColorTrueColor)
+	if strings.Contains(strings.Join(off, "\n"), "GRAB") || off[hudRow] == changed[hudRow] || off[hudRow] == base[hudRow] {
 		t.Fatal("HUD toggle off did not restore the newly rendered underlying frame")
 	}
 }
@@ -116,7 +124,7 @@ func TestHUDSmallCanvasAndBackgroundRenderModes(t *testing.T) {
 			for i := range rows {
 				rows[i] = strings.Repeat("x", size[0])
 			}
-			rows = drawHUD(rows, frame, size[0], size[1], mode, ColorTrueColor, s.hudLines(frame, size[0], 35, size[1]), viewport{Width: 8, Height: 8, Cols: 4, Rows: 4})
+			rows = drawHUD(rows, frame, size[0], size[1], mode, ColorTrueColor, s.hudLines(frame, size[0], 35, size[1]), viewport{width: 8, height: 8, cols: 4, rows: 4})
 			if len(rows) > size[1] {
 				t.Fatalf("%s canvas %v overflowed height", mode, size)
 			}
@@ -125,6 +133,40 @@ func TestHUDSmallCanvasAndBackgroundRenderModes(t *testing.T) {
 					t.Fatalf("%s canvas %v overflowed width: %q", mode, size, row)
 				}
 			}
+		}
+	}
+}
+
+func TestHUDMetricsAndLabelColors(t *testing.T) {
+	start := time.Unix(100, 0)
+	s := renderState{started: start, input: &inputQueue{mapped: make([]byte, inputSHMSize)}, lastFlush: start}
+	s.recordFrame(start.Add(10 * time.Millisecond))
+	s.recordFrame(start.Add(42 * time.Millisecond))
+	if len(s.frameTimes) != 2 || s.frameMaxMS != 32 {
+		t.Fatalf("frame history=%v max=%.1f, want [10 32] and 32ms", s.frameTimes, s.frameMaxMS)
+	}
+	s.inputSampleAt = start
+	s.lastKeys, s.lastMouse = 2, 4
+	atomic.StoreUint32((*uint32)(unsafe.Pointer(&s.input.mapped[inputKeysOffset])), 8)
+	atomic.StoreUint32((*uint32)(unsafe.Pointer(&s.input.mapped[inputMouseOffset])), 24)
+	event := sdlEvent{}
+	event.put(0, 0x300)
+	if err := s.input.push(event); err != nil {
+		t.Fatal(err)
+	}
+	s.refreshInputMetrics(start.Add(2 * time.Second))
+	if s.keyRate != 3.5 || s.mouseRate != 10 || len(s.latencies) != 1 {
+		t.Fatalf("metrics keys=%.1f mouse=%.1f latency=%v", s.keyRate, s.mouseRate, s.latencies)
+	}
+	lines := s.hudLines(Frame{}, 100, 35, 30)
+	for _, want := range []string{"FRAME", "max 32 ms", "keys 4/s", "mouse 10/s", "p95", "TERM  100x30"} {
+		if !strings.Contains(strings.Join(lines, "\n"), want) {
+			t.Errorf("HUD metrics missing %q: %v", want, lines)
+		}
+	}
+	for row, want := range map[int]string{0: "120;200;255", 1: "255;200;80", 2: "255;200;80", 3: "110;220;120", 4: "255;120;180", 5: "190;140;255", 6: "130;130;140"} {
+		if got := hudForeground(row, 0, lines[row]); got != want {
+			t.Errorf("row %d label color=%q want %q", row, got, want)
 		}
 	}
 }
@@ -209,7 +251,7 @@ func TestCaptureRegrabHotkey(t *testing.T) {
 		t.Fatalf("m request = %d, want regrab request %d", got, captureRequestRegrab)
 	}
 	line := state.infoLine(Frame{Width: FrameWidth, Height: FrameHeight}, 200, 30, 35, time.Now())
-	if !strings.Contains(line, "[m] grab") || !strings.Contains(diagnostics.line(), "m grab | F12 release | Ctrl+Q/F10 quit") {
+	if !strings.Contains(line, "[m] grab") || !strings.Contains(diagnostics.line(), "m grab | F12 HUD | Ctrl+G release | Ctrl+Q/F10 quit") {
 		t.Fatalf("capture help/status omitted regrab hint: %q / %q", line, diagnostics.line())
 	}
 
@@ -229,15 +271,15 @@ func TestRenderControlToggles(t *testing.T) {
 		if s.scaleMode() != ScaleScaled {
 			t.Fatalf("initial scale = %v, want %v", s.scaleMode(), ScaleScaled)
 		}
-		s.handleKey(key)
+		s.handleKey(int(key))
 		if s.scaleMode() != ScaleFullWidth {
 			t.Fatalf("after 1 %c: scale = %v, want %v", key, s.scaleMode(), ScaleFullWidth)
 		}
-		s.handleKey(key)
+		s.handleKey(int(key))
 		if s.scaleMode() != ScaleSafe {
 			t.Fatalf("after 2 %c: scale = %v, want %v", key, s.scaleMode(), ScaleSafe)
 		}
-		s.handleKey(key)
+		s.handleKey(int(key))
 		if s.scaleMode() != ScaleScaled {
 			t.Fatalf("after 3 %c: scale = %v, want %v", key, s.scaleMode(), ScaleScaled)
 		}
@@ -246,15 +288,15 @@ func TestRenderControlToggles(t *testing.T) {
 		if s.scaleMode() != ScaleSafe {
 			t.Fatalf("initial scale = %v, want %v", s.scaleMode(), ScaleSafe)
 		}
-		s.handleKey(key)
+		s.handleKey(int(key))
 		if s.scaleMode() != ScaleScaled {
 			t.Fatalf("after 1 %c: scale = %v, want %v", key, s.scaleMode(), ScaleScaled)
 		}
-		s.handleKey(key)
+		s.handleKey(int(key))
 		if s.scaleMode() != ScaleFullWidth {
 			t.Fatalf("after 2 %c: scale = %v, want %v", key, s.scaleMode(), ScaleFullWidth)
 		}
-		s.handleKey(key)
+		s.handleKey(int(key))
 		if s.scaleMode() != ScaleSafe {
 			t.Fatalf("after 3 %c: scale = %v, want %v", key, s.scaleMode(), ScaleSafe)
 		}
@@ -262,18 +304,18 @@ func TestRenderControlToggles(t *testing.T) {
 	// Verify gameplay keys ('s', 'S', 'f', 'F') are not intercepted as UI commands.
 	s := renderState{}
 	for _, k := range []byte("sSfF") {
-		s.handleKey(k)
+		s.handleKey(int(k))
 		if s.scaleMode() != ScaleScaled || s.mode != "" || s.mouse {
 			t.Fatalf("gameplay key %c altered render state: %+v", k, s)
 		}
 	}
 	// Verify mouse toggle.
 	for _, k := range []byte{'m', 'M'} {
-		s.handleKey(k)
+		s.handleKey(int(k))
 		if !s.mouse {
 			t.Fatalf("mouse not enabled by %c", k)
 		}
-		s.handleKey(k)
+		s.handleKey(int(k))
 		if s.mouse {
 			t.Fatalf("mouse not disabled by %c", k)
 		}
@@ -450,7 +492,7 @@ func TestColorCycleAndKeyboard(t *testing.T) {
 	for _, key := range []byte{'c', 'C'} {
 		s := renderState{mode: RenderQuad}
 		for _, want := range []ColorMode{ColorGray256, ColorGray16, ColorMono, ColorTrueColor} {
-			s.handleKey(key)
+			s.handleKey(int(key))
 			if s.color != want || s.mode != RenderQuad {
 				t.Fatalf("cycle: %+v", s)
 			}
@@ -470,7 +512,7 @@ func TestColorCycleAndKeyboard(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	keys := make(chan byte, 2)
+	keys := make(chan int, 2)
 	if err := readKeys(ctx, int(reader.Fd()), keys, cancel); err != nil {
 		t.Fatal(err)
 	}

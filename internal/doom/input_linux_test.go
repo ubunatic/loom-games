@@ -28,7 +28,7 @@ func TestTerminalF12SequencesBecomeHUDHotkey(t *testing.T) {
 		}
 		translator := &inputTranslator{mode: "terminal", emit: func(sdlEvent) error { t.Fatal("F12 sequence forwarded to Doom"); return nil }}
 		ctx, cancel := context.WithCancel(context.Background())
-		keys := make(chan byte, 4)
+		keys := make(chan int, 4)
 		if _, err := writer.Write([]byte(seq + "q")); err != nil {
 			t.Fatal(err)
 		}
@@ -37,7 +37,7 @@ func TestTerminalF12SequencesBecomeHUDHotkey(t *testing.T) {
 		}
 		reader.Close()
 		writer.Close()
-		if len(keys) != 1 || <-keys != 12 {
+		if len(keys) != 1 || <-keys != hudToggleKey {
 			t.Fatalf("sequence %q produced keys %v, want HUD toggle", seq, keys)
 		}
 	}
@@ -394,7 +394,7 @@ func TestKeyboardRawKeysQuitAndRestore(t *testing.T) {
 			for _, want := range []byte("rRvVmMiIcC") {
 				select {
 				case got := <-keys:
-					if got != want {
+					if got != int(want) {
 						t.Fatalf("key = %q, want %q", got, want)
 					}
 				case <-time.After(time.Second):
@@ -634,7 +634,7 @@ func TestRendererPTYInfoAndTerminalCleanup(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 			defer cancel()
-			keys := make(chan byte, 2)
+			keys := make(chan int, 2)
 			keys <- 'i'
 			keys <- 'm'
 			done := make(chan error, 1)
@@ -799,7 +799,7 @@ func TestGameplayKeysPassCleanlyWithoutInterception(t *testing.T) {
 		}
 		select {
 		case k := <-keys:
-			if k != vKey {
+			if k != int(vKey) {
 				t.Fatalf("expected UI key %q, got %q", vKey, k)
 			}
 		case <-time.After(time.Second):

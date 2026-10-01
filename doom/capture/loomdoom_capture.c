@@ -142,7 +142,11 @@ _Static_assert(offsetof(SDL_SurfaceFormatPrefix, format) == 8, "SDL2 surface for
 #define STATUS_BACKEND_SDL3 32u
 #define STATUS_BACKEND_SDL2 64u
 #define STATUS_BACKEND_MASK (STATUS_BACKEND_SDL3 | STATUS_BACKEND_SDL2)
+#define STATUS_HUD_TOGGLE_SHIFT 8u
+#define STATUS_HUD_TOGGLE_MASK 0xffffff00u
 #define CAPTURE_REQUEST_REGRAB 1u
+#define INPUT_LAST_INPUT_OFFSET 60u
+#define INPUT_ERROR_SIZE 36u
 typedef struct {
     _Atomic uint32_t head, tail;
     unsigned char reserved[56];
@@ -151,6 +155,7 @@ typedef struct {
 _Static_assert(sizeof(input_ring) == INPUT_BYTES, "input ring ABI");
 _Static_assert(offsetof(input_ring, reserved) + 12 == 20, "capture request SHM offset");
 _Static_assert(offsetof(input_ring, reserved) + 16 == 24, "capture error SHM offset");
+_Static_assert(offsetof(input_ring, reserved) + 52 == INPUT_LAST_INPUT_OFFSET, "last input timestamp SHM offset");
 
 enum {
     SDL_INIT_VIDEO = 0x00000020u,
@@ -176,6 +181,7 @@ enum {
     SDL_WINDOWEVENT_ENTER = 10,
     SDL_WINDOWEVENT_LEAVE = 11,
     SDL_SCANCODE_M = 16,
+	SDL_SCANCODE_G = 10,
     SDL_SCANCODE_Q = 20,
     SDL_SCANCODE_ESCAPE = 41,
     SDL_SCANCODE_F10 = 67,
@@ -338,7 +344,7 @@ static int elapsed_ms(struct timespec start, struct timespec now) {
 
 static void set_status(input_ring *ring, uint32_t flags) {
     uint32_t current = atomic_load_explicit((_Atomic uint32_t *)(void *)(ring->reserved), memory_order_relaxed);
-    uint32_t persistent = current & (STATUS_ERROR | STATUS_BACKEND_MASK);
+    uint32_t persistent = current & (STATUS_ERROR | STATUS_BACKEND_MASK | STATUS_HUD_TOGGLE_MASK);
     atomic_store_explicit((_Atomic uint32_t *)(void *)(ring->reserved), flags | persistent, memory_order_release);
 }
 
@@ -347,8 +353,8 @@ static void set_capture_error(input_ring *ring, const char *message) {
     if (flags & STATUS_ERROR) return;
     if (!message || !*message) message = "unspecified SDL2 error";
     size_t len = strlen(message);
-    if (len > 40u) len = 40u;
-    memset(ring->reserved + 16, 0, 40u);
+    if (len > INPUT_ERROR_SIZE) len = INPUT_ERROR_SIZE;
+    memset(ring->reserved + 16, 0, INPUT_ERROR_SIZE);
     memcpy(ring->reserved + 16, message, len);
     atomic_fetch_or_explicit((_Atomic uint32_t *)(void *)(ring->reserved), STATUS_ERROR, memory_order_release);
 }
@@ -412,11 +418,23 @@ static int push_event(input_ring *ring, const SDL_Event *ev) {
     if (ev->type == 0x300u || ev->type == 0x301u) counter = (_Atomic uint32_t *)(void *)(ring->reserved + 4);
     if (ev->type >= 0x400u && ev->type <= 0x403u) counter = (_Atomic uint32_t *)(void *)(ring->reserved + 8);
     if (counter) atomic_fetch_add_explicit(counter, 1, memory_order_relaxed);
+    if (counter) {
+        struct timespec now;
+        if (clock_gettime(CLOCK_MONOTONIC, &now) == 0) {
+            uint32_t millis = (uint32_t)((uint64_t)now.tv_sec * 1000u + (uint64_t)now.tv_nsec / 1000000u);
+            atomic_store_explicit((_Atomic uint32_t *)(void *)((unsigned char *)ring + INPUT_LAST_INPUT_OFFSET), millis, memory_order_release);
+        }
+    }
     return 1;
+}
+
+static void toggle_hud(input_ring *ring) {
+    atomic_fetch_add_explicit((_Atomic uint32_t *)(void *)(ring->reserved), 1u << STATUS_HUD_TOGGLE_SHIFT, memory_order_release);
 }
 
 static uint8_t held_scancodes[512];
 static uint32_t held_key_symbols[512];
+static int ctrl_g_consumed;
 
 static void release_held_keys(input_ring *ring) {
     for (int sc = 0; sc < 512; sc++) {
@@ -793,15 +811,28 @@ static int run_sdl3_capture(input_ring *ring, void *sdl, int test_mode) {
                 }
                 if (scancode == SDL_SCANCODE_F12) {
                     if (event.type == SDL3_EVENT_KEY_DOWN) {
-                        release_held_keys(ring);
-                        if (!SetWindowRelativeMouseMode(window, false)) tracef("SDL3 F12 relative-mode error: %s", GetError());
-                        if (!HideWindow(window)) tracef("SDL3 F12 hide error: %s", GetError());
-                        relative_active = false;
-                        focused = false;
-                        grab_active = false;
-                        status &= ~(STATUS_GRAB_ACTIVE | STATUS_FOCUSED | STATUS_RELATIVE);
-                        set_status(ring, status);
-                        tracef("SDL3 capture released by=F12 window=hidden");
+                        toggle_hud(ring);
+                        tracef("SDL3 HUD toggle requested by=F12");
+                    }
+                    continue;
+                }
+                if (scancode == SDL_SCANCODE_G &&
+                    ((modifiers & 0x00c0) || ctrl_g_consumed)) {
+                    if (event.type == SDL3_EVENT_KEY_DOWN && (modifiers & 0x00c0)) {
+                        ctrl_g_consumed = 1;
+                        if (grab_active) {
+                            release_held_keys(ring);
+                            if (!SetWindowRelativeMouseMode(window, false)) tracef("SDL3 Ctrl+G relative-mode error: %s", GetError());
+                            if (!HideWindow(window)) tracef("SDL3 Ctrl+G hide error: %s", GetError());
+                            grab_active = false;
+                            relative_active = false;
+                            focused = false;
+                            status &= ~(STATUS_GRAB_ACTIVE | STATUS_FOCUSED | STATUS_RELATIVE);
+                            set_status(ring, status);
+                        }
+                        tracef("SDL3 capture released by=Ctrl+G");
+                    } else if (event.type == SDL3_EVENT_KEY_UP) {
+                        ctrl_g_consumed = 0;
                     }
                     continue;
                 }
@@ -1152,6 +1183,30 @@ int main(int argc, char **argv) {
                 memcpy(&scancode, ev.bytes + SDL_KEY_SCANCODE_OFFSET, sizeof(scancode));
                 uint16_t mods = 0;
                 memcpy(&mods, ev.bytes + SDL_KEY_MODIFIERS_OFFSET, sizeof(mods));
+
+                if (scancode == SDL_SCANCODE_F12) {
+                    if (ev.type == SDL_KEYDOWN) toggle_hud(ring);
+                    continue;
+                }
+                if (scancode == SDL_SCANCODE_G && ((mods & 0x00c0) || ctrl_g_consumed)) {
+                    if (ev.type == SDL_KEYDOWN && (mods & 0x00c0)) {
+                        ctrl_g_consumed = 1;
+                        if (grab_active) {
+                            release_held_keys(ring);
+                            set_relative_mouse_mode_fn(0);
+                            show_cursor_fn(SDL_ENABLE);
+                            if (set_window_grab_fn) set_window_grab_fn(win, 0);
+                            grab_active = 0;
+                            relative_active = 0;
+                            status &= ~(STATUS_GRAB_ACTIVE | STATUS_RELATIVE);
+                            set_status(ring, status);
+                        }
+                        tracef("SDL2 capture released by=Ctrl+G");
+                    } else if (ev.type == SDL_KEYUP) {
+                        ctrl_g_consumed = 0;
+                    }
+                    continue;
+                }
 
                 if (ev.type == SDL_KEYDOWN) {
                     if (scancode < 512) {

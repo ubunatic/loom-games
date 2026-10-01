@@ -61,6 +61,25 @@ func (d *CaptureDiagnostics) regrabEnabled() bool {
 	return flags&inputStatusBackendSDL3 != 0
 }
 
+func (d *CaptureDiagnostics) hudGrabLine() string {
+	flags, _, _, _ := d.queue.captureStatus()
+	backend := "starting"
+	switch flags & inputStatusBackendMask {
+	case inputStatusBackendSDL3:
+		backend = "SDL3"
+	case inputStatusBackendSDL2:
+		backend = "SDL2"
+	}
+	state, focus := "off", "no focus"
+	if flags&2 != 0 {
+		state = "on"
+	}
+	if flags&4 != 0 {
+		focus = "focus"
+	}
+	return fmt.Sprintf("● %s  %s  %s", state, backend, focus)
+}
+
 func (d *CaptureDiagnostics) line() string {
 	d.mu.RLock()
 	running, lastError := d.running, d.lastError
@@ -95,8 +114,10 @@ func (d *CaptureDiagnostics) line() string {
 		lastError = strings.ReplaceAll(strings.ReplaceAll(lastError, "\n", " "), "\r", " ")
 		line = fmt.Sprintf("capture: backend %s | error: %s | helper %s | keys %d | mouse %d", backend, lastError, helper, keys, mouse)
 	}
-	if d.regrabEnabled() {
-		line += " | m grab | F12 release | Ctrl+Q/F10 quit"
+	if backend == "SDL3" {
+		line += " | m grab | F12 HUD | Ctrl+G release | Ctrl+Q/F10 quit"
+	} else if backend == "SDL2" {
+		line += " | m toggle | F12 HUD | Ctrl+G release | Ctrl+Q/F10 quit"
 	}
 	return line
 }

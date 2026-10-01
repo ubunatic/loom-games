@@ -151,7 +151,7 @@ func TestCaptureSDL2ABIConstants(t *testing.T) {
 		"SDL3 final window position=%d,%d size=%dx%d",
 		"SDL3 startup focus loss ignored before first FOCUS_GAINED",
 		"SDL3 capture released by=FOCUS_LOST window=hidden",
-		"SDL3 capture released by=F12 window=hidden",
+		"SDL3 HUD toggle requested by=F12",
 		"quit-key-F10",
 		"quit-key-Ctrl-Q",
 		"SDL_SCANCODE_F12 = 69",
@@ -261,9 +261,9 @@ func TestCaptureRegrabRequestHeader(t *testing.T) {
 	if got := atomic.LoadUint32((*uint32)(unsafe.Pointer(&queue.mapped[inputRequestOffset]))); got != captureRequestRegrab {
 		t.Fatalf("capture request at SHM offset %d = %d, want %d", inputRequestOffset, got, captureRequestRegrab)
 	}
-	if inputStatusOffset != 8 || inputKeysOffset != 12 || inputMouseOffset != 16 || inputRequestOffset != 20 || inputErrorOffset != 24 || inputErrorSize != 40 {
-		t.Fatalf("input header ABI changed unexpectedly: status=%d keys=%d mouse=%d request=%d error=%d+%d",
-			inputStatusOffset, inputKeysOffset, inputMouseOffset, inputRequestOffset, inputErrorOffset, inputErrorSize)
+	if inputStatusOffset != 8 || inputKeysOffset != 12 || inputMouseOffset != 16 || inputRequestOffset != 20 || inputErrorOffset != 24 || inputErrorSize != 36 || inputLastInputOffset != 60 {
+		t.Fatalf("input header ABI changed unexpectedly: status=%d keys=%d mouse=%d request=%d error=%d+%d timestamp=%d",
+			inputStatusOffset, inputKeysOffset, inputMouseOffset, inputRequestOffset, inputErrorOffset, inputErrorSize, inputLastInputOffset)
 	}
 	source, err := os.ReadFile(filepath.Join("..", "..", "doom", "capture", "loomdoom_capture.c"))
 	if err != nil {
@@ -272,7 +272,17 @@ func TestCaptureRegrabRequestHeader(t *testing.T) {
 	for _, assertion := range []string{
 		"offsetof(input_ring, reserved) + 12 == 20",
 		"offsetof(input_ring, reserved) + 16 == 24",
-		"SDL3 F12 hide error",
+		"offsetof(input_ring, reserved) + 52 == INPUT_LAST_INPUT_OFFSET",
+		"scancode == SDL_SCANCODE_F12",
+		"scancode == SDL_SCANCODE_G &&",
+		"if (grab_active)",
+		"push_event(ring, &translated)",
+		"toggle_hud(ring)",
+		"SDL3 HUD toggle requested by=F12",
+		"SDL3 capture released by=Ctrl+G",
+		"SDL2 capture released by=Ctrl+G",
+		"STATUS_HUD_TOGGLE_MASK",
+		"INPUT_ERROR_SIZE",
 		"SDL3 regrab request received",
 		"SDL3 capture released by=",
 		"LOOM_DOOM_CAPTURE_TINT",
@@ -283,6 +293,27 @@ func TestCaptureRegrabRequestHeader(t *testing.T) {
 		if !strings.Contains(string(source), assertion) {
 			t.Errorf("capture helper is missing M8 invariant %q", assertion)
 		}
+	}
+}
+
+func TestCaptureHUDStatusCounterAndInputTimestamp(t *testing.T) {
+	queue := &inputQueue{mapped: make([]byte, inputSHMSize)}
+	status := (*uint32)(unsafe.Pointer(&queue.mapped[inputStatusOffset]))
+	atomic.StoreUint32(status, inputStatusBackendSDL3|7<<inputStatusHUDToggleShift)
+	if got := queue.hudToggleCount(); got != 7 {
+		t.Fatalf("HUD toggle counter = %d, want 7 from upper status bits", got)
+	}
+	event := sdlEvent{}
+	event.put(0, 0x300)
+	if err := queue.push(event); err != nil {
+		t.Fatal(err)
+	}
+	keys, mouse := queue.inputCounters()
+	if keys != 1 || mouse != 0 || queue.lastInputTimestamp() == 0 {
+		t.Fatalf("input metrics keys=%d mouse=%d timestamp=%d", keys, mouse, queue.lastInputTimestamp())
+	}
+	if _, ok := queue.lastInputLatencyMS(); !ok {
+		t.Fatal("missing monotonic input latency timestamp")
 	}
 }
 

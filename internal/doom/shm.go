@@ -10,6 +10,8 @@ import (
 	"sync/atomic"
 	"syscall"
 	"unsafe"
+
+	"golang.org/x/sys/unix"
 )
 
 const (
@@ -27,15 +29,19 @@ const inputEventSize = 56
 const inputSHMSize = 64 + inputCapacity*inputEventSize
 
 const (
-	inputStatusOffset  = 8
-	inputKeysOffset    = 12
-	inputMouseOffset   = 16
-	inputRequestOffset = 20
-	inputErrorOffset   = 24
-	inputErrorSize     = 40
+	inputStatusOffset    = 8
+	inputKeysOffset      = 12
+	inputMouseOffset     = 16
+	inputRequestOffset   = 20
+	inputErrorOffset     = 24
+	inputErrorSize       = 36
+	inputLastInputOffset = 60
 )
 
 const captureRequestRegrab uint32 = 1
+
+const inputStatusHUDToggleShift = 8
+const inputStatusHUDToggleMask uint32 = 0xffffff00
 
 const (
 	inputStatusBackendSDL3 uint32 = 1 << 5
@@ -77,7 +83,47 @@ func (q *inputQueue) push(event sdlEvent) error {
 	offset := 64 + int(h%inputCapacity)*inputEventSize
 	copy(q.mapped[offset:offset+inputEventSize], event[:])
 	atomic.StoreUint32(head, h+1)
+	eventType := binary.LittleEndian.Uint32(event[:4])
+	if eventType == 0x300 || eventType == 0x301 || eventType >= 0x400 && eventType <= 0x403 {
+		var ts unix.Timespec
+		if unix.ClockGettime(unix.CLOCK_MONOTONIC, &ts) == nil {
+			millis := uint32(ts.Sec*1000 + ts.Nsec/1_000_000)
+			atomic.StoreUint32((*uint32)(unsafe.Pointer(&q.mapped[inputLastInputOffset])), millis)
+		}
+	}
+	if eventType == 0x300 || eventType == 0x301 {
+		atomic.AddUint32((*uint32)(unsafe.Pointer(&q.mapped[inputKeysOffset])), 1)
+	} else if eventType >= 0x400 && eventType <= 0x403 {
+		atomic.AddUint32((*uint32)(unsafe.Pointer(&q.mapped[inputMouseOffset])), 1)
+	}
 	return nil
+}
+
+func (q *inputQueue) hudToggleCount() uint32 {
+	flags := atomic.LoadUint32((*uint32)(unsafe.Pointer(&q.mapped[inputStatusOffset])))
+	return (flags & inputStatusHUDToggleMask) >> inputStatusHUDToggleShift
+}
+
+func (q *inputQueue) inputCounters() (uint32, uint32) {
+	return atomic.LoadUint32((*uint32)(unsafe.Pointer(&q.mapped[inputKeysOffset]))),
+		atomic.LoadUint32((*uint32)(unsafe.Pointer(&q.mapped[inputMouseOffset])))
+}
+
+func (q *inputQueue) lastInputTimestamp() uint32 {
+	return atomic.LoadUint32((*uint32)(unsafe.Pointer(&q.mapped[inputLastInputOffset])))
+}
+
+func (q *inputQueue) lastInputLatencyMS() (float64, bool) {
+	stamp := q.lastInputTimestamp()
+	if stamp == 0 {
+		return 0, false
+	}
+	var now unix.Timespec
+	if unix.ClockGettime(unix.CLOCK_MONOTONIC, &now) != nil {
+		return 0, false
+	}
+	millis := uint32(now.Sec*1000 + now.Nsec/1_000_000)
+	return float64(uint32(millis - stamp)), true
 }
 
 func (q *inputQueue) captureStatus() (flags, keys, mouse uint32, lastError string) {

@@ -129,6 +129,14 @@ written by the helper and flushed after each line so it can be inspected while c
 The capture surface uses an approximately 50% alpha magenta fill when its SDL pixel format has an
 alpha channel; otherwise the helper logs that format and tries `SDL_SetWindowOpacity(0.5)`.
 
+For the opt-in M5 focus/shrink canary, set `LOOM_DOOM_CAPTURE_SHRINK=1`. The helper creates a
+fullscreen-desktop window on the display under the pointer when SDL reports global pointer
+coordinates, waits up to two seconds for keyboard and mouse focus, then exits fullscreen, shrinks
+to 1×1, and re-presents. The SDL Wayland backend does not expose global pointer coordinates, so it
+falls back to the primary display and traces that choice. The timestamped trace records the phases,
+flags, and per-second mouse-motion event counts after shrinking. With the variable unset, capture
+keeps the normal 32×32 window behavior.
+
 Key behaviors:
 
 | Event | Action |

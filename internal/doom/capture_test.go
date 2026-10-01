@@ -93,11 +93,14 @@ func TestCaptureSDL2ABIConstants(t *testing.T) {
 	want := map[string]uint64{
 		"SDL_INIT_VIDEO": 0x20, "SDL_INIT_EVENTS": 0x4000,
 		"SDL_WINDOW_SHOWN": 0x4, "SDL_WINDOW_BORDERLESS": 0x10,
-		"SDL_WINDOW_INPUT_FOCUS": 0x200, "SDL_WINDOW_ALWAYS_ON_TOP": 0x8000,
+		"SDL_WINDOW_INPUT_FOCUS": 0x200, "SDL_WINDOW_MOUSE_FOCUS": 0x400,
+		"SDL_WINDOW_ALWAYS_ON_TOP": 0x8000,
+		"SDL_WINDOW_FULLSCREEN":    0x1, "SDL_WINDOW_FULLSCREEN_DESKTOP": 0x1001,
 		"SDL_QUIT": 0x100, "SDL_WINDOWEVENT": 0x200,
 		"SDL_KEYDOWN": 0x300, "SDL_KEYUP": 0x301,
 		"SDL_MOUSEMOTION": 0x400, "SDL_MOUSEBUTTONDOWN": 0x401,
 		"SDL_MOUSEBUTTONUP": 0x402, "SDL_MOUSEWHEEL": 0x403,
+		"SDL_WINDOWEVENT_ENTER": 10, "SDL_WINDOWEVENT_LEAVE": 11,
 		"SDL_WINDOWEVENT_FOCUS_GAINED": 12, "SDL_WINDOWEVENT_FOCUS_LOST": 13,
 		"SDL_SCANCODE_M": 16, "SDL_SCANCODE_Q": 20,
 		"SDL_SCANCODE_ESCAPE": 41, "SDL_SCANCODE_F10": 67,
@@ -117,6 +120,13 @@ func TestCaptureSDL2ABIConstants(t *testing.T) {
 		"surface method=SDL_MapRGBA color=magenta alpha=128 presented",
 		"method=SDL_SetWindowOpacity opacity=0.50",
 		"surface update error: %s",
+		"LOOM_DOOM_CAPTURE_SHRINK",
+		"phase=fullscreen focus_wait_started",
+		"phase=lock-ready",
+		"phase=timeout",
+		"phase=shrink complete window_flags",
+		"mouse_motion_count_per_second",
+		"SDL Wayland backend has no global pointer coordinates",
 	} {
 		if !strings.Contains(string(source), assertion) {
 			t.Errorf("capture helper is missing SDL2 ABI assertion %q", assertion)

@@ -66,3 +66,23 @@ requested; a focus-request failure is written to the ring error. Without `--debu
 with the error and runtime failures force the info bar on. `make test-q1` green.
 Review risk: Wayland compositors usually refuse programmatic focus; `SDL_SetWindowInputFocus` may report
 "not supported", and the user may have to click the surface once. Awaiting the user's live check.
+
+## 6. M3 — Find out why focus and events are never seen (probe first)
+User live check after M2 (GNOME, Wayland): no square visible, but a `doom-capture` entry appears in Alt-Tab.
+Status line stays `helper running | grab on | focus no | rel yes | keys 0 | mouse 0`; Doom does not react.
+
+Hypotheses to confirm or reject with evidence, not guesses (see docs/Canary.md):
+- H1: the window is never drawn. On Wayland a surface without a committed buffer stays unmapped/invisible
+  and cannot take focus. Fix would be filling and presenting the window surface (`SDL_GetWindowSurface`,
+  `SDL_FillRect`, `SDL_UpdateWindowSurface`) in a visible color.
+- H2: the helper mis-decodes events. It declares SDL constants and the `SDL_Event` layout by hand (dlsym, no
+  SDL headers); a wrong event type, window-event ID or offset would hide focus and key events even when the
+  window has focus. Check every constant/offset against SDL2 headers.
+- H3: SDL picks a backend (x11 via XWayland vs wayland) where grab/relative mode behaves differently.
+
+M3 tasks:
+- Add an opt-in trace (e.g. `LOOM_DOOM_CAPTURE_TRACE=<file>`) that logs the SDL video driver in use, window
+  flags after create/raise, and every raw event type (and window event ID) the helper receives.
+- Fix what the evidence shows (H1 is likely needed regardless), plus a unit/static check for H2 constants.
+- Live acceptance (user runs it): a clearly visible capture window; after it is focused (Alt-Tab or click),
+  `focus yes` and rising `keys`/`mouse` counters; Doom reacts. The trace file is the fallback evidence.

@@ -326,3 +326,6 @@ debug-only. Extend the render test.
 
 **M10c delivered (capture errors without --debug)**: commit `f0f8c56`. The capture line shows with `--debug`, or
 without it only when capture failed; render test extended. `make test-q1` green. Awaiting the final live check.
+
+**Final live check (user)**: lgtm, both with `--debug` (SDL3 default, invisible grab, F12/Alt-Tab release, `m`
+regrab, Ctrl+Q/F10 quit) and without (`i` bar has no capture line).

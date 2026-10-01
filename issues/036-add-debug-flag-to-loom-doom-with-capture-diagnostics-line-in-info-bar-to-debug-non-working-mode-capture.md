@@ -86,3 +86,9 @@ M3 tasks:
 - Fix what the evidence shows (H1 is likely needed regardless), plus a unit/static check for H2 constants.
 - Live acceptance (user runs it): a clearly visible capture window; after it is focused (Alt-Tab or click),
   `focus yes` and rising `keys`/`mouse` counters; Doom reacts. The trace file is the fallback evidence.
+
+**M3 delivered (probe + visible surface)**: commit `83c2905`. H1 confirmed in code: the window was created
+but no surface was ever presented; it now fills and presents a magenta 32x32 surface. H2 rejected: the
+hand-written SDL2 constants, event size and field offsets match upstream SDL2 headers (now pinned by a test
+and `_Static_assert`s). H3 open. Opt-in trace: `LOOM_DOOM_CAPTURE_TRACE=<file>` logs the video driver, window
+flags, surface presentation and raw events. `make test-q1` green. Awaiting the user's live check with trace.

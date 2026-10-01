@@ -116,3 +116,6 @@ Mockup: `docs/design/loom-doom-hud.ansi` (`cat` it in a 24-bit terminal). Top-le
 ### M5 Pre-Work / Required Refinements
 1. FRAME sparkline: fixed range 0 ms to 200 ms (user decision), values above 200 ms clamp to the top block,
    independent of the target FPS. Update the sparkline test (fixed series incl. 100 ms and a 250 ms spike).
+- M5 delivered (`4f4ecee`, sparkline range): fixed 0-200 ms range, clamped above. Quota run passed.
+- User final live check: ok. Follow-ups: 038 (see-through background), 039 (Ctrl+P .ansi screenshot), 040 (sextant
+  render speed).

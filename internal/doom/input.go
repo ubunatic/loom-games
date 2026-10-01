@@ -396,6 +396,16 @@ func (p *inputTranslator) toggleMouse() error {
 }
 
 func (p *inputTranslator) sequence(seq string, now time.Time) error {
+	// Common terminals encode F12 as CSI 24~; xterm modifiers append ;N.
+	if strings.HasPrefix(seq, "\x1b[") && strings.HasSuffix(seq, "~") {
+		parts := strings.Split(seq[2:len(seq)-1], ";")
+		if len(parts) >= 1 && parts[0] == "24" {
+			if p.shortcut != nil {
+				return p.shortcut(12)
+			}
+			return nil
+		}
+	}
 	if strings.HasPrefix(seq, "\x1b[?") && strings.HasSuffix(seq, "u") {
 		flags, err := strconv.Atoi(seq[3 : len(seq)-1])
 		if err == nil {

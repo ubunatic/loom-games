@@ -20,6 +20,29 @@ import (
 	"golang.org/x/term"
 )
 
+func TestTerminalF12SequencesBecomeHUDHotkey(t *testing.T) {
+	for _, seq := range []string{"\x1b[24~", "\x1b[24;2~", "\x1b[24;5~"} {
+		reader, writer, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		translator := &inputTranslator{mode: "terminal", emit: func(sdlEvent) error { t.Fatal("F12 sequence forwarded to Doom"); return nil }}
+		ctx, cancel := context.WithCancel(context.Background())
+		keys := make(chan byte, 4)
+		if _, err := writer.Write([]byte(seq + "q")); err != nil {
+			t.Fatal(err)
+		}
+		if err := readKeys(ctx, int(reader.Fd()), keys, cancel, translator); err != nil {
+			t.Fatal(err)
+		}
+		reader.Close()
+		writer.Close()
+		if len(keys) != 1 || <-keys != 12 {
+			t.Fatalf("sequence %q produced keys %v, want HUD toggle", seq, keys)
+		}
+	}
+}
+
 func TestInputKeyMappings(t *testing.T) {
 	for _, tc := range []struct{ code, scan, sym int }{
 		{'w', 26, 'w'}, {'a', 4, 'a'}, {'s', 22, 's'}, {'d', 7, 'd'},
@@ -178,15 +201,15 @@ func TestInputMouseResolutionScaling(t *testing.T) {
 		override  int
 		wantScale int
 	}{
-		{cols: 0, wantScale: 8},               // default fallback
-		{cols: 80, wantScale: 16},             // coarse grid -> higher sensitivity
-		{cols: 120, wantScale: 10},            // intermediate terminal size
-		{cols: 160, wantScale: 8},             // standard doom terminal resolution
+		{cols: 0, wantScale: 8},    // default fallback
+		{cols: 80, wantScale: 16},  // coarse grid -> higher sensitivity
+		{cols: 120, wantScale: 10}, // intermediate terminal size
+		{cols: 160, wantScale: 8},  // standard doom terminal resolution
 		{cols: 200, wantScale: 6},
 		{cols: 240, wantScale: 5},
-		{cols: 320, wantScale: 4},             // fine grid -> lower sensitivity
-		{cols: 500, wantScale: 4},             // clamped to minMouseScale (4)
-		{cols: 40, wantScale: 16},             // clamped to maxMouseScale (16)
+		{cols: 320, wantScale: 4},              // fine grid -> lower sensitivity
+		{cols: 500, wantScale: 4},              // clamped to minMouseScale (4)
+		{cols: 40, wantScale: 16},              // clamped to maxMouseScale (16)
 		{cols: 160, override: 6, wantScale: 6}, // explicit override
 	} {
 		p := inputTranslator{cols: tc.cols, mouseScale: tc.override}

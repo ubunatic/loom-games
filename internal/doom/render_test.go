@@ -57,6 +57,78 @@ func TestHotkeyModeCycleAndInfoToggle(t *testing.T) {
 	}
 }
 
+func TestHUDTogglePaintsAndRestoresFrameCells(t *testing.T) {
+	frame := Frame{Width: FrameWidth, Height: FrameHeight, Pixels: make([]byte, FrameWidth*FrameHeight*4)}
+	for i := 0; i < len(frame.Pixels); i += 4 {
+		frame.Pixels[i], frame.Pixels[i+1], frame.Pixels[i+2], frame.Pixels[i+3] = 100, 80, 60, 255
+	}
+	s := renderState{mode: RenderHalf}
+	base := s.frameRows(frame, 80, 24, 35, time.Unix(1, 0))
+	s.handleKey(12)
+	if !s.hud {
+		t.Fatal("F12 did not enable HUD")
+	}
+	first := s.frameRows(frame, 80, 24, 35, time.Unix(1, 0))
+	if !strings.Contains(strings.Join(first, "\n"), "GRAB") {
+		t.Fatal("HUD not drawn")
+	}
+	if !strings.Contains(first[1], "48;2;35;28;21") {
+		t.Fatalf("HUD background was not frame average dimmed by .35: %q", first[1])
+	}
+	for i := range frame.Pixels {
+		if i%4 == 0 {
+			frame.Pixels[i] = 200
+		}
+	}
+	changed := s.frameRows(frame, 80, 24, 35, time.Unix(1, 0))
+	if changed[1] == first[1] {
+		t.Fatal("HUD background was not refreshed with changed underlying frame")
+	}
+	s.handleKey(12)
+	if s.hud {
+		t.Fatal("F12 did not disable HUD")
+	}
+	off := s.frameRows(frame, 80, 24, 35, time.Unix(1, 0))
+	if strings.Contains(strings.Join(off, "\n"), "GRAB") || off[1] == changed[1] || off[1] == base[1] {
+		t.Fatal("HUD toggle off did not restore the newly rendered underlying frame")
+	}
+}
+
+func TestHUDSmallCanvasAndBackgroundRenderModes(t *testing.T) {
+	frame := Frame{Width: 8, Height: 8, Pixels: make([]byte, 8*8*4)}
+	for i := 0; i < len(frame.Pixels); i += 4 {
+		frame.Pixels[i], frame.Pixels[i+1], frame.Pixels[i+2], frame.Pixels[i+3] = 255, 255, 255, 255
+	}
+	for _, mode := range []RenderMode{RenderHalf, RenderQuad, RenderSix} {
+		x, y := 2, 3
+		if mode == RenderHalf {
+			x, y = 1, 2
+		} else if mode == RenderQuad {
+			x, y = 2, 2
+		}
+		r, g, b := hudBackground(frame, viewport{8, 8, 4, 4, 0, 0}, 0, 0, x, y, ColorTrueColor)
+		if r != 89 || g != 89 || b != 89 {
+			t.Fatalf("%s background = %d,%d,%d", mode, r, g, b)
+		}
+		s := renderState{mode: mode, hud: true}
+		for _, size := range [][2]int{{1, 1}, {3, 3}, {8, 4}} {
+			rows := make([]string, size[1])
+			for i := range rows {
+				rows[i] = strings.Repeat("x", size[0])
+			}
+			rows = drawHUD(rows, frame, size[0], size[1], mode, ColorTrueColor, s.hudLines(frame, size[0], 35, size[1]), viewport{Width: 8, Height: 8, Cols: 4, Rows: 4})
+			if len(rows) > size[1] {
+				t.Fatalf("%s canvas %v overflowed height", mode, size)
+			}
+			for _, row := range rows {
+				if len([]rune(stripColor(row))) > size[0] {
+					t.Fatalf("%s canvas %v overflowed width: %q", mode, size, row)
+				}
+			}
+		}
+	}
+}
+
 func TestCaptureDiagnosticsInfoLine(t *testing.T) {
 	queue := &inputQueue{mapped: make([]byte, inputSHMSize)}
 	diagnostics := &CaptureDiagnostics{queue: queue}

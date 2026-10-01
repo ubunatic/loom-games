@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"golang.org/x/term"
 	"ubunatic.com/cati/v1/core"
@@ -342,6 +343,7 @@ type renderState struct {
 	scale             ScaleMode
 	debug             bool
 	info              bool
+	hud               bool
 	mouse             bool
 	capture           *CaptureDiagnostics
 	measured          float64
@@ -370,6 +372,8 @@ func (s *renderState) recordFrame(now time.Time) {
 
 func (s *renderState) handleKey(key byte) {
 	switch key {
+	case 12: // F12 is translated to this private hotkey by the terminal parser.
+		s.hud = !s.hud
 	case 'c', 'C':
 		switch s.color {
 		case "", ColorTrueColor:
@@ -480,7 +484,149 @@ func (s renderState) frameRows(frame Frame, cols, height, target int, now time.T
 			canvas = append(canvas, "\x1b[0;38;2;230;230;230;48;2;35;45;60m"+line+strings.Repeat(" ", cols-loom.StringWidth(line))+"\x1b[0m")
 		}
 	}
+	if s.hud {
+		canvas = drawHUD(canvas, frame, cols, height, s.mode, s.color, s.hudLines(frame, cols, target, height), v)
+	}
 	return canvas
+}
+
+func (s renderState) hudLines(frame Frame, cols, target, rows int) []string {
+	mode, color := s.mode, s.color
+	if mode == "" {
+		mode = RenderSix
+	}
+	if color == "" {
+		color = ColorTrueColor
+	}
+	fps := s.measured
+	if fps == 0 && !s.started.IsZero() {
+		fps = float64(s.rendered) / max(time.Since(s.started).Seconds(), 0.001)
+	}
+	grab := "off / terminal input"
+	if s.capture != nil {
+		grab = s.capture.line()
+	}
+	lines := []string{
+		"GRAB  " + grab,
+		fmt.Sprintf("FPS   %.0f / %d", fps, target),
+		"FRAME ▂▃▄▅▆▇█▆▄▂  max -- ms",
+		"INPUT keys --/s  mouse --/s",
+		"LAT   -- ms",
+		fmt.Sprintf("TERM  %dx%d  %s  %s", cols, rows, mode, color),
+		"F12 hud  ^G release  m grab  ^Q quit",
+	}
+	return lines
+}
+
+func drawHUD(canvas []string, frame Frame, cols, rows int, mode RenderMode, color ColorMode, lines []string, v viewport) []string {
+	if cols <= 2 || rows <= 2 || len(canvas) == 0 || v.cols <= 2 || v.rows <= 1 {
+		return canvas
+	}
+	// Reserve a one-cell margin and retain the key row and the two status rows
+	// when a short terminal cannot show the full overlay.
+	left, top := v.left+1, v.top+1
+	keep := min(len(lines), min(rows-top, v.rows-1))
+	if keep > 0 && keep < 2 {
+		keep = 2
+	}
+	if keep > len(lines) {
+		keep = len(lines)
+	}
+	x, y := 2, 3
+	if mode == RenderHalf {
+		x, y = 1, 2
+	} else if mode == RenderQuad {
+		x, y = 2, 2
+	}
+	for row := 0; row < keep && top+row < len(canvas); row++ {
+		text := []rune(lines[row])
+		limit := min(len(text), min(cols-left, v.cols-1))
+		original := canvas[top+row]
+		prefixEnd := ansiColumnOffset(original, left)
+		suffixStart := ansiColumnOffset(original, left+limit)
+		var b strings.Builder
+		b.WriteString("\x1b[0m")
+		for col := 0; col < limit; col++ {
+			br, bg, bb := hudBackground(frame, v, left+col-v.left, top+row-v.top, x, y, color)
+			fg := "235;235;235"
+			if col < 5 {
+				fg = "120;200;255"
+			}
+			fmt.Fprintf(&b, "\x1b[38;2;%s;48;2;%d;%d;%dm%c", fg, br, bg, bb, text[col])
+		}
+		b.WriteString("\x1b[0m")
+		canvas[top+row] = original[:prefixEnd] + b.String() + original[suffixStart:]
+	}
+	return canvas
+}
+
+func ansiColumnOffset(row string, column int) int {
+	if column <= 0 {
+		return 0
+	}
+	seen, lastStyle := 0, -1
+	for i := 0; i < len(row); {
+		if row[i] == 0x1b && i+1 < len(row) && row[i+1] == '[' {
+			j := i + 2
+			for j < len(row) && (row[j] < 0x40 || row[j] > 0x7e) {
+				j++
+			}
+			if j < len(row) {
+				if lastStyle < 0 {
+					lastStyle = i
+				}
+				i = j + 1
+				continue
+			}
+		}
+		if seen == column {
+			if lastStyle >= 0 {
+				return lastStyle
+			}
+			return i
+		}
+		_, size := utf8.DecodeRuneInString(row[i:])
+		if size == 0 {
+			return len(row)
+		}
+		i += size
+		seen++
+		lastStyle = -1
+	}
+	return len(row)
+}
+
+func hudBackground(frame Frame, v viewport, col, row, sx, sy int, palette ColorMode) (byte, byte, byte) {
+	if frame.Width <= 0 || frame.Height <= 0 || len(frame.Pixels) < frame.Width*frame.Height*4 {
+		return 0, 0, 0
+	}
+	var sum [3]int
+	n := 0
+	for dy := 0; dy < sy; dy++ {
+		for dx := 0; dx < sx; dx++ {
+			px0 := float64(col*sx+dx) * float64(frame.Width) / float64(max(1, v.width))
+			py0 := float64(row*sy+dy) * float64(frame.Height) / float64(max(1, v.height))
+			px1 := float64(col*sx+dx+1) * float64(frame.Width) / float64(max(1, v.width))
+			py1 := float64(row*sy+dy+1) * float64(frame.Height) / float64(max(1, v.height))
+			for iy := int(py0); iy < min(frame.Height, int(math.Ceil(py1))); iy++ {
+				for ix := int(px0); ix < min(frame.Width, int(math.Ceil(px1))); ix++ {
+					p := frame.Pixels[(iy*frame.Width+ix)*4:]
+					for c := 0; c < 3; c++ {
+						sum[c] += int(p[c])
+					}
+					n++
+				}
+			}
+		}
+	}
+	for c := range sum {
+		sum[c] = int(float64(sum[c]) / float64(max(1, n)) * 0.35)
+	}
+	r, g, b := byte(sum[0]), byte(sum[1]), byte(sum[2])
+	if palette != ColorTrueColor && palette != "" {
+		r, g, b = paletteRGB(r, g, b, ColorGray256, 0, 0)
+	}
+	return r, g, b
 }
 
 // Keep the guide visible on ordinary terminals, leaving at least one image row.

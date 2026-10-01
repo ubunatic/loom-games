@@ -87,8 +87,8 @@ func TestHUDTogglePaintsAndRestoresFrameCells(t *testing.T) {
 		t.Fatal("HUD not drawn")
 	}
 	hudRow := v.top + 1
-	if !strings.Contains(first[hudRow], "48;2;35;28;21") {
-		t.Fatalf("HUD background was not frame average dimmed by .35: %q", first[hudRow])
+	if !strings.Contains(first[hudRow], "48;2;34;29;27") {
+		t.Fatalf("HUD background did not use the spec blend: %q", first[hudRow])
 	}
 	for i := range frame.Pixels {
 		if i%4 == 0 {
@@ -131,8 +131,8 @@ func TestHUDSmallCanvasAndBackgroundRenderModes(t *testing.T) {
 			x, y = 2, 2
 		}
 		r, g, b := hudBackground(frame, viewport{8, 8, 4, 4, 0, 0}, 0, 0, x, y, ColorTrueColor)
-		if r != 89 || g != 89 || b != 89 {
-			t.Fatalf("%s background = %d,%d,%d", mode, r, g, b)
+		if r != 73 || g != 73 || b != 76 {
+			t.Fatalf("%s background = %d,%d,%d, want panel-blended white", mode, r, g, b)
 		}
 		s := renderState{mode: mode, hud: true}
 		for _, size := range [][2]int{{1, 1}, {3, 3}, {8, 4}} {
@@ -148,6 +148,35 @@ func TestHUDSmallCanvasAndBackgroundRenderModes(t *testing.T) {
 				if len([]rune(stripColor(row))) > size[0] {
 					t.Fatalf("%s canvas %v overflowed width: %q", mode, size, row)
 				}
+			}
+		}
+	}
+}
+
+func TestHUDBackgroundBlendAcrossRenderAndColorModes(t *testing.T) {
+	frame := Frame{Width: 8, Height: 8, Pixels: make([]byte, 8*8*4)}
+	for i := 0; i < len(frame.Pixels); i += 4 {
+		frame.Pixels[i], frame.Pixels[i+1], frame.Pixels[i+2], frame.Pixels[i+3] = 100, 80, 60, 255
+	}
+	for _, mode := range []RenderMode{RenderHalf, RenderQuad, RenderSix} {
+		sx, sy := 2, 3
+		if mode == RenderHalf {
+			sx, sy = 1, 2
+		} else if mode == RenderQuad {
+			sx, sy = 2, 2
+		}
+		for _, tc := range []struct {
+			palette ColorMode
+			want    [3]byte
+		}{
+			{ColorTrueColor, [3]byte{34, 29, 27}},
+			{ColorGray256, [3]byte{30, 30, 30}},
+			{ColorGray16, [3]byte{30, 30, 30}},
+			{ColorMono, [3]byte{30, 30, 30}},
+		} {
+			r, g, b := hudBackground(frame, viewport{8, 8, 4, 4, 0, 0}, 0, 0, sx, sy, tc.palette)
+			if got := [3]byte{r, g, b}; got != tc.want {
+				t.Errorf("%s/%s background = %v, want %v", mode, tc.palette, got, tc.want)
 			}
 		}
 	}

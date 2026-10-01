@@ -42,7 +42,8 @@
 The rendered frame includes a compact HUD, toggled with **F12**. It reports grab state,
 FPS and frame time, recent frame times, input rates, measurable event-to-terminal latency,
 terminal size, and render/color modes. Its per-cell background samples the frame beneath it
-and dims that color. In capture mode, **F12** toggles the HUD while the grab surface has focus;
+and blends that dimmed color with the panel; tune the HUD look in `spec/doom.yaml`. In capture
+mode, **F12** toggles the HUD while the grab surface has focus;
 **Ctrl+G** releases the grab. `m` requests another grab.
 
 LAT is sampled once after each frame has been written and flushed to the terminal. It uses the

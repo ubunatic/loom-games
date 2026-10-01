@@ -72,3 +72,14 @@ func TestLoadSnakeSpec(t *testing.T) {
 		t.Errorf("missing symbol configuration: %+v", s.Symbols)
 	}
 }
+
+func TestLoadDoomSpec(t *testing.T) {
+	s, err := spec.LoadDoomSpec()
+	if err != nil {
+		t.Fatalf("LoadDoomSpec failed: %v", err)
+	}
+	b := s.HUD.Background
+	if b.Dim != 0.5 || b.Opacity != 0.5 || !reflect.DeepEqual(b.Panel, []int{18, 18, 24}) {
+		t.Fatalf("HUD background = %+v, want dim/opacity .5 and panel [18 18 24]", b)
+	}
+}

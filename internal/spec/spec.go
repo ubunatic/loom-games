@@ -16,6 +16,59 @@ var snakeYAML []byte
 //go:embed snake.schema.json
 var snakeSchemaJSON []byte
 
+//go:embed doom.yaml
+var doomYAML []byte
+
+//go:embed doom.schema.json
+var doomSchemaJSON []byte
+
+// DoomSpec holds the parsed configuration from spec/doom.yaml.
+type DoomSpec struct {
+	HUD struct {
+		Background struct {
+			Dim     float64 `yaml:"dim"`
+			Opacity float64 `yaml:"opacity"`
+			Panel   []int   `yaml:"panel"`
+		} `yaml:"background"`
+	} `yaml:"hud"`
+}
+
+// LoadDoomSpec loads and validates the embedded Doom specification.
+func LoadDoomSpec() (DoomSpec, error) {
+	var s DoomSpec
+	if err := validateDoomYAML(doomYAML); err != nil {
+		return s, fmt.Errorf("spec: validate doom.yaml: %w", err)
+	}
+	if err := yaml.Unmarshal(doomYAML, &s); err != nil {
+		return s, fmt.Errorf("spec: unmarshal doom.yaml: %w", err)
+	}
+	return s, nil
+}
+
+func validateDoomYAML(data []byte) error {
+	var instance any
+	if err := yaml.Unmarshal(data, &instance); err != nil {
+		return fmt.Errorf("unmarshal YAML: %w", err)
+	}
+	instanceJSON, err := json.Marshal(instance)
+	if err != nil {
+		return fmt.Errorf("convert YAML to JSON: %w", err)
+	}
+	var schema jsonschema.Schema
+	if err := json.Unmarshal(doomSchemaJSON, &schema); err != nil {
+		return fmt.Errorf("unmarshal schema: %w", err)
+	}
+	resolved, err := schema.Resolve(nil)
+	if err != nil {
+		return fmt.Errorf("resolve schema: %w", err)
+	}
+	var value any
+	if err := json.Unmarshal(instanceJSON, &value); err != nil {
+		return fmt.Errorf("decode JSON instance: %w", err)
+	}
+	return resolved.Validate(value)
+}
+
 // SnakeSpec holds the parsed configuration from spec/snake.yaml.
 type SnakeSpec struct {
 	Grid       Dimension `yaml:"grid"`

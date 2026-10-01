@@ -1,0 +1,6 @@
+# yaml-language-server: $schema=schemas/doom.schema.json
+hud:
+  background:
+    dim: 0.5
+    opacity: 0.5
+    panel: [18, 18, 24]

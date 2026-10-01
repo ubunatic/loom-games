@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/term"
+	"loom-games/internal/spec"
 	"ubunatic.com/cati/v1/core"
 	"ubunatic.com/cati/v1/halfblock"
 	"ubunatic.com/cati/v1/quadblock"
@@ -31,6 +32,14 @@ const (
 
 // ColorMode selects the framebuffer palette.
 type ColorMode string
+
+var doomSpec = func() spec.DoomSpec {
+	s, err := spec.LoadDoomSpec()
+	if err != nil {
+		panic(err)
+	}
+	return s
+}()
 
 const (
 	ColorTrueColor ColorMode = "truecolor"
@@ -757,7 +766,10 @@ func hudBackground(frame Frame, v viewport, col, row, sx, sy int, palette ColorM
 		}
 	}
 	for c := range sum {
-		sum[c] = int(float64(sum[c]) / float64(max(1, n)) * 0.35)
+		average := float64(sum[c]) / float64(max(1, n))
+		panel := float64(doomSpec.HUD.Background.Panel[c])
+		bg := doomSpec.HUD.Background.Opacity*panel + (1-doomSpec.HUD.Background.Opacity)*(average*doomSpec.HUD.Background.Dim)
+		sum[c] = int(math.Round(bg))
 	}
 	r, g, b := byte(sum[0]), byte(sum[1]), byte(sum[2])
 	if palette != ColorTrueColor && palette != "" {

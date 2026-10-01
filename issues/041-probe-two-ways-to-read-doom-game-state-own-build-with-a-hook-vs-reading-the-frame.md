@@ -71,3 +71,22 @@ The approach decides the design of all of these, so it is probed first (`docs/Ca
   intermission, title); results are labelled stand-ins and live accuracy is not measured. Error rate: 0/19. Three
   benchmark runs on Ryzen 5 PRO 5650U: 206,252 / 207,084 / 209,816 ns/frame (mean 207,717 ns, 0 allocations),
   about 0.73% of the 28.6 ms budget at 35 FPS. Quota run passed. Host/user can capture real frames during play.
+- M2 reviewed (`8324dc4`): code ok, but 0/19 on stand-ins is circular (fixtures built from the same patches the
+  matcher uses). Host real-frame check: hooked binary + `libloomdoom.so` shim run headless (SDL dummy video,
+  no window), 20 paired samples of `frame-dump` and the probe A state block during attract-mode demos. Result:
+  **0 of 18 in-game frames recognized** ("no status bar"). The captured frame is 320x200 but the picture is
+  squeezed to ~266 px wide with an empty band on the right, so all fixed positions miss. Cause is likely the
+  host run not using loom-doom's own chocolate-doom arguments/config (027/032 force a native full-width frame).
+
+### M3 Pre-Work / Required Refinements
+1. Ground-truth harness `probes/041/ground-truth.sh` (developer writes it, does not run it; the host runs it):
+   starts the hooked binary headless (`SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy`, DISPLAY/WAYLAND_DISPLAY unset,
+   `-nosound -nomusic`) with `LD_PRELOAD=libloomdoom.so` and exactly the arguments and config loom-doom passes
+   (reuse `internal/doom` runner code or document each flag), plays the attract demos, samples N frame/state pairs
+   (frame-dump PNG + read-state) and writes them to a gitignored dir; a Go command scores recognize() against the
+   state (health, ammo, status bar vs game_state) and prints per-field accuracy. Pairs one tic apart may differ;
+   report those separately instead of counting them as errors.
+2. Matching must survive Doom's palette flashes (damage red, pickup gold, radsuit green change all colors): match
+   on palette index or a tolerance, not exact RGBA, and say which in the report.
+3. Menu detection only checks the main-menu logo `M_DOOM`; note in the report which menus/screens it misses.
+4. Then M3 report as planned, with the real-frame numbers from the host's harness run, not the stand-ins.

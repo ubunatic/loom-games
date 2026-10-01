@@ -249,3 +249,9 @@ Milestone (still behind `LOOM_DOOM_CAPTURE_SDL3=1`; default path unchanged):
 - Live acceptance (user): `LOOM_DOOM_CAPTURE_SDL3=1 loom-doom --mode capture --debug`: nothing visible over the
   screen, keys and mouse work immediately without click or hover; F10 releases (other windows clickable again);
   `m` in the terminal grabs again.
+
+**M8 delivered (invisible fullscreen grab)**: commit `ac4702f`. Re-present on expose/resize, alpha-0 fill by
+default (`LOOM_DOOM_CAPTURE_TINT=1` for the tint), trace counter deltas fixed, fractional motion accumulated.
+F10/Ctrl+Q hides the SDL3 surface and stops relative mode; `m` in the TUI writes a regrab request into the new
+SHM header word at offset 20 (error text moved to 24..63, still inside the 64-byte header). `m` keeps its old
+TUI meaning outside the SDL3 capture path. `make test-q1` green.

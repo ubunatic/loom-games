@@ -416,7 +416,7 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 				}
 			}
 			canvas := state.frameRows(frame, cols, rows, fps, time.Now())
-			if err := drawRows(r.Out, screen, canvas, cols, rows); err != nil {
+			if err := drawRows(r.Out, screen, canvas, cols, rows, &state.lastRows); err != nil {
 				return err
 			}
 			flushed := time.Now()
@@ -427,6 +427,7 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 }
 
 type renderState struct {
+	lastRows            []string
 	mode                RenderMode
 	color               ColorMode
 	scale               ScaleMode
@@ -907,21 +908,38 @@ func (s renderState) infoLine(frame Frame, cols, rows, target int, now time.Time
 
 // RawScreen.Draw clears below the canvas using row len+1, which clamps to
 // the last row on a full-height terminal. Avoid erasing the status line there.
-func drawRows(out *os.File, screen *loom.RawScreen, rows []string, cols, height int) error {
-	if !term.IsTerminal(int(out.Fd())) {
+func drawRows(out *os.File, screen *loom.RawScreen, rows []string, cols, height int, lastRows *[]string) error {
+	if !term.IsTerminal(int(out.Fd())) && screen != nil {
 		return screen.Draw(rows)
 	}
+	var prev []string
+	if lastRows != nil {
+		prev = *lastRows
+	}
+	if len(prev) != len(rows) {
+		prev = nil
+	}
+	var buf strings.Builder
 	for i, row := range rows {
 		if i >= height {
 			break
 		}
-		if _, err := fmt.Fprintf(out, "\x1b[%d;1H\x1b[K%s", i+1, loom.ClipRow(row, cols)); err != nil {
+		if prev != nil && i < len(prev) && prev[i] == row {
+			continue
+		}
+		clipped := loom.ClipRow(row, cols)
+		fmt.Fprintf(&buf, "\x1b[%d;1H\x1b[K%s", i+1, clipped)
+	}
+	if len(rows) < height && (prev == nil || len(rows) != len(prev)) {
+		fmt.Fprintf(&buf, "\x1b[%d;1H\x1b[J", len(rows)+1)
+	}
+	if buf.Len() > 0 {
+		if _, err := io.WriteString(out, buf.String()); err != nil {
 			return err
 		}
 	}
-	if len(rows) < height {
-		_, err := fmt.Fprintf(out, "\x1b[%d;1H\x1b[J", len(rows)+1)
-		return err
+	if lastRows != nil {
+		*lastRows = append((*lastRows)[:0], rows...)
 	}
 	return nil
 }

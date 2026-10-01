@@ -228,3 +228,24 @@ ENTER_FULLSCREEN/RESIZED again at .562 with no re-present, so the visible buffer
 smaller than the window. Trace per-second counters stayed 0 while the info line counted input (counter bug in
 the SDL3 loop). M7 event names are correct per SDL3 headers (0x20c MOUSE_ENTER, 0x20e FOCUS_GAINED); M6's
 labels were off by one. User idea: use the invisible hover area as a deliberate "hidden grab area".
+
+## 11. M8 — Invisible fullscreen grab, release hides, `m` regrabs
+User chose option A: the whole screen is one invisible grab surface, so capture starts at once without a click.
+Pre-Work / Required Refinements (from M7):
+- Re-present the surface on every RESIZED / PIXEL_SIZE_CHANGED / EXPOSED (re-fetch `SDL_GetWindowSurface`, fill,
+  update), so the buffer always matches the fullscreen window size (HiDPI: 3072x1728 here). Trace each re-present
+  with its size.
+- Fix the trace per-second key/motion counters in the SDL3 loop (they stayed 0 while the ring counted input).
+- Accumulate the fractional remainder of SDL3 float relative motion so slow mouse movement is not lost.
+Milestone (still behind `LOOM_DOOM_CAPTURE_SDL3=1`; default path unchanged):
+- Fill with alpha 0 (fully invisible). Keep the faint magenta tint only when `LOOM_DOOM_CAPTURE_TINT=1` (debug aid).
+- Release (Ctrl+Q / F10, same as today) hides the window (`SDL_HideWindow`) and turns relative mode off, so other
+  apps get clicks again; status shows grab off. The helper keeps running.
+- Regrab: pressing `m` in the loom-doom TUI (terminal focused, capture released) asks the helper to show the
+  window again, go fullscreen, re-present and re-enable relative mode. Use a small request field in the existing
+  SHM header (document the offset next to status/keys/mouse/error, pin it in tests). If `m` already has a meaning
+  in the TUI, report it and pick a free key. Mention the key in the `--debug` info line and the help text.
+- Auto-regrab on terminal focus (DECSET 1004) is out of scope here (needs loom support); note it in docs as next.
+- Live acceptance (user): `LOOM_DOOM_CAPTURE_SDL3=1 loom-doom --mode capture --debug`: nothing visible over the
+  screen, keys and mouse work immediately without click or hover; F10 releases (other windows clickable again);
+  `m` in the terminal grabs again.

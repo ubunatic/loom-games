@@ -167,6 +167,12 @@ func fitViewport(width, height, cols, rows int, mode RenderMode) viewport {
 
 // scaleFrame area-averages source pixels and composites alpha over black.
 // Complete opaque cell blocks also keep partial bottom rows off terminal defaults.
+type subSpan struct {
+	start  int
+	end    int
+	wStart int
+}
+
 func scaleFrame(frame Frame, v viewport, mode RenderMode) *image.RGBA {
 	x, y := 2, 3
 	if mode == RenderHalf {
@@ -179,26 +185,78 @@ func scaleFrame(frame Frame, v viewport, mode RenderMode) *image.RGBA {
 		img.Pix[i] = 255
 	}
 	sx, sy := float64(frame.Width)/float64(v.width), float64(frame.Height)/float64(v.height)
+
+	const inv255 = 1.0 / 255.0
+
+	xSpans := make([]subSpan, v.width)
+	xWeights := make([]float64, 0, v.width+frame.Width)
+	for dx := 0; dx < v.width; dx++ {
+		x0, x1 := float64(dx)*sx, float64(dx+1)*sx
+		ixStart := int(x0)
+		ixEnd := min(frame.Width, int(math.Ceil(x1)))
+		xSpans[dx] = subSpan{
+			start:  ixStart,
+			end:    ixEnd,
+			wStart: len(xWeights),
+		}
+		invX := (1.0 / (x1 - x0)) * inv255
+		for ix := ixStart; ix < ixEnd; ix++ {
+			wx := (min(x1, float64(ix+1)) - max(x0, float64(ix))) * invX
+			xWeights = append(xWeights, wx)
+		}
+	}
+
+	ySpans := make([]subSpan, v.height)
+	yWeights := make([]float64, 0, v.height+frame.Height)
 	for dy := 0; dy < v.height; dy++ {
 		y0, y1 := float64(dy)*sy, float64(dy+1)*sy
+		iyStart := int(y0)
+		iyEnd := min(frame.Height, int(math.Ceil(y1)))
+		ySpans[dy] = subSpan{
+			start:  iyStart,
+			end:    iyEnd,
+			wStart: len(yWeights),
+		}
+		invY := 1.0 / (y1 - y0)
+		for iy := iyStart; iy < iyEnd; iy++ {
+			wy := (min(y1, float64(iy+1)) - max(y0, float64(iy))) * invY
+			yWeights = append(yWeights, wy)
+		}
+	}
+
+	for dy := 0; dy < v.height; dy++ {
+		yspan := ySpans[dy]
+		yWeightsSub := yWeights[yspan.wStart : yspan.wStart+(yspan.end-yspan.start)]
+		iyStart := yspan.start
+		rowOffset := dy * img.Stride
+
 		for dx := 0; dx < v.width; dx++ {
-			x0, x1 := float64(dx)*sx, float64(dx+1)*sx
-			var sum [3]float64
-			for iy := int(y0); iy < min(frame.Height, int(math.Ceil(y1))); iy++ {
-				wy := min(y1, float64(iy+1)) - max(y0, float64(iy))
-				for ix := int(x0); ix < min(frame.Width, int(math.Ceil(x1))); ix++ {
-					weight := wy * (min(x1, float64(ix+1)) - max(x0, float64(ix)))
-					p := frame.Pixels[(iy*frame.Width+ix)*4:]
-					for c := range sum {
-						sum[c] += float64(p[c]) * float64(p[3]) / 255 * weight
-					}
+			xspan := xSpans[dx]
+			xWeightsSub := xWeights[xspan.wStart : xspan.wStart+(xspan.end-xspan.start)]
+			ixStart := xspan.start
+
+			var sum0, sum1, sum2 float64
+
+			for i, wy := range yWeightsSub {
+				frameRowOffset := (iyStart + i) * frame.Width
+				for j, wx := range xWeightsSub {
+					weight := wy * wx
+					pIdx := (frameRowOffset + ixStart + j) * 4
+					p := frame.Pixels[pIdx : pIdx+4]
+
+					alphaWeight := float64(p[3]) * weight
+					sum0 += float64(p[0]) * alphaWeight
+					sum1 += float64(p[1]) * alphaWeight
+					sum2 += float64(p[2]) * alphaWeight
 				}
 			}
-			for c := range sum {
-				// Fractional sextant boundaries can put exact half ties just
-				// below .5; discard that floating-point noise before rounding.
-				img.Pix[dy*img.Stride+dx*4+c] = byte(math.Round(sum[c]/((x1-x0)*(y1-y0)) + 1e-9))
-			}
+
+			pixIdx := rowOffset + dx*4
+			// Fractional sextant boundaries can put exact half ties just
+			// below .5; discard that floating-point noise before rounding.
+			img.Pix[pixIdx+0] = byte(math.Round(sum0 + 1e-9))
+			img.Pix[pixIdx+1] = byte(math.Round(sum1 + 1e-9))
+			img.Pix[pixIdx+2] = byte(math.Round(sum2 + 1e-9))
 		}
 	}
 	return img

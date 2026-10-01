@@ -1,0 +1,21 @@
+# Docs Index
+
+## Project Docs (loom-games)
+
+| Doc | What it covers |
+|---|---|
+| [LoomDoom.md](LoomDoom.md) | loom-doom architecture: SHM frame protocol, renderer and scaling, color modes, hotkeys, HUD, IWADs, game-state limits |
+| [InputCapture.md](InputCapture.md) | `--mode capture`: SDL3 grab surface, input ring ABI, C helper lifecycle, Wayland/X11 notes |
+| [Roadmap.md](Roadmap.md) | Now / Next / Later / Shipped, linked to `issues/` |
+| [studies/SnakeV0Challenges.md](studies/SnakeV0Challenges.md) | Snake v0 retrospective |
+| [design/](design/) | Approved ANSI mockups (`cat` in a 24-bit terminal): loom-doom HUD, Snake screens (v0, v1) |
+| [data/](data/) | ANSI reference captures: Doom hotkeys, Snake settings |
+
+## Shared Practice Docs (managed by harnez, do not edit here)
+
+AgenticLoop.md, Bash.md, Canary.md, Git.md, Go.md, GoRelease.md, IssueTracking.md, Make.md, ManPages.md,
+Markdown.md, Search.md, Spec.md. Fixes to these belong in harnez.
+
+## Related
+- Issues: [../issues/README.md](../issues/README.md)
+- Specs: `../spec/` (`snake.yaml`, `doom.yaml`, schemas in `spec/schemas/`)

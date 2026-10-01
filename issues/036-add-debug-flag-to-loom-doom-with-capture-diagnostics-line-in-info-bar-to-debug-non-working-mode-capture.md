@@ -220,3 +220,11 @@ buttons and wheel into the SDL2-ABI ring (SDL3 layouts pinned with `_Static_asse
 SDL2 path (Ctrl+Q, F10). Host check: all SDL names in the embedded helper exist in the installed libraries.
 `make test-q1` green. Review note: SDL3 relative motion is float and is rounded per event to int; if slow mouse
 movement feels dead, accumulate the fractional remainder (candidate refinement).
+
+**M7 live result (user, GNOME Wayland, HiDPI)**: tint only in a small top-left-ish area (~20% screen width);
+the pointer is captured when it reaches ~40% width; keys/mouse work and info counters rise only after hovering
+into that area. Trace: ENTER_FULLSCREEN, size 3072x1728; surface presented once at .561, then HIDDEN/SHOWN/
+ENTER_FULLSCREEN/RESIZED again at .562 with no re-present, so the visible buffer (and input area) is stale and
+smaller than the window. Trace per-second counters stayed 0 while the info line counted input (counter bug in
+the SDL3 loop). M7 event names are correct per SDL3 headers (0x20c MOUSE_ENTER, 0x20e FOCUS_GAINED); M6's
+labels were off by one. User idea: use the invisible hover area as a deliberate "hidden grab area".

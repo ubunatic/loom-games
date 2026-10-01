@@ -3,13 +3,16 @@ package main
 import (
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 
 	"github.com/spf13/cobra"
 	"loom-games/internal/doom"
+	"loom-games/internal/spec"
 )
 
 func main() {
@@ -41,6 +44,16 @@ func execute(args []string, out io.Writer) error {
 		default:
 			return fmt.Errorf("invalid --color/--palette %q: expected truecolor, gray256, gray16, or mono", colorMode)
 		}
+		loaded, err := spec.LoadDoomSpec()
+		if err != nil {
+			return err
+		}
+		if wad != "" {
+			wad, err = doom.ResolveIWAD(wad, loaded.IWADs)
+			if err != nil {
+				return err
+			}
+		}
 		ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		runner := doom.Runner{Mode: mode, WAD: wad, Shim: shim, Stdout: os.Stderr, Stderr: os.Stderr}
@@ -59,7 +72,7 @@ func execute(args []string, out io.Writer) error {
 	root.Flags().StringVar(&scaleMode, "scale", string(doom.ScaleScaled), "viewport scaling: scaled, safe, or fullwidth")
 	root.Flags().StringVar(&colorMode, "color", string(doom.ColorTrueColor), "terminal palette: truecolor, gray256, gray16, or mono")
 	root.Flags().StringVar(&colorMode, "palette", string(doom.ColorTrueColor), "alias for --color")
-	root.Flags().StringVar(&wad, "wad", "", "IWAD file to load")
+	root.Flags().StringVar(&wad, "wad", "", "IWAD path or known name")
 	root.Flags().StringVar(&shim, "shim", "", "path to libloomdoom.so capture shim")
 	for _, completion := range []struct {
 		flag    string
@@ -70,8 +83,18 @@ func execute(args []string, out io.Writer) error {
 		{"scale", []string{"scaled\tProportionally scaled viewport", "safe\tFixed integer-scaled safe display", "fullwidth\tStretch horizontally to full terminal width"}},
 		{"color", []string{"truecolor\tFull RGB", "gray256\t256 luminance levels", "gray16\t16 grayscale shades", "mono\tDithered black and white"}},
 		{"palette", []string{"truecolor\tFull RGB", "gray256\t256 luminance levels", "gray16\t16 grayscale shades", "mono\tDithered black and white"}},
+		{"wad", nil},
 	} {
 		choices := completion.choices
+		if completion.flag == "wad" {
+			loaded, err := spec.LoadDoomSpec()
+			if err != nil {
+				return err
+			}
+			for _, entry := range loaded.IWADs {
+				choices = append(choices, entry.Name+"\tIWAD")
+			}
+		}
 		if err := root.RegisterFlagCompletionFunc(completion.flag, func(_ *cobra.Command, _ []string, prefix string) ([]string, cobra.ShellCompDirective) {
 			var matches []string
 			for _, choice := range choices {
@@ -79,13 +102,13 @@ func execute(args []string, out io.Writer) error {
 					matches = append(matches, choice)
 				}
 			}
+			if completion.flag == "wad" {
+				return matches, cobra.ShellCompDirectiveDefault
+			}
 			return matches, cobra.ShellCompDirectiveNoFileComp
 		}); err != nil {
 			return err
 		}
-	}
-	if err := root.MarkFlagFilename("wad", "wad", "WAD"); err != nil {
-		return err
 	}
 	if err := root.MarkFlagFilename("shim", "so"); err != nil {
 		return err
@@ -101,5 +124,41 @@ func execute(args []string, out io.Writer) error {
 	completionCmd.RunE = func(_ *cobra.Command, args []string) error {
 		return fmt.Errorf("unsupported completion shell %q: expected bash, zsh, fish, or powershell", args[0])
 	}
+	wadCmd := &cobra.Command{Use: "wad", Short: "Manage Doom IWAD files", Args: cobra.NoArgs}
+	wadCmd.AddCommand(&cobra.Command{Use: "fetch <name>", Short: "Download and verify a known IWAD", Args: cobra.ExactArgs(1), RunE: func(_ *cobra.Command, args []string) error {
+		loaded, err := spec.LoadDoomSpec()
+		if err != nil {
+			return err
+		}
+		for _, entry := range loaded.IWADs {
+			if entry.Name == args[0] {
+				dir := filepath.Join(os.Getenv("HOME"), ".local", "share", "games", "doom")
+				path, err := doom.FetchIWAD(entry, http.DefaultClient, dir)
+				if err != nil {
+					return err
+				}
+				_, err = fmt.Fprintln(out, path)
+				return err
+			}
+		}
+		return fmt.Errorf("unknown IWAD %q", args[0])
+	}}, &cobra.Command{Use: "list", Short: "List known IWADs and installed paths", Args: cobra.NoArgs, RunE: func(_ *cobra.Command, _ []string) error {
+		loaded, err := spec.LoadDoomSpec()
+		if err != nil {
+			return err
+		}
+		locations := doom.IWADLocations(loaded.IWADs)
+		for _, entry := range loaded.IWADs {
+			path, ok := locations[entry.Name]
+			if !ok {
+				path = "not installed (loom-doom wad fetch " + entry.Name + ")"
+			}
+			if _, err := fmt.Fprintf(out, "%s\t%s\t%s\n", entry.Name, entry.File, path); err != nil {
+				return err
+			}
+		}
+		return nil
+	}})
+	root.AddCommand(wadCmd)
 	return root.Execute()
 }

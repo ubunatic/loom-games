@@ -4,3 +4,14 @@ hud:
     dim: 0.8
     opacity: 0.2
     panel: [18, 18, 24]
+iwads:
+  - name: doom1
+    file: doom1.wad
+    sha1: 5b2e249b9c5133ec987b3ea77596381dc0d6bc1d
+    size: 4196020
+    url: https://archive.org/download/wadarchive/DATA/5b.zip/5b%2F2e249b9c5133ec987b3ea77596381dc0d6bc1d%2F5b2e249b9c5133ec987b3ea77596381dc0d6bc1d.wad.gz
+    gzip: true
+  - name: freedoom1
+    file: freedoom1.wad
+  - name: freedoom2
+    file: freedoom2.wad

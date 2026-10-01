@@ -121,8 +121,8 @@ func TestFlagValueCompletion(t *testing.T) {
 		{"color prefix", []string{"--color", "gray"}, []string{"gray256", "gray16"}, cobra.ShellCompDirectiveNoFileComp, true},
 		{"palette equals", []string{"--palette=mo"}, []string{"mono"}, cobra.ShellCompDirectiveNoFileComp, true},
 		{"color unknown", []string{"--color", "bad"}, nil, cobra.ShellCompDirectiveNoFileComp, true},
-		{"wad", []string{"--wad", ""}, []string{"wad", "WAD"}, cobra.ShellCompDirectiveFilterFileExt, false},
-		{"wad path", []string{"--wad", "maps/DO"}, []string{"wad", "WAD"}, cobra.ShellCompDirectiveFilterFileExt, false},
+		{"wad", []string{"--wad", ""}, []string{"doom1", "freedoom1", "freedoom2"}, cobra.ShellCompDirectiveDefault, true},
+		{"wad name prefix", []string{"--wad", "doom"}, []string{"doom1"}, cobra.ShellCompDirectiveDefault, true},
 		{"shim", []string{"--shim", ""}, []string{"so"}, cobra.ShellCompDirectiveFilterFileExt, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

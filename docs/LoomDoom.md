@@ -33,6 +33,7 @@
 
 ### Core Packages & Modules
 * **`cmd/loom-doom/`**: Cobra CLI entry point, flag completion (`bash`, `zsh`, `fish`, `powershell`), signal handling, and runtime configuration.
+* **IWAD selection**: `--wad` accepts a path or a spec-defined name (`doom1`, `freedoom1`, `freedoom2`). `loom-doom wad list` shows installed files; `loom-doom wad fetch <name>` downloads configured files and verifies size and SHA-1 before installing under `~/.local/share/games/doom`.
 * **`doom/shim/loomdoom_shim.c`**: C shared library (`libloomdoom.so`) loaded via `LD_PRELOAD` into Chocolate Doom. Intercepts `SDL_UpdateTexture`, `SDL_RenderPresent`, `SDL_PollEvent`, and `SDL_PeepEvents`.
 * **`internal/doom/runner.go`**: Process supervisor that launches `chocolate-doom` under `SDL_VIDEODRIVER=dummy`, creates temporary override configuration (`aspect_ratio_correct 0`, `novert 0`), and manages graceful teardown.
 * **`internal/doom/render.go`**: High-performance frame resampler and ANSI terminal renderer with half-block, quadrant, and sextant glyph modes, Bayer matrix dithering, and telemetry status bar.

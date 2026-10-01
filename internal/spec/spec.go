@@ -27,6 +27,17 @@ type DoomSpec struct {
 	HUD struct {
 		Background HUDBackgroundSpec `yaml:"background"`
 	} `yaml:"hud"`
+	IWADs []IWADSpec `yaml:"iwads"`
+}
+
+// IWADSpec describes an installable or system-provided Doom IWAD.
+type IWADSpec struct {
+	Name string `yaml:"name"`
+	File string `yaml:"file"`
+	SHA1 string `yaml:"sha1"`
+	Size int64  `yaml:"size"`
+	URL  string `yaml:"url"`
+	Gzip bool   `yaml:"gzip"`
 }
 
 // HUDBackgroundSpec controls frame dimming and panel blending behind HUD text.
@@ -44,6 +55,13 @@ func LoadDoomSpec() (DoomSpec, error) {
 	}
 	if err := yaml.Unmarshal(doomYAML, &s); err != nil {
 		return s, fmt.Errorf("spec: unmarshal doom.yaml: %w", err)
+	}
+	seen := map[string]bool{}
+	for _, entry := range s.IWADs {
+		if entry.Name == "" || entry.File == "" || seen[entry.Name] {
+			return s, fmt.Errorf("spec: invalid or duplicate IWAD name %q", entry.Name)
+		}
+		seen[entry.Name] = true
 	}
 	return s, nil
 }

@@ -67,22 +67,22 @@ func TestCaptureDiagnosticsInfoLine(t *testing.T) {
 	if len(rows) != 12 {
 		t.Fatalf("rendered rows = %d, want 12", len(rows))
 	}
-	if !strings.Contains(strings.Join(rows, "\n"), "capture: helper running") ||
+	if !strings.Contains(strings.Join(rows, "\n"), "capture: backend starting | helper running") ||
 		!strings.Contains(strings.Join(rows, "\n"), "keys 0 | mouse 0") {
 		t.Fatalf("missing zero-count capture diagnostics: %q", rows)
 	}
-	binary.LittleEndian.PutUint32(queue.mapped[inputStatusOffset:inputStatusOffset+4], 14)
+	binary.LittleEndian.PutUint32(queue.mapped[inputStatusOffset:inputStatusOffset+4], 14|inputStatusBackendSDL3)
 	binary.LittleEndian.PutUint32(queue.mapped[inputKeysOffset:inputKeysOffset+4], 7)
 	binary.LittleEndian.PutUint32(queue.mapped[inputMouseOffset:inputMouseOffset+4], 9)
 	line := diagnostics.line()
-	for _, part := range []string{"grab on", "focus yes", "rel yes", "keys 7", "mouse 9"} {
+	for _, part := range []string{"backend SDL3", "grab on", "focus yes", "rel yes", "keys 7", "mouse 9"} {
 		if !strings.Contains(line, part) {
 			t.Errorf("capture diagnostics %q missing %q", line, part)
 		}
 	}
 	diagnostics.markRunning(false, errors.New("capture surface exited before becoming ready: SDL_Init failed"))
 	line = diagnostics.line()
-	if !strings.Contains(line, "helper stopped") || !strings.Contains(line, "error: capture surface exited") {
+	if !strings.Contains(line, "backend SDL3") || !strings.Contains(line, "helper stopped") || !strings.Contains(line, "error: capture surface exited") {
 		t.Fatalf("failed helper not reported: %q", line)
 	}
 	state.info = false
@@ -94,7 +94,8 @@ func TestCaptureDiagnosticsInfoLine(t *testing.T) {
 
 func TestCaptureRegrabHotkey(t *testing.T) {
 	queue := &inputQueue{mapped: make([]byte, inputSHMSize)}
-	diagnostics := &CaptureDiagnostics{queue: queue, regrab: true}
+	binary.LittleEndian.PutUint32(queue.mapped[inputStatusOffset:inputStatusOffset+4], inputStatusBackendSDL3)
+	diagnostics := &CaptureDiagnostics{queue: queue}
 	state := renderState{capture: diagnostics}
 	state.handleKey('m')
 	if state.mouse {
@@ -108,10 +109,12 @@ func TestCaptureRegrabHotkey(t *testing.T) {
 		t.Fatalf("capture help/status omitted regrab hint: %q / %q", line, diagnostics.line())
 	}
 
-	legacy := renderState{capture: &CaptureDiagnostics{queue: &inputQueue{mapped: make([]byte, inputSHMSize)}}}
+	legacyQueue := &inputQueue{mapped: make([]byte, inputSHMSize)}
+	binary.LittleEndian.PutUint32(legacyQueue.mapped[inputStatusOffset:inputStatusOffset+4], inputStatusBackendSDL2)
+	legacy := renderState{capture: &CaptureDiagnostics{queue: legacyQueue}}
 	legacy.handleKey('m')
-	if !legacy.mouse || strings.Contains(legacy.infoLine(Frame{}, 200, 30, 35, time.Now()), "[m] grab") {
-		t.Fatal("default capture m behavior changed without SDL3 opt-in")
+	if !legacy.mouse || strings.Contains(legacy.infoLine(Frame{}, 200, 30, 35, time.Now()), "[m] grab") || !strings.Contains(legacy.capture.line(), "backend SDL2") {
+		t.Fatal("SDL2 fallback diagnostics or m behavior changed")
 	}
 }
 

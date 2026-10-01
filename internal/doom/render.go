@@ -401,7 +401,7 @@ func (s *renderState) handleKey(key byte) {
 			s.scale = ScaleSafe
 		}
 	case 'm', 'M':
-		if s.capture != nil && s.capture.regrab {
+		if s.capture != nil && s.capture.regrabEnabled() {
 			s.capture.requestRegrab()
 		} else {
 			s.mouse = !s.mouse
@@ -532,7 +532,7 @@ func (s renderState) infoLine(frame Frame, cols, rows, target int, now time.Time
 		mouse = "captured"
 	}
 	mKey := "[m] mouse"
-	if s.capture != nil && s.capture.regrab {
+	if s.capture != nil && s.capture.regrabEnabled() {
 		mKey = "[m] grab"
 	}
 	return fmt.Sprintf("[%s | %s] %.1f/%d FPS | src: %dx%dpx | win: %s (%s) | term: %dx%d | used: %dx%d | %s | mouse: %s | [r] mode  [v] view  %s  [F10/q] quit  [i] info  [c] color",

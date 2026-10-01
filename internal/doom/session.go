@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"strings"
 	"time"
 
 	"golang.org/x/term"
@@ -50,13 +49,7 @@ func RunSession(ctx context.Context, runner Runner, renderer Renderer, fps int) 
 		defer func() { result = errors.Join(result, queue.close()) }()
 		runner.Env = append(runner.Env, "LOOM_DOOM_INPUT_SHM="+path, "LOOM_DOOM_INPUT_MODE="+mode)
 		if mode == "capture" {
-			captureRegrab := os.Getenv("LOOM_DOOM_CAPTURE_SDL3") == "1"
-			for _, entry := range runner.Env {
-				if key, value, ok := strings.Cut(entry, "="); ok && key == "LOOM_DOOM_CAPTURE_SDL3" {
-					captureRegrab = value == "1"
-				}
-			}
-			captureDiagnostics = &CaptureDiagnostics{queue: queue, regrab: captureRegrab}
+			captureDiagnostics = &CaptureDiagnostics{queue: queue}
 			renderer.Capture = captureDiagnostics
 			stopCapture, _, err := startGrabCaptureWithCmd(ctx, path, cancel, captureDiagnostics)
 			if err != nil {
@@ -74,8 +67,10 @@ func RunSession(ctx context.Context, runner Runner, renderer Renderer, fps int) 
 				cols, rows = w, h
 			}
 		}
-		translator = &inputTranslator{mode: mode, emit: queue.push, cols: cols, rows: rows,
-			captureRegrab: captureDiagnostics != nil && captureDiagnostics.regrab}
+		translator = &inputTranslator{mode: mode, emit: queue.push, cols: cols, rows: rows}
+		if captureDiagnostics != nil {
+			translator.captureRegrab = captureDiagnostics.regrabEnabled
+		}
 	}
 	keys, closeInput, err := openKeyboard(ctx, renderer.In, cancel, translator)
 	if err != nil {

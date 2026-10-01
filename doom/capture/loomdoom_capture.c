@@ -20,9 +20,6 @@ typedef struct SDL_Window SDL_Window;
 typedef int SDL_bool;
 typedef struct SDL_PixelFormat SDL_PixelFormat;
 typedef struct {
-    int x, y;
-} SDL_Point;
-typedef struct {
     uint32_t flags;
     SDL_PixelFormat *format;
 } SDL_SurfaceFormatPrefix;
@@ -134,7 +131,6 @@ _Static_assert(offsetof(SDL_WindowEventLayout, event) == 12, "SDL2 window event 
 _Static_assert(offsetof(SDL_KeyboardEventLayout, scancode) == 16, "SDL2 key scancode offset");
 _Static_assert(offsetof(SDL_KeyboardEventLayout, modifiers) == 24, "SDL2 key modifiers offset");
 _Static_assert(offsetof(SDL_SurfaceFormatPrefix, format) == 8, "SDL2 surface format offset");
-_Static_assert(sizeof(SDL_Point) == 8, "SDL2 point ABI size");
 
 #define INPUT_CAPACITY 256u
 #define INPUT_BYTES (64u + INPUT_CAPACITY * 56u)
@@ -143,6 +139,9 @@ _Static_assert(sizeof(SDL_Point) == 8, "SDL2 point ABI size");
 #define STATUS_FOCUSED 4u
 #define STATUS_RELATIVE 8u
 #define STATUS_ERROR 16u
+#define STATUS_BACKEND_SDL3 32u
+#define STATUS_BACKEND_SDL2 64u
+#define STATUS_BACKEND_MASK (STATUS_BACKEND_SDL3 | STATUS_BACKEND_SDL2)
 #define CAPTURE_REQUEST_REGRAB 1u
 typedef struct {
     _Atomic uint32_t head, tail;
@@ -160,9 +159,6 @@ enum {
     SDL_WINDOW_BORDERLESS = 0x00000010u,
     SDL_WINDOW_INPUT_FOCUS = 0x00000200u,
     SDL_WINDOW_ALWAYS_ON_TOP = 0x00008000u,
-    SDL_WINDOW_FULLSCREEN = 0x00000001u,
-    SDL_WINDOW_FULLSCREEN_DESKTOP = 0x00001001u,
-    SDL_WINDOW_MOUSE_FOCUS = 0x00000400u,
     SDL_WINDOWPOS_UNDEFINED = 0x1FFF0000,
     SDL_DISABLE = 0,
     SDL_ENABLE = 1,
@@ -237,12 +233,6 @@ typedef int (*sdl_pixel_format_enum_to_masks_fn)(uint32_t, int *, uint32_t *, ui
 typedef uint32_t (*sdl_map_rgba_fn)(const SDL_PixelFormat *, uint8_t, uint8_t, uint8_t, uint8_t);
 typedef int (*sdl_fill_rect_fn)(void *, const void *, uint32_t);
 typedef int (*sdl_update_window_surface_fn)(SDL_Window *);
-typedef int (*sdl_set_window_opacity_fn)(SDL_Window *, float);
-typedef uint32_t (*sdl_get_global_mouse_state_fn)(int *, int *);
-typedef int (*sdl_get_point_display_index_fn)(const SDL_Point *);
-typedef int (*sdl_set_window_fullscreen_fn)(SDL_Window *, uint32_t);
-typedef void (*sdl_set_window_size_fn)(SDL_Window *, int, int);
-
 static volatile sig_atomic_t g_running = 1;
 static volatile sig_atomic_t g_signal_received;
 static FILE *g_trace;
@@ -280,22 +270,6 @@ static void trace_event(const SDL_Event *ev) {
     }
 }
 
-static int apply_window_opacity(SDL_Window *win, sdl_set_window_opacity_fn set_opacity_fn,
-                                sdl_get_error_fn get_error_fn, const char *reason) {
-    if (!set_opacity_fn) {
-        tracef("opacity fallback method=SDL_SetWindowOpacity unavailable reason=%s", reason);
-        return -1;
-    }
-    if (set_opacity_fn(win, 0.5f) < 0) {
-        const char *error = get_error_fn ? get_error_fn() : "SDL_SetWindowOpacity failed";
-        tracef("opacity fallback method=SDL_SetWindowOpacity opacity=0.50 reason=%s error=%s",
-               reason, error);
-        return -1;
-    }
-    tracef("opacity fallback method=SDL_SetWindowOpacity opacity=0.50 reason=%s", reason);
-    return 0;
-}
-
 static int present_capture_surface(SDL_Window *win,
                                    sdl_get_window_surface_fn get_surface_fn,
                                    sdl_get_pixel_format_name_fn get_format_name_fn,
@@ -303,13 +277,11 @@ static int present_capture_surface(SDL_Window *win,
                                    sdl_map_rgba_fn map_rgba_fn,
                                    sdl_fill_rect_fn fill_rect_fn,
                                    sdl_update_window_surface_fn update_surface_fn,
-                                   sdl_set_window_opacity_fn set_opacity_fn,
                                    sdl_get_error_fn get_error_fn,
                                    input_ring *ring) {
     if (!get_surface_fn || !map_rgba_fn || !fill_rect_fn || !update_surface_fn) {
         set_capture_error(ring, "missing SDL2 window surface symbols");
         tracef("surface error: missing SDL2 window surface symbols");
-        apply_window_opacity(win, set_opacity_fn, get_error_fn, "surface symbols unavailable");
         return -1;
     }
 
@@ -318,7 +290,6 @@ static int present_capture_surface(SDL_Window *win,
         const char *error = get_error_fn ? get_error_fn() : "SDL_GetWindowSurface failed";
         set_capture_error(ring, error);
         tracef("surface error: %s", error);
-        apply_window_opacity(win, set_opacity_fn, get_error_fn, "SDL_GetWindowSurface failed");
         return -1;
     }
 
@@ -346,21 +317,16 @@ static int present_capture_surface(SDL_Window *win,
         const char *error = get_error_fn ? get_error_fn() : "SDL window surface update failed";
         set_capture_error(ring, error);
         tracef("surface fill error: %s", error);
-        apply_window_opacity(win, set_opacity_fn, get_error_fn, "SDL_FillRect failed");
         return -1;
     }
     if (update_surface_fn(win) < 0) {
         const char *error = get_error_fn ? get_error_fn() : "SDL_UpdateWindowSurface failed";
         set_capture_error(ring, error);
         tracef("surface update error: %s", error);
-        apply_window_opacity(win, set_opacity_fn, get_error_fn, "SDL_UpdateWindowSurface failed");
         return -1;
     }
 
     tracef("surface method=SDL_MapRGBA color=magenta alpha=128 presented");
-    if (!format_known || !alpha_mask) {
-        apply_window_opacity(win, set_opacity_fn, get_error_fn, "surface pixel format has no alpha channel");
-    }
     return 0;
 }
 
@@ -370,19 +336,10 @@ static int elapsed_ms(struct timespec start, struct timespec now) {
     return (int)(seconds * 1000 + nanoseconds / 1000000L);
 }
 
-static void trace_mouse_motion_rate(struct timespec *bucket, uint32_t *count) {
-    struct timespec now;
-    if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) return;
-    int interval = elapsed_ms(*bucket, now);
-    if (interval < 1000) return;
-    tracef("phase=shrink mouse_motion_count_per_second=%u interval_ms=%d", *count, interval);
-    *count = 0;
-    *bucket = now;
-}
-
 static void set_status(input_ring *ring, uint32_t flags) {
-	uint32_t error = atomic_load_explicit((_Atomic uint32_t *)(void *)(ring->reserved), memory_order_relaxed) & STATUS_ERROR;
-	atomic_store_explicit((_Atomic uint32_t *)(void *)(ring->reserved), flags | error, memory_order_release);
+    uint32_t current = atomic_load_explicit((_Atomic uint32_t *)(void *)(ring->reserved), memory_order_relaxed);
+    uint32_t persistent = current & (STATUS_ERROR | STATUS_BACKEND_MASK);
+    atomic_store_explicit((_Atomic uint32_t *)(void *)(ring->reserved), flags | persistent, memory_order_release);
 }
 
 static void set_capture_error(input_ring *ring, const char *message) {
@@ -595,7 +552,7 @@ static int sdl3_to_sdl2_event(const SDL3_Event *source, SDL_Event *target) {
     return 0;
 }
 
-static int run_sdl3_capture(input_ring *ring) {
+static int run_sdl3_capture(input_ring *ring, void *sdl, int test_mode) {
     typedef bool (*init_fn)(uint32_t);
     typedef void (*quit_fn)(void);
     typedef SDL_Window *(*create_window_fn)(const char *, int, int, uint64_t);
@@ -620,11 +577,6 @@ static int run_sdl3_capture(input_ring *ring) {
     typedef const char *(*string_fn)(void);
     typedef const char *(*format_name_fn)(uint32_t);
 
-    void *sdl = dlopen("libSDL3.so.0", RTLD_NOW | RTLD_LOCAL);
-    if (!sdl) {
-        tracef("SDL3 dlopen error: %s", dlerror());
-        return 1;
-    }
 #define SDL3_SYM(type, name) type name = (type)dlsym(sdl, "SDL_" #name)
     SDL3_SYM(init_fn, Init);
     SDL3_SYM(quit_fn, Quit);
@@ -743,8 +695,22 @@ static int run_sdl3_capture(input_ring *ring) {
                       (focused ? STATUS_FOCUSED : 0u) | (relative_active ? STATUS_RELATIVE : 0u);
     set_status(ring, status);
 
+    g_running = 1;
+    g_signal_received = 0;
     printf("READY\n");
     fflush(stdout);
+
+    if (test_mode) {
+        SDL_Event test_ev;
+        memset(&test_ev, 0, sizeof(test_ev));
+        test_ev.type = SDL_KEYDOWN;
+        uint32_t test_sc = SDL_SCANCODE_M;
+        memcpy(test_ev.bytes + 16, &test_sc, sizeof(test_sc));
+        held_scancodes[SDL_SCANCODE_M] = 1;
+        push_event(ring, &test_ev);
+        release_held_keys(ring);
+        g_running = 0;
+    }
 
     SDL3_Event event;
     struct timespec bucket;
@@ -754,8 +720,6 @@ static int run_sdl3_capture(input_ring *ring) {
     uint32_t last_key_count = atomic_load_explicit(key_counter, memory_order_relaxed);
     uint32_t last_mouse_count = atomic_load_explicit(mouse_counter, memory_order_relaxed);
     float motion_remainder_x = 0.0f, motion_remainder_y = 0.0f;
-    g_running = 1;
-    g_signal_received = 0;
     struct sigaction sa;
     memset(&sa, 0, sizeof(sa));
     sa.sa_handler = handle_signal;
@@ -996,13 +960,19 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    const char *sdl3_env = getenv("LOOM_DOOM_CAPTURE_SDL3");
-    if (sdl3_env && strcmp(sdl3_env, "1") == 0) {
-        int result = run_sdl3_capture(ring);
+    void *sdl3 = dlopen("libSDL3.so.0", RTLD_NOW | RTLD_LOCAL);
+    if (sdl3) {
+        set_status(ring, STATUS_BACKEND_SDL3);
+        tracef("capture backend=SDL3 selected library=libSDL3.so.0");
+        int result = run_sdl3_capture(ring, sdl3, test_mode);
         munmap(ring, INPUT_BYTES);
         if (g_trace) fclose(g_trace);
         return result;
     }
+    const char *sdl3_error = dlerror();
+    tracef("capture backend=SDL2 fallback=SDL3-unavailable error=%s",
+           sdl3_error ? sdl3_error : "libSDL3.so.0 unavailable");
+    set_status(ring, STATUS_BACKEND_SDL2);
 
     void *sdl = dlopen("libSDL2-2.0.so.0", RTLD_LAZY);
     if (!sdl) {
@@ -1039,15 +1009,7 @@ int main(int argc, char **argv) {
     sdl_fill_rect_fn fill_rect_fn = (sdl_fill_rect_fn)dlsym(sdl, "SDL_FillRect");
     sdl_update_window_surface_fn update_window_surface_fn =
         (sdl_update_window_surface_fn)dlsym(sdl, "SDL_UpdateWindowSurface");
-    sdl_set_window_opacity_fn set_window_opacity_fn =
-        (sdl_set_window_opacity_fn)dlsym(sdl, "SDL_SetWindowOpacity");
-    sdl_get_global_mouse_state_fn get_global_mouse_state_fn =
-        (sdl_get_global_mouse_state_fn)dlsym(sdl, "SDL_GetGlobalMouseState");
-    sdl_get_point_display_index_fn get_point_display_index_fn =
-        (sdl_get_point_display_index_fn)dlsym(sdl, "SDL_GetPointDisplayIndex");
-    sdl_set_window_fullscreen_fn set_window_fullscreen_fn =
-        (sdl_set_window_fullscreen_fn)dlsym(sdl, "SDL_SetWindowFullscreen");
-    sdl_set_window_size_fn set_window_size_fn = (sdl_set_window_size_fn)dlsym(sdl, "SDL_SetWindowSize");
+    tracef("capture backend=SDL2 selected fallback=libSDL3.so.0-unavailable");
 
     if (!init_fn || !quit_fn || !create_window_fn || !destroy_window_fn ||
         !show_cursor_fn || !set_relative_mouse_mode_fn || !poll_event_fn) {
@@ -1072,41 +1034,9 @@ int main(int argc, char **argv) {
     const char *video_driver = get_current_video_driver_fn ? get_current_video_driver_fn() : NULL;
     tracef("video_driver=%s", video_driver ? video_driver : "(unavailable)");
 
-    const char *shrink_env = getenv("LOOM_DOOM_CAPTURE_SHRINK");
-    int shrink_enabled = shrink_env && strcmp(shrink_env, "1") == 0;
-    int display_index = 0;
     int window_x = SDL_WINDOWPOS_UNDEFINED;
     int window_y = SDL_WINDOWPOS_UNDEFINED;
     uint32_t window_flags = SDL_WINDOW_SHOWN | SDL_WINDOW_BORDERLESS | SDL_WINDOW_ALWAYS_ON_TOP;
-    if (shrink_enabled) {
-        SDL_Point pointer = {0, 0};
-        uint32_t pointer_buttons = 0;
-        int wayland_global_pointer_unavailable = video_driver && strcmp(video_driver, "wayland") == 0;
-        int pointer_known = get_global_mouse_state_fn && get_point_display_index_fn &&
-                            !wayland_global_pointer_unavailable;
-        if (pointer_known) {
-            pointer_buttons = get_global_mouse_state_fn(&pointer.x, &pointer.y);
-            display_index = get_point_display_index_fn(&pointer);
-        }
-        if (display_index < 0) {
-            const char *error = get_error_fn ? get_error_fn() : "SDL_GetPointDisplayIndex failed";
-            tracef("phase=display-selection fallback=primary pointer=%d,%d error=%s",
-                   pointer.x, pointer.y, error);
-            display_index = 0;
-        } else if (!pointer_known) {
-            const char *reason = wayland_global_pointer_unavailable
-                                     ? "SDL Wayland backend has no global pointer coordinates"
-                                     : "global pointer API unavailable";
-            tracef("phase=display-selection fallback=primary reason=%s", reason);
-        } else {
-            tracef("phase=display-selection method=SDL_GetGlobalMouseState point=%d,%d buttons=0x%x display=%d",
-                   pointer.x, pointer.y, pointer_buttons, display_index);
-        }
-        window_x = SDL_WINDOWPOS_UNDEFINED | (display_index & 0xffff);
-        window_y = window_x;
-        window_flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
-        tracef("phase=fullscreen requested display=%d", display_index);
-    }
 
     SDL_Window *win = create_window_fn(
         "loom-doom capture surface",
@@ -1128,10 +1058,9 @@ int main(int argc, char **argv) {
 
     uint32_t created_flags = get_window_flags_fn ? get_window_flags_fn(win) : 0;
     tracef("window after create flags=0x%08x", created_flags);
-    if (shrink_enabled) tracef("phase=fullscreen window_flags=0x%08x", created_flags);
     present_capture_surface(win, get_window_surface_fn, get_format_name_fn, format_masks_fn,
                             map_rgba_fn, fill_rect_fn, update_window_surface_fn,
-                            set_window_opacity_fn, get_error_fn, ring);
+                            get_error_fn, ring);
 
     if (raise_window_fn) {
         raise_window_fn(win);
@@ -1155,19 +1084,6 @@ int main(int argc, char **argv) {
                       (focused ? STATUS_FOCUSED : 0u) | (relative_active ? STATUS_RELATIVE : 0u);
     if (!relative_active && get_error_fn) set_capture_error(ring, get_error_fn());
     set_status(ring, status);
-
-    uint32_t initial_window_flags = get_window_flags_fn ? get_window_flags_fn(win) : 0;
-    int window_focus_seen = (initial_window_flags & SDL_WINDOW_INPUT_FOCUS) != 0;
-    int window_mouse_enter_seen = (initial_window_flags & SDL_WINDOW_MOUSE_FOCUS) != 0;
-    int shrink_pending = shrink_enabled && !test_mode;
-    int shrink_done = 0;
-    uint32_t shrink_motion_count = 0;
-    struct timespec shrink_wait_started = {0, 0};
-    struct timespec shrink_motion_bucket = {0, 0};
-    if (shrink_pending) {
-        clock_gettime(CLOCK_MONOTONIC, &shrink_wait_started);
-        tracef("phase=fullscreen focus_wait_started window_flags=0x%08x", initial_window_flags);
-    }
 
     struct sigaction sa;
     memset(&sa, 0, sizeof(sa));
@@ -1194,72 +1110,11 @@ int main(int argc, char **argv) {
     }
 
     while (g_running) {
-        if (shrink_pending) {
-            struct timespec now;
-            clock_gettime(CLOCK_MONOTONIC, &now);
-            uint32_t flags = get_window_flags_fn ? get_window_flags_fn(win) : 0;
-            int flags_ready = (flags & SDL_WINDOW_INPUT_FOCUS) && (flags & SDL_WINDOW_MOUSE_FOCUS);
-            int events_ready = window_focus_seen && window_mouse_enter_seen;
-            int wait_elapsed = elapsed_ms(shrink_wait_started, now);
-            if (flags_ready || events_ready || wait_elapsed >= 2000) {
-                if (flags_ready || events_ready) {
-                    if (grab_active) {
-                        show_cursor_fn(SDL_DISABLE);
-                        relative_active = set_relative_mouse_mode_fn(1) == 0;
-                        if (relative_active) {
-                            status |= STATUS_RELATIVE;
-                            tracef("phase=lock-ready relative_mouse_mode=active");
-                        } else {
-                            status &= ~STATUS_RELATIVE;
-                            const char *error = get_error_fn ? get_error_fn() : "SDL_SetRelativeMouseMode failed";
-                            tracef("phase=lock-ready relative_mouse_mode=error error=%s", error);
-                        }
-                        set_status(ring, status);
-                    }
-                    tracef("phase=lock-ready elapsed_ms=%d window_flags=0x%08x source=%s",
-                           wait_elapsed, flags, flags_ready ? "flags" : "events");
-                } else {
-                    tracef("phase=timeout elapsed_ms=%d window_flags=0x%08x", wait_elapsed, flags);
-                }
-
-                tracef("phase=shrink start window_flags=0x%08x", flags);
-                if (set_window_fullscreen_fn) {
-                    if (set_window_fullscreen_fn(win, 0) < 0) {
-                        const char *error = get_error_fn ? get_error_fn() : "SDL_SetWindowFullscreen failed";
-                        tracef("phase=shrink leave-fullscreen error=%s", error);
-                    } else {
-                        tracef("phase=shrink leave-fullscreen ok");
-                    }
-                } else {
-                    tracef("phase=shrink leave-fullscreen error=SDL_SetWindowFullscreen unavailable");
-                }
-                flags = get_window_flags_fn ? get_window_flags_fn(win) : 0;
-                tracef("phase=shrink after-fullscreen window_flags=0x%08x", flags);
-
-                if (set_window_size_fn) {
-                    set_window_size_fn(win, 1, 1);
-                } else {
-                    tracef("phase=shrink resize error=SDL_SetWindowSize unavailable");
-                }
-                present_capture_surface(win, get_window_surface_fn, get_format_name_fn, format_masks_fn,
-                                        map_rgba_fn, fill_rect_fn, update_window_surface_fn,
-                                        set_window_opacity_fn, get_error_fn, ring);
-                flags = get_window_flags_fn ? get_window_flags_fn(win) : 0;
-                tracef("phase=shrink complete window_flags=0x%08x size=1x1", flags);
-                shrink_pending = 0;
-                shrink_done = 1;
-                clock_gettime(CLOCK_MONOTONIC, &shrink_motion_bucket);
-            }
-        }
-        if (shrink_done) trace_mouse_motion_rate(&shrink_motion_bucket, &shrink_motion_count);
-
         SDL_Event ev;
         int got_event = 0;
         while (poll_event_fn(&ev)) {
             got_event = 1;
             trace_event(&ev);
-            if (shrink_done && ev.type == SDL_MOUSEMOTION) shrink_motion_count++;
-            if (shrink_done) trace_mouse_motion_rate(&shrink_motion_bucket, &shrink_motion_count);
             if (ev.type == SDL_QUIT) {
                 g_running = 0;
                 break;
@@ -1267,10 +1122,6 @@ int main(int argc, char **argv) {
 
             if (ev.type == SDL_WINDOWEVENT) {
                 uint8_t event_id = ev.bytes[SDL_WINDOW_EVENT_ID_OFFSET];
-                if (event_id == SDL_WINDOWEVENT_FOCUS_GAINED) window_focus_seen = 1;
-                if (event_id == SDL_WINDOWEVENT_FOCUS_LOST) window_focus_seen = 0;
-                if (event_id == SDL_WINDOWEVENT_ENTER) window_mouse_enter_seen = 1;
-                if (event_id == SDL_WINDOWEVENT_LEAVE) window_mouse_enter_seen = 0;
                 if (event_id == SDL_WINDOWEVENT_FOCUS_LOST) {
                     /* Focus lost: release held keys and show cursor */
                     release_held_keys(ring);
@@ -1369,13 +1220,6 @@ int main(int argc, char **argv) {
         }
     }
 
-    if (shrink_done) {
-        struct timespec now;
-        if (clock_gettime(CLOCK_MONOTONIC, &now) == 0) {
-            tracef("phase=shrink mouse_motion_count_per_second=%u interval_ms=%d final=1",
-                   shrink_motion_count, elapsed_ms(shrink_motion_bucket, now));
-        }
-    }
     release_held_keys(ring);
     set_relative_mouse_mode_fn(0);
     set_status(ring, 0);

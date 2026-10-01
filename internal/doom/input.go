@@ -73,7 +73,8 @@ func readKeys(ctx context.Context, fd int, keys chan<- byte, cancel context.Canc
 			}
 			select {
 			case keys <- key:
-				if (translator.mode != "capture" || !translator.captureRegrab) && (key == 'm' || key == 'M') {
+				regrab := translator.captureRegrab != nil && translator.captureRegrab()
+				if (translator.mode != "capture" || !regrab) && (key == 'm' || key == 'M') {
 					return translator.toggleMouse()
 				}
 			default:
@@ -264,7 +265,7 @@ const (
 
 type inputTranslator struct {
 	mode          string
-	captureRegrab bool
+	captureRegrab func() bool
 	emit          func(sdlEvent) error
 	held          map[int]heldKey
 	mouse         bool

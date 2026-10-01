@@ -25,7 +25,6 @@ var embeddedCapture []byte
 // shared-ring status and event counters.
 type CaptureDiagnostics struct {
 	queue     *inputQueue
-	regrab    bool
 	mu        sync.RWMutex
 	running   bool
 	lastError string
@@ -52,9 +51,14 @@ func (d *CaptureDiagnostics) failed() bool {
 }
 
 func (d *CaptureDiagnostics) requestRegrab() {
-	if d.regrab {
+	if d.regrabEnabled() {
 		d.queue.requestCaptureRegrab()
 	}
+}
+
+func (d *CaptureDiagnostics) regrabEnabled() bool {
+	flags, _, _, _ := d.queue.captureStatus()
+	return flags&inputStatusBackendSDL3 != 0
 }
 
 func (d *CaptureDiagnostics) line() string {
@@ -62,6 +66,13 @@ func (d *CaptureDiagnostics) line() string {
 	running, lastError := d.running, d.lastError
 	d.mu.RUnlock()
 	flags, keys, mouse, helperError := d.queue.captureStatus()
+	backend := "starting"
+	switch flags & inputStatusBackendMask {
+	case inputStatusBackendSDL3:
+		backend = "SDL3"
+	case inputStatusBackendSDL2:
+		backend = "SDL2"
+	}
 	if helperError != "" {
 		lastError = helperError
 	}
@@ -79,12 +90,12 @@ func (d *CaptureDiagnostics) line() string {
 	if flags&8 != 0 {
 		relative = "yes"
 	}
-	line := fmt.Sprintf("capture: helper %s | grab %s | focus %s | rel %s | keys %d | mouse %d", helper, grab, focus, relative, keys, mouse)
+	line := fmt.Sprintf("capture: backend %s | helper %s | grab %s | focus %s | rel %s | keys %d | mouse %d", backend, helper, grab, focus, relative, keys, mouse)
 	if lastError != "" {
 		lastError = strings.ReplaceAll(strings.ReplaceAll(lastError, "\n", " "), "\r", " ")
-		line = fmt.Sprintf("capture: error: %s | helper %s | keys %d | mouse %d", lastError, helper, keys, mouse)
+		line = fmt.Sprintf("capture: backend %s | error: %s | helper %s | keys %d | mouse %d", backend, lastError, helper, keys, mouse)
 	}
-	if d.regrab {
+	if d.regrabEnabled() {
 		line += " | m grab | F12 release | Ctrl+Q/F10 quit"
 	}
 	return line

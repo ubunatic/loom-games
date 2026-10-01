@@ -120,37 +120,33 @@ Source: [`doom/capture/loomdoom_capture.c`](file:///home/uwe/projects/loom-games
 
 Built with: `gcc -O2 -Wall -Wextra -Werror -std=c11`
 
-SDL2 is loaded at runtime via `dlopen("libSDL2-2.0.so.0", RTLD_LAZY)` — no compile-time
-SDL2 dev headers required. Symbols are resolved with `dlsym` before `SDL_Init`.
+The helper first loads `libSDL3.so.0` at runtime and uses its transparent display-bounds
+capture surface. If SDL3 cannot be loaded, it falls back to `libSDL2-2.0.so.0` (or
+`libSDL2.so`) and uses the small visible SDL2 surface. Neither path needs SDL development
+headers at build time; symbols are resolved with `dlsym`.
 
 Set `LOOM_DOOM_CAPTURE_TRACE=/path/to/capture.log` to opt in to a helper trace. It records the
 selected SDL video driver, window flags after creation and raise, focus request errors, surface
 presentation errors, and each raw SDL event type (including window-event IDs). The trace is
 written by the helper and flushed after each line so it can be inspected while capture is running.
-The capture surface uses an approximately 50% alpha magenta fill when its SDL pixel format has an
-alpha channel; otherwise the helper logs that format and tries `SDL_SetWindowOpacity(0.5)`.
+`loom-doom --mode capture` automatically uses SDL3 when `libSDL3.so.0` loads, otherwise it
+uses the SDL2 fallback. The `--debug` info line reports the selected backend; the trace records
+the selection and, for SDL3, every window event, display-bounds geometry, focus/grab changes,
+errors, per-second ring counter deltas, and the final partial counter bucket.
 
-For the opt-in M5 focus/shrink canary, set `LOOM_DOOM_CAPTURE_SHRINK=1`. The helper creates a
-fullscreen-desktop window on the display under the pointer when SDL reports global pointer
-coordinates, waits up to two seconds for keyboard and mouse focus, then exits fullscreen, shrinks
-to 1×1, and re-presents. The SDL Wayland backend does not expose global pointer coordinates, so it
-falls back to the primary display and traces that choice. The timestamped trace records the phases,
-flags, and per-second mouse-motion event counts after shrinking. With the variable unset, capture
-keeps the normal 32×32 window behavior.
+The SDL3 surface is borderless and transparent, positioned and sized to display bounds without
+entering fullscreen state. Untinted pixels are zero RGBA; set `LOOM_DOOM_CAPTURE_TINT=1` for a
+faint magenta tint with premultiplied alpha. It re-presents after expose and resize events, and
+forwards keys, relative motion, buttons, and wheel events through the existing input ring. Press
+`F12` or move focus away to release and hide the surface; focus the terminal and press `m` to
+regrab. `Ctrl+Q` or `F10` in the grabber quits the session. The SDL2 fallback keeps its small
+visible window and existing controls.
 
-For the opt-in SDL3 capture path, run `LOOM_DOOM_CAPTURE_SDL3=1 loom-doom --mode capture`.
-This bypasses the normal SDL2 helper path and loads `libSDL3.so.0` directly. It creates a
-borderless transparent window positioned and sized to the display bounds without entering the
-fullscreen state. It presents a fully transparent surface by default, raises the window, and
-enables relative mouse mode. Set `LOOM_DOOM_CAPTURE_TINT=1` to show the faint magenta alpha `0x20`
-debug tint. SDL3 re-presents after expose, logical resize, and pixel-size resize events so the
-buffer tracks HiDPI fullscreen dimensions. Keyboard, relative motion, buttons, and wheel events are
-translated into the existing SDL2 event ABI and written to the shared input ring. F12 or focus loss
-releases the grab by disabling relative mode and hiding the window; press `m` in the terminal to
-regrab. Ctrl+Q or F10 in the helper quits the session. `LOOM_DOOM_CAPTURE_TRACE` records every SDL3
-window event by name, windowed-fullscreen positioning and final geometry, focus/grab
-changes, errors, per-second ring counter deltas, and the final partial counter bucket. Auto-regrab
-on terminal focus remains a future step. The default SDL2 behavior is unchanged.
+Wayland findings: SDL2 surface alpha was treated as opaque, and GNOME also made an SDL3 window
+opaque when it entered fullscreen state. SDL3 windowed-fullscreen with `SDL_WINDOW_TRANSPARENT`
+composites correctly. Its buffer requires premultiplied color channels; nonzero RGB with zero alpha
+produced a magenta glow. Wayland pointer lock only engages while the pointer is over the capture
+surface, so the display-bounds window must remain over the pointer while grabbed.
 
 Key behaviors:
 

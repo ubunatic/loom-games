@@ -37,6 +37,12 @@ const (
 
 const captureRequestRegrab uint32 = 1
 
+const (
+	inputStatusBackendSDL3 uint32 = 1 << 5
+	inputStatusBackendSDL2 uint32 = 1 << 6
+	inputStatusBackendMask        = inputStatusBackendSDL3 | inputStatusBackendSDL2
+)
+
 type inputQueue struct {
 	file   *os.File
 	mapped []byte

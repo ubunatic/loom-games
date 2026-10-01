@@ -93,10 +93,9 @@ func TestCaptureSDL2ABIConstants(t *testing.T) {
 	want := map[string]uint64{
 		"SDL_INIT_VIDEO": 0x20, "SDL_INIT_EVENTS": 0x4000,
 		"SDL_WINDOW_SHOWN": 0x4, "SDL_WINDOW_BORDERLESS": 0x10,
-		"SDL_WINDOW_INPUT_FOCUS": 0x200, "SDL_WINDOW_MOUSE_FOCUS": 0x400,
+		"SDL_WINDOW_INPUT_FOCUS":   0x200,
 		"SDL_WINDOW_ALWAYS_ON_TOP": 0x8000,
-		"SDL_WINDOW_FULLSCREEN":    0x1, "SDL_WINDOW_FULLSCREEN_DESKTOP": 0x1001,
-		"SDL_QUIT": 0x100, "SDL_WINDOWEVENT": 0x200,
+		"SDL_QUIT":                 0x100, "SDL_WINDOWEVENT": 0x200,
 		"SDL_KEYDOWN": 0x300, "SDL_KEYUP": 0x301,
 		"SDL_MOUSEMOTION": 0x400, "SDL_MOUSEBUTTONDOWN": 0x401,
 		"SDL_MOUSEBUTTONUP": 0x402, "SDL_MOUSEWHEEL": 0x403,
@@ -133,22 +132,16 @@ func TestCaptureSDL2ABIConstants(t *testing.T) {
 		"offsetof(SDL_KeyboardEventLayout, modifiers) == 24",
 		"surface format=%s code=0x%08x",
 		"surface method=SDL_MapRGBA color=magenta alpha=128 presented",
-		"method=SDL_SetWindowOpacity opacity=0.50",
 		"surface update error: %s",
-		"LOOM_DOOM_CAPTURE_SHRINK",
-		"phase=fullscreen focus_wait_started",
-		"phase=lock-ready",
-		"phase=timeout",
-		"phase=shrink complete window_flags",
-		"mouse_motion_count_per_second",
-		"SDL Wayland backend has no global pointer coordinates",
 		"sizeof(SDL3_Event) == 128",
 		"offsetof(SDL3_SurfaceFormatPrefix, format) == 4",
 		"offsetof(SDL3_SurfaceFormatPrefix, width) == 8",
 		"offsetof(SDL3_SurfaceFormatPrefix, height) == 12",
 		"offsetof(SDL3_KeyboardEventLayout, keycode) == 28",
-		"LOOM_DOOM_CAPTURE_SDL3",
 		"libSDL3.so.0",
+		"capture backend=SDL3 selected library=libSDL3.so.0",
+		"capture backend=SDL2 fallback=SDL3-unavailable error=%s",
+		"capture backend=SDL2 selected fallback=libSDL3.so.0-unavailable",
 		"SDL3 present reason=%s size=%dx%d format=%s alpha=0x%02x tint=%s",
 		"LOOM_DOOM_CAPTURE_TINT",
 		"SDL3 ring_events_per_second keys=%u mouse=%u",
@@ -188,6 +181,11 @@ func TestCaptureSDL2ABIConstants(t *testing.T) {
 	if strings.Contains(string(source), "SDL3_SYM(fullscreen_fn, SetWindowFullscreen)") ||
 		strings.Contains(string(source), "SDL3_WINDOW_FULLSCREEN =") {
 		t.Error("SDL3 capture must use windowed fullscreen without fullscreen state")
+	}
+	for _, retired := range []string{"LOOM_DOOM_CAPTURE_SHRINK", "SDL_SetWindowOpacity", "phase=shrink"} {
+		if strings.Contains(string(source), retired) {
+			t.Errorf("retired capture canary %q remains in helper", retired)
+		}
 	}
 }
 

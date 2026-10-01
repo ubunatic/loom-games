@@ -117,10 +117,10 @@ Standard monospace terminal character cells have an approximate **$1:2$ width-to
 ## 6. Capture Mode (`--mode capture`)
 
 `loom-doom --mode capture` replaces the terminal SGR/keyboard translator with an OS input capture
-surface (`doom-capture`) that captures raw keyboard and mouse events. The default helper uses a
-small visible borderless SDL2 window. With `LOOM_DOOM_CAPTURE_SDL3=1`, it instead uses a
-transparent, borderless SDL3 window positioned and sized to the display bounds without entering
-fullscreen state; `LOOM_DOOM_CAPTURE_TINT=1` enables a faint debug tint.
+surface (`doom-capture`) that captures raw keyboard and mouse events. It uses SDL3's transparent,
+borderless windowed-fullscreen surface positioned and sized to display bounds when `libSDL3.so.0`
+is available; otherwise it falls back to a small visible borderless SDL2 window. Untinted SDL3
+pixels are transparent black; `LOOM_DOOM_CAPTURE_TINT=1` enables a faint premultiplied magenta tint.
 
 Benefits over terminal mode:
 
@@ -138,7 +138,9 @@ Benefits over terminal mode:
 
 In SDL3 capture mode, `F12` or losing window focus releases the grab, hides the surface, and stops
 relative mouse mode; press `m` in the terminal to request another grab. `Ctrl+Q` or `F10` in the
-grabber quits the whole Doom session. The `--debug` info bar lists these controls. The shared input
+grabber quits the whole Doom session. The `--debug` info bar reports the selected SDL backend and
+lists these controls. Wayland requires the pointer to stay over the surface for relative pointer
+lock; its fullscreen state and SDL2 surfaces did not composite alpha correctly. The shared input
 header uses byte 20 for the atomic regrab request; byte 24 begins the 40-byte last-error field.
 
 For full architecture, ABI, C helper internals, and Wayland/X11 notes see

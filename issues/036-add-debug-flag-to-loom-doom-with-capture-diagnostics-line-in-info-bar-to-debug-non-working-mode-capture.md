@@ -112,3 +112,8 @@ User request: before trying a transparent fullscreen surface, make the magenta 3
 `SDL_MapRGBA`; the trace logs the surface pixel format and masks. If the format has no alpha channel, or a
 surface step fails, the helper falls back to `SDL_SetWindowOpacity(0.5)` and traces the method and any error.
 Size, position, focus and grab code unchanged. `make test-q1` green (display vars unset). Awaiting live check.
+
+**M4 live result (user, GNOME Wayland)**: square stays opaque. Trace: surface `SDL_PIXELFORMAT_ARGB8888`
+with alpha mask, magenta drawn at alpha 128 and presented, so the opacity fallback did not run. The compositor
+ignores the buffer alpha (SDL2's Wayland window surface is treated as opaque). A transparent fullscreen
+capture surface is therefore not viable on this path.

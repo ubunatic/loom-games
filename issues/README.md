@@ -41,3 +41,4 @@
 | 037 | [037-add-grabber-hud-overlay-to-loom-doom-toggled-with-f12-release-moves-to-ctrl-g.md](037-add-grabber-hud-overlay-to-loom-doom-toggled-with-f12-release-moves-to-ctrl-g.md) | Add grabber HUD overlay to loom-doom, toggled with F12, release moves to Ctrl+G | Open |
 | 038 | [038-make-the-loom-doom-hud-background-see-through.md](038-make-the-loom-doom-hud-background-see-through.md) | Make the loom-doom HUD background see-through | Open |
 | 039 | [039-add-a-screenshot-key-to-loom-doom-that-saves-the-tui-as-an-ansi-file.md](039-add-a-screenshot-key-to-loom-doom-that-saves-the-tui-as-an-ansi-file.md) | Add a screenshot key to loom-doom that saves the TUI as an .ansi file | Open |
+| 040 | [040-speed-up-loom-doom-sextant-rendering-on-large-terminals.md](040-speed-up-loom-doom-sextant-rendering-on-large-terminals.md) | Speed up loom-doom sextant rendering on large terminals | Open |

@@ -292,3 +292,19 @@ premultiply the color (RGB * alpha / 255). Add a test pinning that the untinted 
 
 **M9b delivered (premultiplied fill)**: commit `bda9773`. Untinted fill is pixel value 0; tint uses premultiplied
 RGB (alpha 0x20 gives 32,4,20). Test pins both. `make test-q1` green. Awaiting the user's live check.
+
+**M9b live result (user)**: tint gone; keys and mouse work. User: "it looks just as I wanted it".
+User decision: make the SDL3 path the default for `--mode capture` (SDL2 path as fallback when libSDL3 is missing,
+drop the `LOOM_DOOM_CAPTURE_SDL3=1` switch).
+
+## 13. M10 — SDL3 path as default
+- `--mode capture` uses the SDL3 windowed-fullscreen path when `libSDL3.so.0` loads; otherwise the existing SDL2
+  path (trace and `--debug` info line say which one). Remove the `LOOM_DOOM_CAPTURE_SDL3` switch (code, docs,
+  help, tests). Keep `LOOM_DOOM_CAPTURE_TINT` and `LOOM_DOOM_CAPTURE_TRACE`.
+- Retire the canary-only code that is no longer reachable or needed: the M5 shrink path
+  (`LOOM_DOOM_CAPTURE_SHRINK`), and the M4 opacity fallback if the SDL2 path does not need it. Keep the SDL2
+  path working as the fallback.
+- Docs (`docs/InputCapture.md`, `docs/LoomDoom.md`): describe the final design and controls (`m` grab, F12 /
+  focus loss release, Ctrl+Q / F10 quit) and the Wayland findings (fullscreen state is opaque, premultiplied alpha,
+  pointer lock needs the pointer over the surface).
+- Live acceptance (user): `loom-doom --mode capture --debug` without env vars behaves like the M9b run.

@@ -36,6 +36,8 @@ Expanding Snake UI depth and controls.
 
 ---
 
+## Next: Doom Game Hooks
+
 Doom game hooks and UI takeover (user roadmap 2026-10-01).
 
 - **Phase 1: hook into the game** ([041](../issues/041-probe-two-ways-to-read-doom-game-state-own-build-with-a-hook-vs-reading-the-frame.md), [042](../issues/042-detect-doom-game-state-active-ui-parts-and-their-values-and-show-them-on-an-extended-hud-page.md))

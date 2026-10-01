@@ -26,6 +26,7 @@ type sample struct {
 	Before probea.State  `json:"before"`
 	After  probea.State  `json:"after"`
 	Result probeb.Result `json:"recognized"`
+	Wipe   bool          `json:"wipe"`
 }
 
 type score struct{ total, correct int }
@@ -47,10 +48,14 @@ func run() {
 	shim := flag.String("shim", "libloomdoom.so", "loom-doom SDL capture shim")
 	wadPath := flag.String("wad", defaultWAD, "shareware Doom IWAD")
 	outDir := flag.String("out", "probes/041/results/ground-truth", "ignored output directory")
-	samples := flag.Int("samples", 40, "number of frame/state samples")
+	samples := flag.Int("samples", 120, "number of frame/state samples (120 at 2s is about four minutes)")
+	interval := flag.Duration("interval", 2*time.Second, "delay between frame/state samples")
 	flag.Parse()
 	if *samples < 1 {
 		fatalf("samples must be positive")
+	}
+	if *interval < 0 {
+		fatalf("interval cannot be negative")
 	}
 	if err := os.MkdirAll(*outDir, 0755); err != nil {
 		fatalf("create output directory: %v", err)
@@ -85,6 +90,8 @@ func run() {
 	var syncStatus, asyncStatus score
 	var syncHealth, asyncHealth score
 	var syncAmmo, asyncAmmo score
+	wipeCount := 0
+	var previous *sample
 	for i := 0; i < *samples; i++ {
 		before, err := readState()
 		if err != nil {
@@ -116,10 +123,14 @@ func run() {
 		}
 		result := matcher.Recognize(rgba)
 		pair := sample{Index: i, Before: before, After: after, Result: result}
+		pair.Wipe = before.Tic == after.Tic && previous != nil &&
+			previous.After.Tic == before.Tic && previous.After.GameState != before.GameState
 		if err := json.NewEncoder(pairs).Encode(pair); err != nil {
 			fatalf("write sample %d: %v", i, err)
 		}
-		if before.Tic == after.Tic {
+		if pair.Wipe {
+			wipeCount++
+		} else if before.Tic == after.Tic {
 			scoreField(&syncStatus, result.HasStatusBar, before.GameState == 0 && !before.MenuActive)
 			if before.GameState == 0 && !before.MenuActive {
 				scoreField(&syncHealth, result.Health == int(before.Health), true)
@@ -145,8 +156,10 @@ func run() {
 		} else {
 			fmt.Printf("sample %d skipped: state advanced %d tics during capture\n", i, distance(before.Tic, after.Tic))
 		}
-		time.Sleep(100 * time.Millisecond)
+		previous = &pair
+		time.Sleep(*interval)
 	}
+	fmt.Printf("wipe_frames=%d (flagged separately; excluded from accuracy)\n", wipeCount)
 	fmt.Printf("per_field status_bar_same_tic=%s status_bar_one_tic_async=%s health_same_tic=%s health_one_tic_async=%s ammo_same_tic=%s ammo_one_tic_async=%s\n",
 		syncStatus.format(), asyncStatus.format(), syncHealth.format(), asyncHealth.format(), syncAmmo.format(), asyncAmmo.format())
 }

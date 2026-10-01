@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	_ "image/png"
 	"os"
 	"path/filepath"
 	"testing"
@@ -103,9 +104,10 @@ func TestMatcherFixtureErrorRate(t *testing.T) {
 	}
 }
 
-func TestPatchScoreRecognizesAlternateDoomPalette(t *testing.T) {
+func TestPatchScoreRecognizesFlashedPaletteWithGammaShift(t *testing.T) {
 	base := color.RGBA{R: 10, G: 20, B: 30, A: 255}
 	flashed := color.RGBA{R: 220, G: 40, B: 10, A: 255}
+	frameColor := color.RGBA{R: 223, G: 37, B: 12, A: 255}
 	patch := Patch{pixels: image.NewRGBA(image.Rect(0, 0, 2, 2)), indices: image.NewGray(image.Rect(0, 0, 2, 2))}
 	frame := image.NewRGBA(image.Rect(0, 0, 2, 2))
 	basePalette := make(color.Palette, 256)
@@ -115,13 +117,77 @@ func TestPatchScoreRecognizesAlternateDoomPalette(t *testing.T) {
 		for x := 0; x < 2; x++ {
 			patch.pixels.SetRGBA(x, y, base)
 			patch.indices.SetGray(x, y, color.Gray{Y: 7})
-			frame.SetRGBA(x, y, flashed)
+			frame.SetRGBA(x, y, frameColor)
 		}
 	}
 	matcher := Matcher{palettes: []color.Palette{basePalette, flashPalette}}
 	if got := matcher.patchScore(frame, patch, 0, 0); got != 1 {
 		t.Fatalf("flash palette score = %.2f, want 1", got)
 	}
+}
+
+func TestRealFrameFixtures(t *testing.T) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	wadPath := os.Getenv("LOOM_DOOM_IWAD")
+	if wadPath == "" {
+		wadPath = filepath.Join(home, ".local/share/games/doom/doom1.wad")
+	}
+	wad, err := OpenWAD(wadPath)
+	if err != nil {
+		t.Skipf("real-frame fixtures require Doom IWAD: %v", err)
+	}
+	matcher, err := NewMatcher(wad)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name   string
+		status bool
+		health int
+		ammo   int
+	}{
+		{name: "real-e1m1-h100-a50.png", status: true, health: 100, ammo: 50},
+		{name: "real-title.png", status: false, health: -1, ammo: -1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			file, err := os.Open(filepath.Join("testdata", tc.name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			frame, _, err := image.Decode(file)
+			closeErr := file.Close()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if closeErr != nil {
+				t.Fatal(closeErr)
+			}
+			rgba, ok := frame.(*image.RGBA)
+			if !ok {
+				rgba = frameToRGBA(frame)
+			}
+			statusScore := matcher.patchScore(rgba, matcher.statusbar, 0, barTop)
+			got := matcher.Recognize(rgba)
+			t.Logf("statusbar template score = %.3f; result=%+v", statusScore, got)
+			if got.HasStatusBar != tc.status || got.Health != tc.health || got.Ammo != tc.ammo {
+				t.Fatalf("Recognize() = %+v, want status=%t health=%d ammo=%d", got, tc.status, tc.health, tc.ammo)
+			}
+		})
+	}
+}
+
+func frameToRGBA(source image.Image) *image.RGBA {
+	bounds := source.Bounds()
+	destination := image.NewRGBA(image.Rect(0, 0, bounds.Dx(), bounds.Dy()))
+	for y := 0; y < bounds.Dy(); y++ {
+		for x := 0; x < bounds.Dx(); x++ {
+			destination.Set(x, y, source.At(bounds.Min.X+x, bounds.Min.Y+y))
+		}
+	}
+	return destination
 }
 
 func BenchmarkRecognizeFrame(b *testing.B) {

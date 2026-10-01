@@ -58,10 +58,10 @@ digit, and key template comparisons on a WAD-composed 320×200 frame.
 Frame recognition can infer a title/intermission/menu overlay only from visible
 art. A menu logo can distinguish the vanilla main menu, while custom menus,
 altered patches, palette effects outside the WAD's PLAYPAL palettes, partial
-overlays, and other WADs need different templates. The displayed health/ammo can also be stale in a paused or obscured
-scene; the frame cannot expose exact internal game state or distinguish all
-hidden states. Real frame fixtures should be captured before drawing conclusions
-about those cases.
+overlays, and other WADs need different templates. The displayed health/ammo
+can also be stale in a paused or obscured scene; the frame cannot expose exact
+internal game state or distinguish all hidden states. Real frame fixtures
+should be captured before drawing conclusions about those cases.
 
 ## Host real-frame ground truth
 
@@ -76,16 +76,26 @@ attract demos run. Logs, paired samples, and frames go under ignored
 
 Defaults use the M1 build, `libloomdoom.so`, and
 `~/.local/share/games/doom/doom1.wad`. Optional arguments pass to the Go
-command, for example `-samples 60`, `-binary /path/to/chocolate-doom-hooked`,
-`-shim /path/to/libloomdoom.so`, or `-wad /path/to/doom1.wad`. `pairs.jsonl`
+command, for example `-samples 60`, `-interval 1s`,
+`-binary /path/to/chocolate-doom-hooked`, `-shim /path/to/libloomdoom.so`, or
+`-wad /path/to/doom1.wad`. By default it samples 120 frames two seconds apart
+(about four minutes). `pairs.jsonl`
 stores both state snapshots around each copied PNG. Same-tic pairs are scored
 separately. Pairs whose state advances one tic during copying are reported as
 asynchronous and count as correct if recognition agrees with either boundary
 snapshot. Other racing samples are listed as skipped. The summary prints
 status-bar/game-state, health, and ammo accuracy for both groups. This command
-launches the game and is for the host to run.
+launches the game and is for the host to run. Wipe frames are tagged when
+consecutive samples retain the same tic but change game state; they are listed
+separately and excluded from accuracy scores.
+
+The real E1M1 fixture tests a visible health 100/ammo 50 HUD and the title
+fixture tests status-bar rejection. STBAR scoring masks the variable regions
+Doom redraws over it (numbers, face, arms, armor, keys, and ammo table) and
+checks the remaining static bar against the WAD palettes.
 
 Matcher templates retain their PLAYPAL indices and compare against each
-palette in the WAD's PLAYPAL lump. A match requires RGB values to agree with
-the template indices under one palette, covering Doom damage, bonus, and
-radiation flashes without a broad color tolerance.
+palette in the WAD's PLAYPAL lump with an 8-level per-channel RGB tolerance.
+This handles the captured fixture's small gamma shift as well as Doom damage,
+bonus, and radiation palettes without weakening the match to a broad color
+range.

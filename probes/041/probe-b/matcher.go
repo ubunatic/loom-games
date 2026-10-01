@@ -10,6 +10,7 @@ const (
 	barThreshold   = 0.82
 	patchThreshold = 0.92
 	menuThreshold  = 0.97
+	rgbTolerance   = 8 // accommodates the captured fixture's gamma-adjusted RGB values
 )
 
 type Result struct {
@@ -34,6 +35,7 @@ func NewMatcher(wad *WAD) (*Matcher, error) {
 	if matcher.statusbar, err = wad.patch("STBAR"); err != nil {
 		return nil, err
 	}
+	maskStatusbarOverlays(&matcher.statusbar)
 	if matcher.menu, err = wad.patch("M_DOOM"); err != nil {
 		return nil, err
 	}
@@ -51,6 +53,25 @@ func NewMatcher(wad *WAD) (*Matcher, error) {
 		}
 	}
 	return matcher, nil
+}
+
+// maskStatusbarOverlays excludes fields Chocolate Doom redraws over STBAR.
+// Numbers, the animated face, arms, armor, keys, and ammo table vary during play.
+func maskStatusbarOverlays(patch *Patch) {
+	for _, rect := range []image.Rectangle{
+		image.Rect(0, 0, 113, 18),   // ammo and health digits / percent
+		image.Rect(107, 0, 144, 20), // arms panel
+		image.Rect(143, 0, 178, 32), // animated face
+		image.Rect(200, 0, 239, 19), // armor digits / percent
+		image.Rect(238, 3, 256, 32), // three key slots
+		image.Rect(285, 0, 320, 20), // ammo table
+	} {
+		for y := rect.Min.Y; y < rect.Max.Y && y < patch.pixels.Bounds().Dy(); y++ {
+			for x := rect.Min.X; x < rect.Max.X && x < patch.pixels.Bounds().Dx(); x++ {
+				patch.pixels.SetRGBA(x, y, color.RGBA{})
+			}
+		}
+	}
 }
 
 func (matcher *Matcher) Recognize(frame *image.RGBA) Result {
@@ -146,7 +167,7 @@ func palettePatchScore(frame *image.RGBA, patch Patch, x, y int, palettes []colo
 			}
 			index := int(patch.indices.GrayAt(px, py).Y)
 			for paletteIndex, palette := range palettes {
-				if index < len(palette) && pixel == palette[index].(color.RGBA) {
+				if index < len(palette) && rgbWithinTolerance(pixel, palette[index].(color.RGBA), rgbTolerance) {
 					matched[paletteIndex]++
 				}
 			}
@@ -162,4 +183,17 @@ func palettePatchScore(frame *image.RGBA, patch Patch, x, y int, palettes []colo
 		}
 	}
 	return float64(best) / float64(total)
+}
+
+func rgbWithinTolerance(a, b color.RGBA, tolerance uint8) bool {
+	return channelDistance(a.R, b.R) <= tolerance &&
+		channelDistance(a.G, b.G) <= tolerance &&
+		channelDistance(a.B, b.B) <= tolerance
+}
+
+func channelDistance(a, b uint8) uint8 {
+	if a > b {
+		return a - b
+	}
+	return b - a
 }

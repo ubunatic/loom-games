@@ -213,3 +213,10 @@ Milestone:
 - Raise the window and request focus after fullscreen; trace whether focus is gained.
 - Live acceptance (user): `LOOM_DOOM_CAPTURE_SDL3=1 loom-doom --mode capture --debug` shows a faint tint over the
   whole screen, Doom visible through it, keys and mouse work without a click, info line counters rise.
+
+**M7 delivered (SDL3 capture path)**: commit `c6617c9`. Opt-in SDL3 path requests fullscreen, waits up to 1 s for
+ENTER_FULLSCREEN, else sizes to display bounds; traces window events by name; forwards keys, relative motion,
+buttons and wheel into the SDL2-ABI ring (SDL3 layouts pinned with `_Static_assert`s); release/quit as in the
+SDL2 path (Ctrl+Q, F10). Host check: all SDL names in the embedded helper exist in the installed libraries.
+`make test-q1` green. Review note: SDL3 relative motion is float and is rounded per event to int; if slow mouse
+movement feels dead, accumulate the fractional remainder (candidate refinement).

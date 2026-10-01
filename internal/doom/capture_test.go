@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 	"unsafe"
@@ -86,7 +87,7 @@ func TestStartGrabCaptureLifecycle(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	stopCapture, err := StartGrabCapture(ctx, shmPath)
+	stopCapture, err := StartGrabCapture(ctx, shmPath, cancel)
 	if err != nil {
 		if strings.Contains(err.Error(), "SDL_Init failed") ||
 			strings.Contains(err.Error(), "Failed to create grab window") ||
@@ -100,6 +101,50 @@ func TestStartGrabCaptureLifecycle(t *testing.T) {
 
 	if err := stopCapture(); err != nil {
 		t.Fatalf("stopCapture failed: %v", err)
+	}
+}
+
+func TestStartGrabCaptureUnexpectedExitCancelsSession(t *testing.T) {
+	if os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" {
+		t.Skip("skipping graphical grab capture test in headless environment")
+	}
+
+	dir := t.TempDir()
+	shmPath := filepath.Join(dir, "input_shm")
+	q, err := createInputQueue(shmPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.close()
+
+	sessionCtx, sessionCancel := context.WithCancel(context.Background())
+	defer sessionCancel()
+
+	canceled := make(chan struct{})
+	cancelWrapper := func() {
+		sessionCancel()
+		close(canceled)
+	}
+
+	stopCapture, cmd, err := startGrabCaptureWithCmd(sessionCtx, shmPath, cancelWrapper)
+	if err != nil {
+		if strings.Contains(err.Error(), "SDL_Init failed") ||
+			strings.Contains(err.Error(), "Failed to create grab window") ||
+			strings.Contains(err.Error(), "exited before becoming ready") {
+			t.Skipf("SDL display unavailable: %v", err)
+		}
+		t.Fatalf("startGrabCaptureWithCmd failed: %v", err)
+	}
+	defer stopCapture()
+
+	// Terminate helper process directly to simulate unexpected exit or window crash
+	_ = syscall.Kill(cmd.Process.Pid, syscall.SIGTERM)
+
+	select {
+	case <-canceled:
+		// success: session was notified and cancelled
+	case <-time.After(2 * time.Second):
+		t.Fatal("session was not cancelled after capture helper exit")
 	}
 }
 

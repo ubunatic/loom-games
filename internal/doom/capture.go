@@ -127,12 +127,15 @@ func isCaptureUpToDate(path string, data []byte) bool {
 	return bytes.Equal(existingHash, dataHash[:])
 }
 
-// StartGrabCapture launches the grab surface helper process against an input queue SHM file.
-// It waits for the helper to confirm initialization ("READY") before returning.
-func StartGrabCapture(ctx context.Context, shmPath string) (func() error, error) {
+func StartGrabCapture(ctx context.Context, shmPath string, cancel context.CancelFunc) (func() error, error) {
+	closeFn, _, err := startGrabCaptureWithCmd(ctx, shmPath, cancel)
+	return closeFn, err
+}
+
+func startGrabCaptureWithCmd(ctx context.Context, shmPath string, cancel context.CancelFunc) (func() error, *exec.Cmd, error) {
 	captureBin, err := EnsureCapturePath()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	cmd := exec.Command(captureBin, shmPath)
@@ -140,13 +143,13 @@ func StartGrabCapture(ctx context.Context, shmPath string) (func() error, error)
 
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return nil, fmt.Errorf("capture stdout pipe: %w", err)
+		return nil, nil, fmt.Errorf("capture stdout pipe: %w", err)
 	}
 	var stderrBuf bytes.Buffer
 	cmd.Stderr = &stderrBuf
 
 	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("start doom-capture: %w", err)
+		return nil, nil, fmt.Errorf("start doom-capture: %w", err)
 	}
 
 	readyCh := make(chan error, 1)
@@ -172,28 +175,62 @@ func StartGrabCapture(ctx context.Context, shmPath string) (func() error, error)
 			_ = cmd.Wait()
 			errDetail := strings.TrimSpace(stderrBuf.String())
 			if errDetail != "" {
-				return nil, fmt.Errorf("initialize capture grab surface: %s (%w)", errDetail, err)
+				return nil, nil, fmt.Errorf("initialize capture grab surface: %s (%w)", errDetail, err)
 			}
-			return nil, fmt.Errorf("initialize capture grab surface: %w", err)
+			return nil, nil, fmt.Errorf("initialize capture grab surface: %w", err)
 		}
 	case <-time.After(3 * time.Second):
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 		_ = cmd.Wait()
-		return nil, fmt.Errorf("timeout waiting for capture grab surface")
+		errDetail := strings.TrimSpace(stderrBuf.String())
+		if errDetail != "" {
+			return nil, nil, fmt.Errorf("timeout waiting for capture grab surface: %s", errDetail)
+		}
+		return nil, nil, fmt.Errorf("timeout waiting for capture grab surface")
 	case <-ctx.Done():
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 		_ = cmd.Wait()
-		return nil, ctx.Err()
+		return nil, nil, ctx.Err()
 	}
 
+	stopped := make(chan struct{})
 	var closeOnce sync.Once
 	var closeErr error
+
+	// Monitor child exit: if helper exits unexpectedly (e.g. quit key / F10 / crash), cancel session
+	go func() {
+		waitErr := cmd.Wait()
+		select {
+		case <-stopped:
+			// intentional teardown via closeFn
+		default:
+			if waitErr != nil && !errors.Is(waitErr, os.ErrProcessDone) {
+				var exitErr *exec.ExitError
+				if !errors.As(waitErr, &exitErr) || exitErr.ExitCode() != 0 {
+					closeErr = waitErr
+				}
+			}
+			if cancel != nil {
+				cancel()
+			}
+		}
+	}()
+
 	closeFn := func() error {
 		closeOnce.Do(func() {
+			close(stopped)
 			if cmd.Process != nil {
 				_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
-				done := make(chan error, 1)
-				go func() { done <- cmd.Wait() }()
+				done := make(chan struct{})
+				go func() {
+					for {
+						if err := syscall.Kill(cmd.Process.Pid, 0); errors.Is(err, syscall.ESRCH) {
+							break
+						}
+						time.Sleep(10 * time.Millisecond)
+					}
+					close(done)
+				}()
 
 				select {
 				case <-done:
@@ -206,5 +243,5 @@ func StartGrabCapture(ctx context.Context, shmPath string) (func() error, error)
 		return closeErr
 	}
 
-	return closeFn, nil
+	return closeFn, cmd, nil
 }

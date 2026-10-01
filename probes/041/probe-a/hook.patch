@@ -1,0 +1,154 @@
+--- a/src/doom/Makefile.am
++++ b/src/doom/Makefile.am
+@@ -29,6 +29,8 @@
+ dstrings.c         dstrings.h   \
+                    d_textur.h   \
+                    d_think.h    \
++loom_state_hook.c               \
++loom_state_hook.h               \
+ f_finale.c         f_finale.h   \
+ f_wipe.c           f_wipe.h     \
+ g_game.c           g_game.h     \
+--- a/src/doom/g_game.c
++++ b/src/doom/g_game.c
+@@ -24,6 +24,7 @@
+ #include "doomdef.h"
+ #include "doomkeys.h"
+ #include "doomstat.h"
++#include "d_items.h"
+
+ #include "deh_main.h"
+ #include "deh_misc.h"
+@@ -71,6 +72,7 @@
+ #include "r_data.h"
+ #include "r_sky.h"
+
++#include "loom_state_hook.h"
+
+
+ #include "g_game.h"
+@@ -1078,7 +1080,28 @@
+         D_PageTicker ();
+         break;
+     }
+-}
++
++    {
++        int has_player = 0;
++        int health = -1;
++        int ammo = -1;
++
++        if (consoleplayer >= 0 && consoleplayer < MAXPLAYERS
++         && playeringame[consoleplayer])
++        {
++            player_t *player = &players[consoleplayer];
++            has_player = 1;
++            health = player->health;
++            if (player->readyweapon >= 0 && player->readyweapon < NUMWEAPONS
++             && weaponinfo[player->readyweapon].ammo != am_noammo)
++            {
++                ammo = player->ammo[weaponinfo[player->readyweapon].ammo];
++            }
++        }
++        LoomStateHook_Publish(gametic, gamestate, menuactive,
++                              has_player, health, ammo);
++    }
++}
+
+
+ //
+--- a/src/doom/loom_state_hook.h
++++ b/src/doom/loom_state_hook.h
+@@ -0,0 +1,10 @@
++#ifndef LOOM_STATE_HOOK_H
++#define LOOM_STATE_HOOK_H
++
++#include <stdint.h>
++
++void LoomStateHook_Publish(uint64_t tic, int32_t game_state,
++                           int32_t menu_active, int32_t has_player,
++                           int32_t health, int32_t ammo);
++
++#endif
+--- a/src/doom/loom_state_hook.c
++++ b/src/doom/loom_state_hook.c
+@@ -0,0 +1,79 @@
++#include "loom_state_hook.h"
++
++#include <fcntl.h>
++#include <stddef.h>
++#include <string.h>
++#include <sys/mman.h>
++#include <sys/stat.h>
++#include <unistd.h>
++
++#define LOOM_STATE_SHM "/loom_doom_state_041"
++#define LOOM_STATE_VERSION 1
++#define LOOM_STATE_SIZE 64
++
++typedef struct
++{
++    uint32_t version;
++    uint32_t size;
++    uint64_t sequence;
++    uint64_t tic;
++    int32_t game_state;
++    int32_t menu_active;
++    int32_t has_player;
++    int32_t health;
++    int32_t ammo;
++    uint8_t reserved[20];
++} loom_state_block_t;
++
++_Static_assert(sizeof(loom_state_block_t) == LOOM_STATE_SIZE,
++               "state block ABI must be 64 bytes");
++
++static loom_state_block_t *state_block;
++static uint64_t sequence;
++
++static int InitializeStateBlock(void)
++{
++    int fd = shm_open(LOOM_STATE_SHM, O_CREAT | O_RDWR, 0600);
++    if (fd < 0)
++    {
++        return 0;
++    }
++    if (ftruncate(fd, sizeof(*state_block)) != 0)
++    {
++        close(fd);
++        return 0;
++    }
++    state_block = mmap(NULL, sizeof(*state_block), PROT_READ | PROT_WRITE,
++                       MAP_SHARED, fd, 0);
++    close(fd);
++    if (state_block == MAP_FAILED)
++    {
++        state_block = NULL;
++        return 0;
++    }
++
++    memset(state_block, 0, sizeof(*state_block));
++    state_block->version = LOOM_STATE_VERSION;
++    state_block->size = sizeof(*state_block);
++    return 1;
++}
++
++void LoomStateHook_Publish(uint64_t tic, int32_t game_state,
++                           int32_t menu_active, int32_t has_player,
++                           int32_t health, int32_t ammo)
++{
++    if (state_block == NULL && !InitializeStateBlock())
++    {
++        return;
++    }
++
++    sequence += 2;
++    __atomic_store_n(&state_block->sequence, sequence - 1, __ATOMIC_RELEASE);
++    state_block->tic = tic;
++    state_block->game_state = game_state;
++    state_block->menu_active = menu_active;
++    state_block->has_player = has_player;
++    state_block->health = health;
++    state_block->ammo = ammo;
++    __atomic_store_n(&state_block->sequence, sequence, __ATOMIC_RELEASE);
++}

@@ -79,7 +79,7 @@ func TestCaptureSDL2ABIConstants(t *testing.T) {
 		t.Fatalf("read capture helper source: %v", err)
 	}
 
-	constantPattern := regexp.MustCompile(`(?m)^\s*(SDL_[A-Z0-9_]+)\s*=\s*(0x[0-9a-fA-F]+|[0-9]+)\s*,?`)
+	constantPattern := regexp.MustCompile(`(?m)^\s*(SDL(?:3)?_[A-Z0-9_]+)\s*=\s*(0x[0-9a-fA-F]+|[0-9]+)\s*,?`)
 	constants := make(map[string]uint64)
 	for _, match := range constantPattern.FindAllSubmatch(source, -1) {
 		value, err := strconv.ParseUint(string(match[2]), 0, 32)
@@ -104,6 +104,15 @@ func TestCaptureSDL2ABIConstants(t *testing.T) {
 		"SDL_WINDOWEVENT_FOCUS_GAINED": 12, "SDL_WINDOWEVENT_FOCUS_LOST": 13,
 		"SDL_SCANCODE_M": 16, "SDL_SCANCODE_Q": 20,
 		"SDL_SCANCODE_ESCAPE": 41, "SDL_SCANCODE_F10": 67,
+		// Values pinned against upstream SDL3 SDL_video.h, SDL_events.h, and SDL_keycode.h.
+		"SDL3_INIT_VIDEO": 0x20, "SDL3_INIT_EVENTS": 0x4000,
+		"SDL3_WINDOW_FULLSCREEN": 0x1, "SDL3_WINDOW_BORDERLESS": 0x10,
+		"SDL3_WINDOW_TRANSPARENT": 0x40000000,
+		"SDL3_EVENT_QUIT": 0x100, "SDL3_EVENT_WINDOW_SHOWN": 0x202,
+		"SDL3_EVENT_WINDOW_MOUSE_ENTER": 0x20b, "SDL3_EVENT_WINDOW_MOUSE_LEAVE": 0x20c,
+		"SDL3_EVENT_WINDOW_FOCUS_GAINED": 0x20d, "SDL3_EVENT_WINDOW_FOCUS_LOST": 0x20e,
+		"SDL3_EVENT_KEY_DOWN": 0x300, "SDL3_EVENT_KEY_UP": 0x301,
+		"SDL3_EVENT_MOUSE_MOTION": 0x400, "SDL3_KEY_ESCAPE": 0x1b,
 	}
 	for name, expected := range want {
 		if actual, ok := constants[name]; !ok || actual != expected {
@@ -127,6 +136,19 @@ func TestCaptureSDL2ABIConstants(t *testing.T) {
 		"phase=shrink complete window_flags",
 		"mouse_motion_count_per_second",
 		"SDL Wayland backend has no global pointer coordinates",
+		"sizeof(SDL3_Event) == 128",
+		"offsetof(SDL3_SurfaceFormatPrefix, format) == 4",
+		"offsetof(SDL3_KeyboardEventLayout, keycode) == 28",
+		"LOOM_DOOM_CAPTURE_SDL3",
+		"libSDL3.so.0",
+		"SDL3 window flags=0x%016llx",
+		"SDL3 surface method=SDL_MapSurfaceRGBA+SDL_FillSurfaceRect alpha=0x20 presented",
+		"SDL3 events_per_second keys=%u mouse_motion=%u",
+		"SDL3 event=LEAVE",
+		"SDL3 event=FOCUS_GAINED",
+		"SDL3 event=FOCUS_LOST",
+		"SDL3 canary exit reason=",
+		"printf(\"READY\\n\")",
 	} {
 		if !strings.Contains(string(source), assertion) {
 			t.Errorf("capture helper is missing SDL2 ABI assertion %q", assertion)

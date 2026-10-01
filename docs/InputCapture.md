@@ -137,6 +137,14 @@ falls back to the primary display and traces that choice. The timestamped trace 
 flags, and per-second mouse-motion event counts after shrinking. With the variable unset, capture
 keeps the normal 32×32 window behavior.
 
+For the opt-in SDL3 transparency canary, run `LOOM_DOOM_CAPTURE_SDL3=1 loom-doom --mode capture`.
+This bypasses the normal SDL2 helper path and loads `libSDL3.so.0` directly. It creates a
+borderless fullscreen window using `SDL_WINDOW_TRANSPARENT`, presents a faint magenta surface
+(alpha `0x20`), raises it, and enables relative mouse mode. It forwards no input to the game and
+exits when Escape is pressed or after 15 seconds. Set `LOOM_DOOM_CAPTURE_TRACE=/path/to/capture.log`
+to record the SDL3 driver, requested/actual flags, surface format, SDL errors, LEAVE/FOCUS events,
+and per-second key and mouse-motion counts. The default SDL2 behavior is unchanged.
+
 Key behaviors:
 
 | Event | Action |

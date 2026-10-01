@@ -1,6 +1,6 @@
 # 035 — Add hardware input capture mode (loom-doom --mode capture) for fine-grained mouse and raw key events
 
-**Status**: Open
+**Status**: Closed — Implemented hidden SDL grab capture surface with desktop cursor hiding, sub-pixel mouse deltas, and key transitions in --mode capture
 **Priority**: P2 (Medium)
 **Severity**: Normal
 **Category**: Feature

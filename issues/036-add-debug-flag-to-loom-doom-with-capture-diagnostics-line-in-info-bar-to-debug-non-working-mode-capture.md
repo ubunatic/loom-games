@@ -1,6 +1,6 @@
 # 036 — Add --debug flag to loom-doom with capture diagnostics line in info bar to debug non-working --mode capture
 
-**Status**: Open
+**Status**: Closed — Capture mode works on GNOME Wayland: SDL3 borderless transparent window sized to the screen grabs keys and mouse without a click (default; SDL2 fallback), F12/focus loss release, m regrab, Ctrl+Q/F10 quit, --debug info line with capture diagnostics; user-verified live
 **Priority**: P1 (High)
 **Severity**: Major
 **Category**: Bug

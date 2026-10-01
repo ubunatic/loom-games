@@ -36,3 +36,22 @@ The approach decides the design of all of these, so it is probed first (`docs/Ca
   measure cost per frame at 35 FPS and the error rate on the fixtures; list which states it cannot tell apart.
 - Report a comparison table (values covered, accuracy, cost per frame, effort, reuse for other games) and a
   recommendation; the user decides. Probes are throwaway unless the user says to keep them.
+
+## 4. Progress
+- Plan approved (host, 2026-10-01) with these milestones and refinements:
+- M1 (probe A, own build with hook): Chocolate Doom 3.1.1 source tarball, pinned by URL and SHA-256 in
+  `probes/041/README.md`. Commit only the hook patch, build script and Go reader; source tree and binaries go
+  to a gitignored `probes/041/probe-a/build/`. Own SHM name (not the frame SHM). Block layout with a version field
+  and a tic counter so the reader can tell fresh from stale. Go reader test against a fake block, including a
+  wrong version and a short block. Record build time, binary size, needed -devel packages, GPL-2 notes and how it
+  would replace `/usr/bin/chocolate-doom` in the embed path (034).
+- M2 (probe B, frame recognition):
+  1. Real fixtures: a small Go tool in `probes/041/probe-b/` that copies the current 320x200 frame from the
+     running loom-doom frame SHM to a file (one shot, no game launch by the tool). The host or user runs it during
+     play. Until those exist, use WAD-composed stand-ins (STBAR, STTNUM0-9, STTPRCNT, STKEYS0-5 with PLAYPAL),
+     labelled as such in the results.
+  2. Cases: health 0, 7, 42, 100, 200; ammo 0 and 3 digits; each key slot empty/present; negative cases that must
+     report "no status bar" instead of wrong digits: menu over the game, intermission, title screen.
+  3. Measure ns per frame (benchmark) against the 28.6 ms budget at 35 FPS, and the error rate per case.
+- M3 (report): comparison table (values covered, accuracy, cost per frame, effort, reuse for other games), the
+  states B cannot tell apart, and a recommendation in this section. Leave the ticket open for the user.

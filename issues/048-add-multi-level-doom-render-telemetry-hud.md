@@ -18,25 +18,10 @@ The Doom TUI HUD should make rendering performance and end-to-end input latency 
 
 F12 cycles **no HUD → simple HUD → full HUD → no HUD**. The simple HUD retains the current at-a-glance information. The full HUD adds frame diff percentage, rendering mode (`full` or `incremental`), and pipeline timing from input through framebuffer capture, Go processing, rendering, and terminal output. Add a keybind to switch between incremental and full rendering, and show it in the HUD controls. Shift-F12 hides the HUD immediately from either visible state.
 
+Frame diff is measured as the percentage of terminal rows whose emitted content differs from the preceding frame. Input-to-framebuffer timing latches the first framebuffer timestamp at or after a new input timestamp, so idle frames do not inflate the sample. Pipeline output timing ends when the terminal write returns; physical display presentation is not observable through this interface. Framebuffer-to-Go timing uses the shared monotonic timestamp and the Go sample time.
+
 ## 3. Implementation & Verification Plan
 
 - Define and display useful frame-diff and pipeline timing measurements using available timestamps; identify any stage that cannot be measured accurately.
 - Verify F12 cycles through all three states and Shift-F12 hides the HUD immediately.
 - Verify full and incremental rendering are labeled correctly and timing values update during play.
-
-**Status**: Draft
-**Priority**: P2 (Medium)
-**Severity**: Minor
-**Category**: Bug
-**Related**:
-
----
-
-## 1. Problem & Motivation
-Describe the problem and why it matters.
-
-## 2. Technical Specification / Findings
-Record relevant technical details and findings.
-
-## 3. Implementation & Verification Plan
-Describe the implementation and how it will be verified.

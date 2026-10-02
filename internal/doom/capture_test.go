@@ -102,7 +102,7 @@ func TestCaptureSDL2ABIConstants(t *testing.T) {
 		"SDL_WINDOWEVENT_ENTER": 10, "SDL_WINDOWEVENT_LEAVE": 11,
 		"SDL_WINDOWEVENT_FOCUS_GAINED": 12, "SDL_WINDOWEVENT_FOCUS_LOST": 13,
 		"SDL_SCANCODE_M": 16, "SDL_SCANCODE_Q": 20,
-		"SDL_SCANCODE_ESCAPE": 41, "SDL_SCANCODE_F10": 67, "SDL_SCANCODE_F12": 69,
+		"SDL_SCANCODE_ESCAPE": 41, "SDL_SCANCODE_F10": 67, "SDL_SCANCODE_F11": 68, "SDL_SCANCODE_F12": 69,
 		// Values pinned against upstream SDL3 SDL_video.h, SDL_events.h, and SDL_keycode.h.
 		"SDL3_INIT_VIDEO": 0x20, "SDL3_INIT_EVENTS": 0x4000,
 		"SDL3_WINDOW_BORDERLESS":  0x10,
@@ -155,7 +155,7 @@ func TestCaptureSDL2ABIConstants(t *testing.T) {
 		"SDL3 final window position=%d,%d size=%dx%d",
 		"SDL3 startup focus loss ignored before first FOCUS_GAINED",
 		"SDL3 capture released by=FOCUS_LOST window=hidden",
-		"SDL3 HUD toggle requested by=F12",
+		"SDL3 HUD action requested by=%s",
 		"quit-key-F10",
 		"quit-key-Ctrl-Q",
 		"SDL_SCANCODE_F12 = 69",
@@ -277,12 +277,16 @@ func TestCaptureRegrabRequestHeader(t *testing.T) {
 		"offsetof(input_ring, reserved) + 12 == 20",
 		"offsetof(input_ring, reserved) + 16 == 24",
 		"offsetof(input_ring, reserved) + 52 == INPUT_LAST_INPUT_OFFSET",
+		"offsetof(input_ring, ui_head) == 64u + INPUT_CAPACITY * 56u",
 		"scancode == SDL_SCANCODE_F12",
+		"scancode == SDL_SCANCODE_F11",
+		"push_ui_action(ring, UI_ACTION_RENDER_TOGGLE)",
 		"scancode == SDL_SCANCODE_G &&",
 		"if (grab_active)",
 		"push_event(ring, &translated)",
-		"toggle_hud(ring)",
-		"SDL3 HUD toggle requested by=F12",
+		"toggle_hud(ring, (modifiers & 0x0003) != 0)",
+		"push_ui_action(ring, hide ? UI_ACTION_HUD_HIDE : UI_ACTION_HUD_CYCLE)",
+		"SDL3 HUD action requested by=%s",
 		"SDL3 capture released by=Ctrl+G",
 		"SDL2 capture released by=Ctrl+G",
 		"STATUS_HUD_TOGGLE_MASK",
@@ -305,7 +309,7 @@ func TestCaptureHUDStatusCounterAndInputTimestamp(t *testing.T) {
 	status := (*uint32)(unsafe.Pointer(&queue.mapped[inputStatusOffset]))
 	atomic.StoreUint32(status, inputStatusBackendSDL3|7<<inputStatusHUDToggleShift)
 	if got := queue.hudToggleCount(); got != 7 {
-		t.Fatalf("HUD toggle counter = %d, want 7 from upper status bits", got)
+		t.Fatalf("HUD action counter = %d, want 7 from status bits 8-30", got)
 	}
 	event := sdlEvent{}
 	event.put(0, 0x300)

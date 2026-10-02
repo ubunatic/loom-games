@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"golang.org/x/sys/unix"
 	"golang.org/x/term"
 	"loom-games/internal/spec"
 	"ubunatic.com/cati/v1/core"
@@ -365,10 +366,7 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 		_, err := io.WriteString(r.Out, mouseTracking(false))
 		result = errors.Join(result, err)
 	}()
-	state := renderState{mode: r.Mode, color: r.Color, scale: r.Scale, debug: r.Debug, info: r.Debug, capture: r.Capture, input: r.input, started: time.Now()}
-	if state.input != nil {
-		state.hudToggleSeen = state.input.hudToggleCount()
-	}
+	state := renderState{mode: r.Mode, color: r.Color, scale: r.Scale, debug: r.Debug, info: r.Debug, capture: r.Capture, input: r.input, started: time.Now(), incremental: true, pipeline: [3]float64{-1, -1, -1}}
 	if state.mode == "" {
 		state.mode = RenderSix
 	}
@@ -395,11 +393,9 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 			}
 		case <-ticker.C:
 			if state.input != nil {
-				count := state.input.hudToggleCount()
-				if (count-state.hudToggleSeen)&1 != 0 {
-					state.hud = !state.hud
+				for _, action := range state.input.consumeUIEvents() {
+					state.handleUIAction(action)
 				}
-				state.hudToggleSeen = count
 			}
 			frame, err := reader.ReadFrame()
 			if err != nil {
@@ -409,16 +405,25 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 				}
 				return err
 			}
+			goStarted := monotonicNS()
 			cols, rows := 80, 24
 			if term.IsTerminal(int(r.Out.Fd())) {
 				if c, h, e := term.GetSize(int(r.Out.Fd())); e == nil {
 					cols, rows = c, h
 				}
 			}
+			renderStarted := monotonicNS()
 			canvas := state.frameRows(frame, cols, rows, fps, time.Now())
-			if err := drawRows(r.Out, screen, canvas, cols, rows, &state.lastRows); err != nil {
+			renderDone := monotonicNS()
+			state.updatePipeline(frame, goStarted, renderStarted, renderDone)
+			state.diffPercent = rowDiffPercent(canvas, state.lastRows)
+			state.rowCount = len(canvas)
+			state.changedRows = int(math.Round(state.diffPercent * float64(state.rowCount) / 100))
+			outputStarted := monotonicNS()
+			if err := drawRowsMode(r.Out, screen, canvas, cols, rows, &state.lastRows, state.incremental); err != nil {
 				return err
 			}
+			state.outputMS = nsToMS(monotonicNS() - outputStarted)
 			flushed := time.Now()
 			state.recordFrame(flushed)
 			state.refreshInputMetrics(flushed)
@@ -427,29 +432,37 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 }
 
 type renderState struct {
-	lastRows            []string
-	mode                RenderMode
-	color               ColorMode
-	scale               ScaleMode
-	debug               bool
-	info                bool
-	hud                 bool
-	mouse               bool
-	capture             *CaptureDiagnostics
-	input               *inputQueue
-	measured            float64
-	started             time.Time
-	rendered, skipped   uint64
-	hudToggleSeen       uint32
-	frameTimes          []float64
-	frameMaxMS          float64
-	lastFlush           time.Time
-	keyRate, mouseRate  float64
-	lastKeys, lastMouse uint32
-	inputSampleAt       time.Time
-	lastInputTimestamp  uint32
-	latencies           []float64
-	latencyNow          float64
+	lastRows              []string
+	mode                  RenderMode
+	color                 ColorMode
+	scale                 ScaleMode
+	debug                 bool
+	info                  bool
+	hud                   bool
+	fullHUD               bool
+	incremental           bool
+	diffPercent           float64
+	changedRows           int
+	rowCount              int
+	pipeline              [3]float64
+	outputMS              float64
+	mouse                 bool
+	capture               *CaptureDiagnostics
+	input                 *inputQueue
+	measured              float64
+	started               time.Time
+	rendered, skipped     uint64
+	pipelineInputStamp    uint32
+	pipelineInputMeasured bool
+	frameTimes            []float64
+	frameMaxMS            float64
+	lastFlush             time.Time
+	keyRate, mouseRate    float64
+	lastKeys, lastMouse   uint32
+	inputSampleAt         time.Time
+	lastInputTimestamp    uint32
+	latencies             []float64
+	latencyNow            float64
 }
 
 func (s renderState) scaleMode() ScaleMode {
@@ -511,7 +524,11 @@ func (s *renderState) refreshInputMetrics(now time.Time) {
 func (s *renderState) handleKey(key int) {
 	switch key {
 	case hudToggleKey:
-		s.hud = !s.hud
+		s.cycleHUD()
+	case hudHideKey:
+		s.hideHUD()
+	case renderModeToggleKey:
+		s.incremental = !s.incremental
 	case 'c', 'C':
 		switch s.color {
 		case "", ColorTrueColor:
@@ -550,6 +567,85 @@ func (s *renderState) handleKey(key int) {
 			s.mouse = !s.mouse
 		}
 	}
+}
+
+func (s *renderState) cycleHUD() {
+	if !s.hud {
+		s.hud, s.fullHUD = true, false
+	} else if !s.fullHUD {
+		s.fullHUD = true
+	} else {
+		s.hideHUD()
+	}
+}
+
+func (s *renderState) hideHUD() { s.hud, s.fullHUD = false, false }
+
+func (s *renderState) handleUIAction(action uint8) {
+	switch action {
+	case inputUIHUDCycle:
+		s.cycleHUD()
+	case inputUIHUDHide:
+		s.hideHUD()
+	case inputUIRenderToggle:
+		s.incremental = !s.incremental
+	}
+}
+
+func monotonicNS() uint64 {
+	var now unix.Timespec
+	if unix.ClockGettime(unix.CLOCK_MONOTONIC, &now) != nil {
+		return 0
+	}
+	return uint64(now.Sec)*1_000_000_000 + uint64(now.Nsec)
+}
+
+func nsToMS(ns uint64) float64 { return float64(ns) / float64(time.Millisecond) }
+
+func rowDiffPercent(rows, previous []string) float64 {
+	if len(rows) == 0 {
+		return 0
+	}
+	changed := len(rows)
+	if len(rows) == len(previous) {
+		changed = 0
+		for i := range rows {
+			if rows[i] != previous[i] {
+				changed++
+			}
+		}
+	}
+	return 100 * float64(changed) / float64(len(rows))
+}
+
+func (s *renderState) updatePipeline(frame Frame, goStarted, renderStarted, renderDone uint64) {
+	s.pipeline[1], s.pipeline[2] = -1, -1
+	if stamp := s.inputTimestamp(); stamp != 0 && stamp != s.pipelineInputStamp {
+		s.pipelineInputStamp = stamp
+		s.pipelineInputMeasured = false
+		s.pipeline[0] = -1
+	}
+	if stamp := s.pipelineInputStamp; stamp != 0 && !s.pipelineInputMeasured && frame.TimestampNS != 0 {
+		frameMS := uint32(frame.TimestampNS / 1_000_000)
+		elapsed := int32(frameMS - stamp)
+		if elapsed >= 0 {
+			s.pipeline[0] = float64(elapsed)
+			s.pipelineInputMeasured = true
+		}
+	}
+	if frame.TimestampNS != 0 && goStarted >= frame.TimestampNS {
+		s.pipeline[1] = nsToMS(goStarted - frame.TimestampNS)
+	}
+	if renderStarted >= goStarted {
+		s.pipeline[2] = nsToMS(renderDone - renderStarted)
+	}
+}
+
+func (s *renderState) inputTimestamp() uint32 {
+	if s.input == nil {
+		return 0
+	}
+	return s.input.lastInputTimestamp()
 }
 
 func mouseTracking(enabled bool) string {
@@ -623,7 +719,11 @@ func (s renderState) frameRows(frame Frame, cols, height, target int, now time.T
 		}
 	}
 	if s.hud {
-		canvas = drawHUD(canvas, frame, cols, height, s.mode, s.color, s.hudLines(frame, cols, target, height), v)
+		lines := s.hudLines(frame, cols, target, height)
+		if s.fullHUD {
+			lines = s.fullHUDLines(lines)
+		}
+		canvas = drawHUD(canvas, frame, cols, height, s.mode, s.color, lines, v)
 	}
 	return canvas
 }
@@ -663,9 +763,31 @@ func (s renderState) hudLines(frame Frame, cols, target, rows int) []string {
 		fmt.Sprintf("INPUT keys %.0f/s  mouse %.0f/s", s.keyRate, s.mouseRate),
 		fmt.Sprintf("LAT   %s ms  p95 %s  max %s", latNow, p95, latMax),
 		fmt.Sprintf("TERM  %dx%d  %s  %s", cols, rows, mode, color),
-		"F12 hud  ^G release  m grab  ^Q quit",
+		"F12 HUD / Shift-F12 hide / F11 render",
 	}
 	return lines
+}
+
+func (s renderState) fullHUDLines(simple []string) []string {
+	mode := "full"
+	if s.incremental {
+		mode = "incremental"
+	}
+	return append(append([]string(nil), simple[:6]...),
+		fmt.Sprintf("DIFF  %.1f%% rows (%d/%d)", s.diffPercent, s.changedRows, s.rowCount),
+		fmt.Sprintf("RENDER %s [F11] toggle", mode),
+		fmt.Sprintf("PIPE input -> fb  %s ms", formatMS(s.pipeline[0])),
+		fmt.Sprintf("     fb -> Go     %s ms", formatMS(s.pipeline[1])),
+		fmt.Sprintf("     Go -> render %s ms", formatMS(s.pipeline[2])),
+		fmt.Sprintf("     render -> out %s ms", formatMS(s.outputMS)),
+		"F12 cycle Shift-F12 hide F11 render")
+}
+
+func formatMS(ms float64) string {
+	if ms < 0 {
+		return "--"
+	}
+	return fmt.Sprintf("%.1f", ms)
 }
 
 func frameSparkline(values []float64) string {
@@ -909,6 +1031,10 @@ func (s renderState) infoLine(frame Frame, cols, rows, target int, now time.Time
 // RawScreen.Draw clears below the canvas using row len+1, which clamps to
 // the last row on a full-height terminal. Avoid erasing the status line there.
 func drawRows(out *os.File, screen *loom.RawScreen, rows []string, cols, height int, lastRows *[]string) error {
+	return drawRowsMode(out, screen, rows, cols, height, lastRows, true)
+}
+
+func drawRowsMode(out *os.File, screen *loom.RawScreen, rows []string, cols, height int, lastRows *[]string, incremental bool) error {
 	if !term.IsTerminal(int(out.Fd())) && screen != nil {
 		return screen.Draw(rows)
 	}
@@ -917,6 +1043,9 @@ func drawRows(out *os.File, screen *loom.RawScreen, rows []string, cols, height 
 		prev = *lastRows
 	}
 	if len(prev) != len(rows) {
+		prev = nil
+	}
+	if !incremental {
 		prev = nil
 	}
 	var buf strings.Builder

@@ -4,6 +4,7 @@
 #include <fcntl.h>
 #include <pthread.h>
 #include <stdatomic.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -37,13 +38,17 @@ typedef union SDL_Event {
 } SDL_Event;
 
 #define INPUT_CAPACITY 256u
-#define INPUT_BYTES (64u + INPUT_CAPACITY * 56u)
+#define INPUT_UI_EVENT_CAPACITY 56u
+#define INPUT_BYTES (64u + INPUT_CAPACITY * 56u + 64u)
 typedef struct {
     _Atomic uint32_t head, tail;
     unsigned char reserved[56];
     SDL_Event events[INPUT_CAPACITY];
+    _Atomic uint32_t ui_head, ui_tail;
+    unsigned char ui_events[INPUT_UI_EVENT_CAPACITY];
 } input_ring;
 _Static_assert(sizeof(input_ring) == INPUT_BYTES, "input ring ABI");
+_Static_assert(offsetof(input_ring, ui_head) == 64u + INPUT_CAPACITY * 56u, "UI action head SHM offset");
 
 static input_ring *input_map;
 static int input_initialized;

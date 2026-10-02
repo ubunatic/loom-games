@@ -133,7 +133,8 @@ _Static_assert(offsetof(SDL_KeyboardEventLayout, modifiers) == 24, "SDL2 key mod
 _Static_assert(offsetof(SDL_SurfaceFormatPrefix, format) == 8, "SDL2 surface format offset");
 
 #define INPUT_CAPACITY 256u
-#define INPUT_BYTES (64u + INPUT_CAPACITY * 56u)
+#define INPUT_UI_EVENT_CAPACITY 56u
+#define INPUT_BYTES (64u + INPUT_CAPACITY * 56u + 64u)
 #define STATUS_RUNNING 1u
 #define STATUS_GRAB_ACTIVE 2u
 #define STATUS_FOCUSED 4u
@@ -143,7 +144,10 @@ _Static_assert(offsetof(SDL_SurfaceFormatPrefix, format) == 8, "SDL2 surface for
 #define STATUS_BACKEND_SDL2 64u
 #define STATUS_BACKEND_MASK (STATUS_BACKEND_SDL3 | STATUS_BACKEND_SDL2)
 #define STATUS_HUD_TOGGLE_SHIFT 8u
-#define STATUS_HUD_TOGGLE_MASK 0xffffff00u
+#define STATUS_HUD_TOGGLE_MASK 0x7fffff00u
+#define UI_ACTION_HUD_CYCLE 1u
+#define UI_ACTION_HUD_HIDE 2u
+#define UI_ACTION_RENDER_TOGGLE 3u
 #define CAPTURE_REQUEST_REGRAB 1u
 #define INPUT_LAST_INPUT_OFFSET 60u
 #define INPUT_ERROR_SIZE 36u
@@ -151,11 +155,14 @@ typedef struct {
     _Atomic uint32_t head, tail;
     unsigned char reserved[56];
     SDL_Event events[INPUT_CAPACITY];
+    _Atomic uint32_t ui_head, ui_tail;
+    unsigned char ui_events[INPUT_UI_EVENT_CAPACITY];
 } input_ring;
 _Static_assert(sizeof(input_ring) == INPUT_BYTES, "input ring ABI");
 _Static_assert(offsetof(input_ring, reserved) + 12 == 20, "capture request SHM offset");
 _Static_assert(offsetof(input_ring, reserved) + 16 == 24, "capture error SHM offset");
 _Static_assert(offsetof(input_ring, reserved) + 52 == INPUT_LAST_INPUT_OFFSET, "last input timestamp SHM offset");
+_Static_assert(offsetof(input_ring, ui_head) == 64u + INPUT_CAPACITY * 56u, "UI action head SHM offset");
 
 enum {
     SDL_INIT_VIDEO = 0x00000020u,
@@ -185,6 +192,7 @@ enum {
     SDL_SCANCODE_Q = 20,
     SDL_SCANCODE_ESCAPE = 41,
     SDL_SCANCODE_F10 = 67,
+    SDL_SCANCODE_F11 = 68,
     SDL_SCANCODE_F12 = 69
 };
 
@@ -428,8 +436,27 @@ static int push_event(input_ring *ring, const SDL_Event *ev) {
     return 1;
 }
 
-static void toggle_hud(input_ring *ring) {
-    atomic_fetch_add_explicit((_Atomic uint32_t *)(void *)(ring->reserved), 1u << STATUS_HUD_TOGGLE_SHIFT, memory_order_release);
+static void push_ui_action(input_ring *ring, uint8_t action) {
+    uint32_t head = atomic_load_explicit(&ring->ui_head, memory_order_relaxed);
+    uint32_t tail = atomic_load_explicit(&ring->ui_tail, memory_order_acquire);
+    if (head - tail >= INPUT_UI_EVENT_CAPACITY) {
+        tracef("capture UI action queue full; action dropped=%u", action);
+        return;
+    }
+    ring->ui_events[head % INPUT_UI_EVENT_CAPACITY] = action;
+    atomic_store_explicit(&ring->ui_head, head + 1u, memory_order_release);
+}
+
+static void toggle_hud(input_ring *ring, int hide) {
+    _Atomic uint32_t *flags = (_Atomic uint32_t *)(void *)(ring->reserved);
+    uint32_t current = atomic_load_explicit(flags, memory_order_relaxed);
+    uint32_t next;
+    do {
+        uint32_t count = ((current & STATUS_HUD_TOGGLE_MASK) >> STATUS_HUD_TOGGLE_SHIFT) + 1u;
+        next = (current & ~STATUS_HUD_TOGGLE_MASK) |
+               ((count & 0x7fffffu) << STATUS_HUD_TOGGLE_SHIFT);
+    } while (!atomic_compare_exchange_weak_explicit(flags, &current, next, memory_order_release, memory_order_relaxed));
+    push_ui_action(ring, hide ? UI_ACTION_HUD_HIDE : UI_ACTION_HUD_CYCLE);
 }
 
 static uint8_t held_scancodes[512];
@@ -809,10 +836,16 @@ static int run_sdl3_capture(input_ring *ring, void *sdl, int test_mode) {
                     g_running = 0;
                     break;
                 }
+                if (scancode == SDL_SCANCODE_F11) {
+                    if (event.type == SDL3_EVENT_KEY_DOWN) {
+                        push_ui_action(ring, UI_ACTION_RENDER_TOGGLE);
+                    }
+                    continue;
+                }
                 if (scancode == SDL_SCANCODE_F12) {
                     if (event.type == SDL3_EVENT_KEY_DOWN) {
-                        toggle_hud(ring);
-                        tracef("SDL3 HUD toggle requested by=F12");
+                        toggle_hud(ring, (modifiers & 0x0003) != 0);
+                        tracef("SDL3 HUD action requested by=%s", (modifiers & 0x0003) ? "Shift+F12" : "F12");
                     }
                     continue;
                 }
@@ -1184,8 +1217,14 @@ int main(int argc, char **argv) {
                 uint16_t mods = 0;
                 memcpy(&mods, ev.bytes + SDL_KEY_MODIFIERS_OFFSET, sizeof(mods));
 
+                if (scancode == SDL_SCANCODE_F11) {
+                    if (ev.type == SDL_KEYDOWN) {
+                        push_ui_action(ring, UI_ACTION_RENDER_TOGGLE);
+                    }
+                    continue;
+                }
                 if (scancode == SDL_SCANCODE_F12) {
-                    if (ev.type == SDL_KEYDOWN) toggle_hud(ring);
+                    if (ev.type == SDL_KEYDOWN) toggle_hud(ring, (mods & 0x0003) != 0);
                     continue;
                 }
                 if (scancode == SDL_SCANCODE_G && ((mods & 0x00c0) || ctrl_g_consumed)) {

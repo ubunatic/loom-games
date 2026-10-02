@@ -1,0 +1,13 @@
+[1;1HGRAB  off / terminal input
+[2;1HFPS   35 / 35  28.6 ms
+[3;1HFRAME ▁▂▃▂▃▁▂▃▂▃▁▂▃▂▃▁ max 42 ms
+[4;1HINPUT keys 1/s  mouse 0/s
+[5;1HLAT   18.0 ms  p95 22.0  max 29.0
+[6;1HTERM  194x67  six  truecolor
+[7;1HDIFF  12.5% rows changed (8/64)
+[8;1HRENDER incremental [F11] toggle
+[9;1HPIPE  input -> fb  3.0 ms
+[10;1H      fb -> Go     0.4 ms
+[11;1H      Go -> render 2.1 ms
+[12;1H      render -> out 0.3 ms
+[13;1HF12 cycle Shift-F12 hide F11 render

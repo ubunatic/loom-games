@@ -40,11 +40,14 @@
 * **`internal/doom/input.go`**: Raw terminal keyboard and SGR mouse event translator that converts terminal stdin into SDL2 keyboard and mouse motion/button events.
 * **`internal/doom/shm.go`**: Reader for the atomic shared memory frame protocol.
 
-The rendered frame includes a compact HUD, toggled with **F12**. It reports grab state,
+The rendered frame includes a compact HUD: **F12** cycles no HUD → simple HUD → full HUD → no HUD;
+**Shift-F12** hides it immediately. **F11** switches between incremental row updates and full-row
+redraws. The simple HUD reports grab state,
 FPS and frame time, recent frame times, input rates, measurable event-to-terminal latency,
 terminal size, and render/color modes. Its per-cell background samples the frame beneath it
 and blends that dimmed color with the panel; tune the HUD look in `spec/doom.yaml`. In capture
-mode, **F12** toggles the HUD while the grab surface has focus;
+mode, **F12** cycles the HUD while the grab surface has focus; **Shift-F12** hides it immediately;
+**F11** switches between incremental and full row rendering;
 **Ctrl+G** releases the grab. `m` requests another grab.
 
 LAT is sampled once after each frame has been written and flushed to the terminal. It uses the
@@ -52,6 +55,12 @@ latest input event timestamp available for that frame, so intermediate events ar
 the measured delay includes any time an event waits for Doom's next tic before its frame is rendered.
 FRAME maps frame times against twice the target frame budget, so isolated long frames are capped
 in the sparkline while the numeric maximum remains uncapped.
+
+The full HUD adds the percentage of terminal rows changed since the preceding frame, the selected
+row-update mode, and timings for input-to-framebuffer capture, framebuffer-to-Go sampling, Go frame
+rendering, and terminal writes. Input-to-framebuffer timing uses the first frame captured after each
+new input timestamp, so idle frames do not inflate it. The terminal cannot report when a physical
+display has presented those bytes, so output timing ends when the write returns.
 
 ---
 
@@ -118,7 +127,9 @@ Standard monospace terminal character cells have an approximate **$1:2$ width-to
 | **`c` / `C`** | Cycle color palette (`truecolor` $\rightarrow$ `gray256` $\rightarrow$ `gray16` $\rightarrow$ `mono`) | UI Overlay |
 | **`m` / `M`** | Toggle SGR mouse tracking capture | UI / Input |
 | **`i` / `I`** | Toggle bottom telemetry status bar | UI Overlay |
-| **`F12`** | Toggle top-left HUD | UI Overlay |
+| **`F12`** | Cycle no HUD → simple HUD → full HUD → no HUD | UI Overlay |
+| **`Shift-F12`** | Hide HUD immediately | UI Overlay |
+| **`F11`** | Toggle incremental / full row rendering | UI Overlay |
 | **`F10` / `q` / `Q`** | Quit session cleanly | Engine / CLI |
 | **`W` `A` `S` `D`** | Player movement (Forward / Strafe Left / Backward / Strafe Right) | Game Input |
 | **`Space`** | Use / Open door | Game Input |
@@ -149,18 +160,22 @@ Benefits over terminal mode:
 | Key | Function |
 | :--- | :--- |
 | SDL2 `Esc` / `M` | Toggle grab — cursor visible while released |
-| `F12` | Toggle HUD; consumed by grabber |
+| `F12` | Cycle no HUD → simple HUD → full HUD → no HUD; consumed by grabber |
+| `Shift-F12` | Hide HUD immediately; consumed by grabber |
+| `F11` | Toggle incremental/full row rendering; consumed by grabber |
 | `Ctrl+G` | Release grab; consumed; harmless when already released |
 | SDL2 `F10` / `Ctrl-Q` | Quit capture helper → session ends |
 
 In SDL3 capture mode, losing window focus releases the grab and hides the surface; `Ctrl+G` does
-the same while consuming both key events (plain `g` still reaches Doom). `F12` toggles the HUD
-without forwarding the key to Doom. Press `m` in the terminal to request another grab. `Ctrl+Q`
+the same while consuming both key events (plain `g` still reaches Doom). The grabber consumes
+`F12`, `Shift-F12`, and `F11` and sends their actions to the terminal renderer without forwarding
+them to Doom. Press `m` in the terminal to request another grab. `Ctrl+Q`
 or `F10` in the grabber quits the whole Doom session. The `--debug` info bar reports the selected SDL backend and
 lists these controls. Wayland requires the pointer to stay over the surface for relative pointer
 lock; its fullscreen state and SDL2 surfaces did not composite alpha correctly. The shared input
 header uses byte 20 for the atomic regrab request, bytes 24–59 for the 36-byte last-error field,
-and byte 60 for the monotonic input timestamp. The status word's upper 24 bits count F12 HUD toggles.
+and byte 60 for the monotonic input timestamp. Status bits 8–30 count HUD actions. The appended
+64-byte UI action ring preserves ordered F12, Shift-F12, and F11 actions for the Go renderer.
 
 For full architecture, ABI, C helper internals, and Wayland/X11 notes see
 **[`docs/InputCapture.md`](InputCapture.md)**.

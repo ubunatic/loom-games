@@ -21,6 +21,7 @@ func makeSHM(t *testing.T, seq uint64) *SHMReader {
 	binary.LittleEndian.PutUint32(data[12:16], FrameHeight)
 	binary.LittleEndian.PutUint32(data[16:20], FrameWidth*4)
 	binary.LittleEndian.PutUint32(data[20:24], 2)
+	binary.LittleEndian.PutUint64(data[24:32], 123456789)
 	data[shmHeaderSize], data[shmHeaderSize+1], data[shmHeaderSize+2], data[shmHeaderSize+3] = 10, 20, 30, 255
 	if err := os.WriteFile(path, data, 0600); err != nil {
 		t.Fatal(err)
@@ -107,6 +108,22 @@ func TestFrameCopyAndClose(t *testing.T) {
 	}
 }
 
+func TestConsumeUIEventsPreservesCaptureKeyOrder(t *testing.T) {
+	queue := &inputQueue{mapped: make([]byte, inputSHMSize)}
+	queue.mapped[inputUIEventsOffset] = inputUIHUDHide
+	queue.mapped[inputUIEventsOffset+1] = inputUIHUDCycle
+	queue.mapped[inputUIEventsOffset+2] = inputUIRenderToggle
+	atomic.StoreUint32((*uint32)(unsafe.Pointer(&queue.mapped[inputUIHeadOffset])), 3)
+	got := queue.consumeUIEvents()
+	want := []uint8{inputUIHUDHide, inputUIHUDCycle, inputUIRenderToggle}
+	if !bytes.Equal(got, want) {
+		t.Fatalf("UI actions = %v, want %v", got, want)
+	}
+	if tail := atomic.LoadUint32((*uint32)(unsafe.Pointer(&queue.mapped[inputUITailOffset]))); tail != 3 {
+		t.Fatalf("UI action tail = %d, want 3", tail)
+	}
+}
+
 func TestReadFrameSeqlock(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -118,8 +135,8 @@ func TestReadFrameSeqlock(t *testing.T) {
 			if !errors.Is(err, tc.wantErr) {
 				t.Fatalf("error = %v, want %v", err, tc.wantErr)
 			}
-			if err == nil && (frame.Sequence != 2 || frame.Pixels[0] != 10 || frame.Pixels[1] != 20 || frame.Pixels[2] != 30) {
-				t.Fatalf("unexpected frame: seq=%d rgba=%v", frame.Sequence, frame.Pixels[:4])
+			if err == nil && (frame.Sequence != 2 || frame.TimestampNS != 123456789 || frame.Pixels[0] != 10 || frame.Pixels[1] != 20 || frame.Pixels[2] != 30) {
+				t.Fatalf("unexpected frame: seq=%d timestamp=%d rgba=%v", frame.Sequence, frame.TimestampNS, frame.Pixels[:4])
 			}
 		})
 	}

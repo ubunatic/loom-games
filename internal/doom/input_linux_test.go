@@ -21,7 +21,13 @@ import (
 )
 
 func TestTerminalF12SequencesBecomeHUDHotkey(t *testing.T) {
-	for _, seq := range []string{"\x1b[24~", "\x1b[24;2~", "\x1b[24;5~"} {
+	for _, tc := range []struct {
+		seq  string
+		want int
+	}{
+		{"\x1b[24~", hudToggleKey}, {"\x1b[24;2~", hudHideKey}, {"\x1b[24;5~", hudToggleKey},
+		{"\x1b[23~", renderModeToggleKey}, {"\x1b[23;2~", renderModeToggleKey},
+	} {
 		reader, writer, err := os.Pipe()
 		if err != nil {
 			t.Fatal(err)
@@ -29,7 +35,7 @@ func TestTerminalF12SequencesBecomeHUDHotkey(t *testing.T) {
 		translator := &inputTranslator{mode: "terminal", emit: func(sdlEvent) error { t.Fatal("F12 sequence forwarded to Doom"); return nil }}
 		ctx, cancel := context.WithCancel(context.Background())
 		keys := make(chan int, 4)
-		if _, err := writer.Write([]byte(seq + "q")); err != nil {
+		if _, err := writer.Write([]byte(tc.seq + "q")); err != nil {
 			t.Fatal(err)
 		}
 		if err := readKeys(ctx, int(reader.Fd()), keys, cancel, translator); err != nil {
@@ -37,8 +43,8 @@ func TestTerminalF12SequencesBecomeHUDHotkey(t *testing.T) {
 		}
 		reader.Close()
 		writer.Close()
-		if len(keys) != 1 || <-keys != hudToggleKey {
-			t.Fatalf("sequence %q produced keys %v, want HUD toggle", seq, keys)
+		if len(keys) != 1 || <-keys != tc.want {
+			t.Fatalf("sequence %q produced keys %v, want %d", tc.seq, keys, tc.want)
 		}
 	}
 }

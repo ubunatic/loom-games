@@ -102,13 +102,37 @@ func TestHUDTogglePaintsAndRestoresFrameCells(t *testing.T) {
 		t.Fatal("HUD background was not refreshed with changed underlying frame")
 	}
 	s.handleKey(hudToggleKey)
+	if !s.hud || !s.fullHUD {
+		t.Fatal("second F12 did not enable full HUD")
+	}
+	fullLines := strings.Join(s.fullHUDLines(s.hudLines(frame, cols, 35, rows)), "\n")
+	for _, want := range []string{"DIFF", "RENDER", "input -> fb", "fb -> Go", "Go -> render", "render -> out", "F11"} {
+		if !strings.Contains(fullLines, want) {
+			t.Errorf("full HUD missing %q: %v", want, fullLines)
+		}
+	}
+	s.handleKey(hudToggleKey)
 	if s.hud {
-		t.Fatal("F12 did not disable HUD")
+		t.Fatal("third F12 did not disable HUD")
 	}
 	off := s.frameRows(frame, cols, rows, 35, time.Unix(1, 0))
 	changedBase := renderState{mode: RenderSix, info: true}.frameRows(frame, cols, rows, 35, time.Unix(1, 0))
 	if strings.Contains(stripColor(strings.Join(off, "\n")), "GRAB") || off[hudRow] == changed[hudRow] || off[hudRow] != changedBase[hudRow] || off[hudRow] == base[hudRow] {
 		t.Fatal("HUD toggle off did not restore the newly rendered underlying frame")
+	}
+	s.handleKey(hudToggleKey)
+	s.handleKey(hudHideKey)
+	if s.hud || s.fullHUD {
+		t.Fatal("Shift-F12 did not hide HUD immediately")
+	}
+	s.incremental = true
+	s.handleKey(renderModeToggleKey)
+	if s.incremental {
+		t.Fatal("F11 did not switch to full rendering")
+	}
+	s.handleKey(renderModeToggleKey)
+	if !s.incremental {
+		t.Fatal("F11 did not switch back to incremental rendering")
 	}
 }
 
@@ -117,6 +141,51 @@ func TestHUDFrameSparklineUsesFixed200MillisecondRange(t *testing.T) {
 	got := []rune(frameSparkline(values))
 	if len(got) != 16 || got[13] != '▄' || got[15] != '█' {
 		t.Fatalf("sparkline = %q, want 100ms at half-scale and 250ms clamped to top", string(got))
+	}
+}
+
+func TestRowDiffPercent(t *testing.T) {
+	for _, tc := range []struct {
+		rows, prev []string
+		want       float64
+	}{
+		{[]string{"a", "b"}, nil, 100},
+		{[]string{"a", "b"}, []string{"a", "b"}, 0},
+		{[]string{"a", "c"}, []string{"a", "b"}, 50},
+		{[]string{"a"}, []string{"a", "b"}, 100},
+	} {
+		if got := rowDiffPercent(tc.rows, tc.prev); got != tc.want {
+			t.Errorf("rowDiffPercent(%v, %v) = %.1f, want %.1f", tc.rows, tc.prev, got, tc.want)
+		}
+	}
+}
+
+func TestCaptureHUDActionsPreserveOrderAndInputLatencyLatches(t *testing.T) {
+	state := renderState{hud: true, incremental: true, pipeline: [3]float64{-1, -1, -1}}
+	state.handleUIAction(inputUIHUDHide)
+	state.handleUIAction(inputUIHUDCycle)
+	if !state.hud || state.fullHUD {
+		t.Fatalf("Shift-F12 then F12 should leave simple HUD enabled: %+v", state)
+	}
+	state.handleUIAction(inputUIRenderToggle)
+	if state.incremental {
+		t.Fatal("capture F11 action did not switch to full rendering")
+	}
+
+	queue := &inputQueue{mapped: make([]byte, inputSHMSize)}
+	atomic.StoreUint32((*uint32)(unsafe.Pointer(&queue.mapped[inputLastInputOffset])), 1000)
+	state.input = queue
+	state.updatePipeline(Frame{TimestampNS: 999_000_000}, 1_001_000_000, 1_002_000_000, 1_004_000_000)
+	if state.pipeline[0] != -1 {
+		t.Fatalf("input latency measured against an earlier framebuffer: %.1f ms", state.pipeline[0])
+	}
+	state.updatePipeline(Frame{TimestampNS: 1_003_000_000}, 1_005_000_000, 1_006_000_000, 1_008_000_000)
+	if state.pipeline[0] != 3 {
+		t.Fatalf("input-to-framebuffer latency = %.1f ms, want 3.0", state.pipeline[0])
+	}
+	state.updatePipeline(Frame{TimestampNS: 2_000_000_000}, 2_002_000_000, 2_003_000_000, 2_005_000_000)
+	if state.pipeline[0] != 3 {
+		t.Fatalf("idle framebuffer changed last input latency to %.1f ms", state.pipeline[0])
 	}
 }
 
@@ -383,7 +452,7 @@ func TestCaptureRegrabHotkey(t *testing.T) {
 		t.Fatalf("m request = %d, want regrab request %d", got, captureRequestRegrab)
 	}
 	line := state.infoLine(Frame{Width: FrameWidth, Height: FrameHeight}, 200, 30, 35, time.Now())
-	if !strings.Contains(line, "[m] grab") || !strings.Contains(diagnostics.line(), "m grab | F12 HUD | Ctrl+G release | Ctrl+Q/F10 quit") {
+	if !strings.Contains(line, "[m] grab") || !strings.Contains(diagnostics.line(), "m grab | F12 HUD | Shift-F12 hide | F11 render | Ctrl+G release | Ctrl+Q/F10 quit") {
 		t.Fatalf("capture help/status omitted regrab hint: %q / %q", line, diagnostics.line())
 	}
 

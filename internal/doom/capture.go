@@ -115,9 +115,9 @@ func (d *CaptureDiagnostics) line() string {
 		line = fmt.Sprintf("capture: backend %s | error: %s | helper %s | keys %d | mouse %d", backend, lastError, helper, keys, mouse)
 	}
 	if backend == "SDL3" {
-		line += " | m grab | F12 HUD | Ctrl+G release | Ctrl+Q/F10 quit"
+		line += " | m grab | F12 HUD | Shift-F12 hide | F11 render | Ctrl+G release | Ctrl+Q/F10 quit"
 	} else if backend == "SDL2" {
-		line += " | m toggle | F12 HUD | Ctrl+G release | Ctrl+Q/F10 quit"
+		line += " | m toggle | F12 HUD | Shift-F12 hide | F11 render | Ctrl+G release | Ctrl+Q/F10 quit"
 	}
 	return line
 }

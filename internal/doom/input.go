@@ -264,6 +264,8 @@ const (
 )
 
 const hudToggleKey = 1 << 8
+const hudHideKey = 1 << 9
+const renderModeToggleKey = 1 << 10
 
 type inputTranslator struct {
 	mode          string
@@ -401,9 +403,16 @@ func (p *inputTranslator) sequence(seq string, now time.Time) error {
 	// Common terminals encode F12 as CSI 24~; xterm modifiers append ;N.
 	if strings.HasPrefix(seq, "\x1b[") && strings.HasSuffix(seq, "~") {
 		parts := strings.Split(seq[2:len(seq)-1], ";")
-		if len(parts) >= 1 && parts[0] == "24" {
+		if len(parts) >= 1 && (parts[0] == "23" || parts[0] == "24") {
+			key := renderModeToggleKey
+			if parts[0] == "24" {
+				key = hudToggleKey
+			}
+			if len(parts) > 1 && parts[1] == "2" && key == hudToggleKey {
+				key = hudHideKey
+			}
 			if p.shortcut != nil {
-				return p.shortcut(hudToggleKey)
+				return p.shortcut(key)
 			}
 			return nil
 		}

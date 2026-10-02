@@ -26,7 +26,17 @@ const (
 // uint32 values; publishing head transfers ownership of a complete SDL2 event.
 const inputCapacity = 256
 const inputEventSize = 56
-const inputSHMSize = 64 + inputCapacity*inputEventSize
+const inputUIEventCapacity = 56
+const inputUIHeadOffset = 64 + inputCapacity*inputEventSize
+const inputUITailOffset = inputUIHeadOffset + 4
+const inputUIEventsOffset = inputUITailOffset + 4
+const inputSHMSize = 64 + inputCapacity*inputEventSize + 64
+
+const (
+	inputUIHUDCycle uint8 = iota + 1
+	inputUIHUDHide
+	inputUIRenderToggle
+)
 
 const (
 	inputStatusOffset    = 8
@@ -41,7 +51,7 @@ const (
 const captureRequestRegrab uint32 = 1
 
 const inputStatusHUDToggleShift = 8
-const inputStatusHUDToggleMask uint32 = 0xffffff00
+const inputStatusHUDToggleMask uint32 = 0x7fffff00
 
 const (
 	inputStatusBackendSDL3 uint32 = 1 << 5
@@ -104,6 +114,21 @@ func (q *inputQueue) hudToggleCount() uint32 {
 	return (flags & inputStatusHUDToggleMask) >> inputStatusHUDToggleShift
 }
 
+func (q *inputQueue) consumeUIEvents() []uint8 {
+	head := atomic.LoadUint32((*uint32)(unsafe.Pointer(&q.mapped[inputUIHeadOffset])))
+	tail := atomic.LoadUint32((*uint32)(unsafe.Pointer(&q.mapped[inputUITailOffset])))
+	if head-tail > inputUIEventCapacity {
+		tail = head - inputUIEventCapacity
+	}
+	actions := make([]uint8, 0, head-tail)
+	for tail != head {
+		actions = append(actions, q.mapped[inputUIEventsOffset+int(tail%inputUIEventCapacity)])
+		tail++
+	}
+	atomic.StoreUint32((*uint32)(unsafe.Pointer(&q.mapped[inputUITailOffset])), tail)
+	return actions
+}
+
 func (q *inputQueue) inputCounters() (uint32, uint32) {
 	return atomic.LoadUint32((*uint32)(unsafe.Pointer(&q.mapped[inputKeysOffset]))),
 		atomic.LoadUint32((*uint32)(unsafe.Pointer(&q.mapped[inputMouseOffset])))
@@ -156,6 +181,7 @@ type Frame struct {
 	Height              int
 	Pixels              []byte
 	Sequence            uint64
+	TimestampNS         uint64
 	SrcWidth, SrcHeight int
 	WinWidth, WinHeight int
 	CaptureSource       CaptureSource
@@ -245,6 +271,7 @@ func (r *SHMReader) readFrame(clone func([]byte) []byte) (Frame, error) {
 		return Frame{}, fmt.Errorf("invalid doom frame header: %dx%d pitch=%d format=%d", w, h, pitch, format)
 	}
 	frame := Frame{Width: FrameWidth, Height: FrameHeight, Sequence: seq,
+		TimestampNS:   binary.LittleEndian.Uint64(r.mapped[24:32]),
 		SrcWidth:      int(binary.LittleEndian.Uint32(r.mapped[32:36])),
 		SrcHeight:     int(binary.LittleEndian.Uint32(r.mapped[36:40])),
 		WinWidth:      int(binary.LittleEndian.Uint32(r.mapped[40:44])),

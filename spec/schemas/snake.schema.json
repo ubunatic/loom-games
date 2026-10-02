@@ -2,9 +2,10 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Snake Game Specification Schema",
   "type": "object",
-  "required": ["grid", "rendering", "difficulty", "scores", "symbols", "ui", "controls"],
+  "required": ["grid", "initial_body_length", "rendering", "difficulty", "scores", "symbols", "ui", "controls"],
   "properties": {
     "grid": { "$ref": "#/definitions/grid" },
+    "initial_body_length": { "type": "integer", "minimum": 1 },
     "rendering": {
       "type": "object",
       "required": ["mode", "modes"],
@@ -22,7 +23,7 @@
       "type": "object",
       "required": ["default", "options"],
       "properties": {
-        "default": { "type": "string", "enum": ["easy", "normal", "hard"] },
+        "default": { "type": "string", "minLength": 1 },
         "options": {
           "type": "array",
           "minItems": 1,
@@ -43,26 +44,34 @@
       "type": "object",
       "required": ["snake_head_up", "snake_head_down", "snake_head_left", "snake_head_right", "snake_body"],
       "properties": {
-        "snake_head_up": { "type": "string" },
-        "snake_head_down": { "type": "string" },
-        "snake_head_left": { "type": "string" },
-        "snake_head_right": { "type": "string" },
-        "snake_body": { "type": "string" }
+        "snake_head_up": { "type": "string", "minLength": 1 },
+        "snake_head_down": { "type": "string", "minLength": 1 },
+        "snake_head_left": { "type": "string", "minLength": 1 },
+        "snake_head_right": { "type": "string", "minLength": 1 },
+        "snake_body": { "type": "string", "minLength": 1 }
       },
       "additionalProperties": false
     },
     "ui": {
       "type": "object",
-      "required": ["title", "tagline", "keys_legend_title", "keys_legend_gameplay", "keys_legend_gameover", "difficulty_hint", "title_start_prompt", "high_score_title_label", "settings_title", "settings_difficulty", "settings_choose_help", "settings_save_help", "settings_cancel_help", "settings_save_error", "fps_label", "fps_unavailable", "score_label", "high_score_label", "speed_label", "paused_label", "game_over_label", "score_label_short", "high_score_label_short", "speed_label_short", "settings_width", "settings_height", "fps_decimals"],
+      "required": ["title", "tagline", "cli_short", "keys_legend_title", "keys_legend_gameplay", "keys_legend_gameover", "difficulty_hint", "title_start_prompt", "high_score_title_label", "game_over_dialog_title", "game_over_dialog_fallback_title", "game_over_best_label", "game_over_play_again", "game_over_quit", "game_over_actions_compact", "unknown_difficulty_error", "settings_title", "settings_difficulty", "settings_choose_help", "settings_save_help", "settings_cancel_help", "settings_save_error", "fps_label", "fps_unavailable", "score_label", "high_score_label", "speed_label", "paused_label", "game_over_label", "score_label_short", "high_score_label_short", "speed_label_short", "settings_width", "settings_height", "fps_decimals", "layout", "theme"],
       "properties": {
         "title": { "type": "string" },
         "tagline": { "type": "string" },
+        "cli_short": { "type": "string" },
         "keys_legend_title": { "type": "string" },
         "keys_legend_gameplay": { "type": "string" },
         "keys_legend_gameover": { "type": "string" },
         "difficulty_hint": { "type": "string" },
         "title_start_prompt": { "type": "string" },
         "high_score_title_label": { "type": "string" },
+        "game_over_dialog_title": { "type": "string" },
+        "game_over_dialog_fallback_title": { "type": "string" },
+        "game_over_best_label": { "type": "string" },
+        "game_over_play_again": { "type": "string" },
+        "game_over_quit": { "type": "string" },
+        "game_over_actions_compact": { "type": "string" },
+        "unknown_difficulty_error": { "type": "string" },
         "settings_title": { "type": "string" },
         "settings_difficulty": { "type": "string" },
         "settings_choose_help": { "type": "string" },
@@ -81,14 +90,25 @@
         "speed_label_short": { "type": "string", "minLength": 1 },
         "settings_width": { "type": "integer", "minimum": 4 },
         "settings_height": { "type": "integer", "minimum": 3 },
-        "fps_decimals": { "type": "integer", "minimum": 0, "maximum": 3 }
+        "fps_decimals": { "type": "integer", "minimum": 0, "maximum": 3 },
+        "layout": { "$ref": "#/definitions/ui_layout" },
+        "theme": { "$ref": "#/definitions/theme" }
       },
       "additionalProperties": false
     },
     "controls": {
       "type": "object",
-      "required": ["toggle_rendering_mode", "open_settings", "settings_previous", "settings_next", "settings_confirm", "settings_cancel"],
+      "required": ["quit_global", "quit", "start", "pause", "restart", "move_up", "move_down", "move_left", "move_right", "toggle_rendering_mode", "open_settings", "settings_previous", "settings_next", "settings_confirm", "settings_cancel"],
       "properties": {
+        "quit_global": { "$ref": "#/definitions/key_list" },
+        "quit": { "$ref": "#/definitions/key_list" },
+        "start": { "$ref": "#/definitions/key_list" },
+        "pause": { "$ref": "#/definitions/key_list" },
+        "restart": { "$ref": "#/definitions/key_list" },
+        "move_up": { "$ref": "#/definitions/key_list" },
+        "move_down": { "$ref": "#/definitions/key_list" },
+        "move_left": { "$ref": "#/definitions/key_list" },
+        "move_right": { "$ref": "#/definitions/key_list" },
         "toggle_rendering_mode": {
           "type": "array",
           "minItems": 1,
@@ -114,7 +134,7 @@
       "type": "object",
       "required": ["name", "label", "key"],
       "properties": {
-        "name": { "type": "string", "enum": ["easy", "normal", "hard"] },
+        "name": { "type": "string", "minLength": 1 },
         "label": { "type": "string", "minLength": 1 },
         "key": { "type": "string", "minLength": 1 }
       },
@@ -122,13 +142,8 @@
     },
     "difficulty_speeds": {
       "type": "object",
-      "required": ["easy", "normal", "hard"],
-      "properties": {
-        "easy": { "type": "integer", "minimum": 1 },
-        "normal": { "type": "integer", "minimum": 1 },
-        "hard": { "type": "integer", "minimum": 1 }
-      },
-      "additionalProperties": false
+      "minProperties": 1,
+      "additionalProperties": { "type": "integer", "minimum": 1 }
     },
     "directional_speeds": {
       "type": "object",
@@ -165,6 +180,63 @@
         "terminal_cell_points": { "$ref": "#/definitions/positive_pair" },
         "logical_cell_points": { "$ref": "#/definitions/positive_pair" },
         "speeds_ms": { "$ref": "#/definitions/directional_speeds" }
+      },
+      "additionalProperties": false
+    },
+    "ui_layout": {
+      "type": "object",
+      "required": ["content_width", "content_height", "title_x", "title_y", "tagline_y", "difficulty_label_y", "difficulty_options_y", "start_prompt_y", "difficulty_hint_y", "settings_error_y", "high_score_y", "game_over_width", "game_over_height"],
+      "properties": {
+        "content_width": { "type": "integer", "minimum": 1 },
+        "content_height": { "type": "integer", "minimum": 1 },
+        "title_x": { "type": "integer", "minimum": 0 },
+        "title_y": { "type": "integer", "minimum": 0 },
+        "tagline_y": { "type": "integer", "minimum": 0 },
+        "difficulty_label_y": { "type": "integer", "minimum": 0 },
+        "difficulty_options_y": { "type": "integer", "minimum": 0 },
+        "start_prompt_y": { "type": "integer", "minimum": 0 },
+        "difficulty_hint_y": { "type": "integer", "minimum": 0 },
+        "settings_error_y": { "type": "integer", "minimum": 0 },
+        "high_score_y": { "type": "integer", "minimum": 0 },
+        "game_over_width": { "type": "integer", "minimum": 4 },
+        "game_over_height": { "type": "integer", "minimum": 3 }
+      },
+      "additionalProperties": false
+    },
+    "theme": {
+      "type": "object",
+      "required": ["bar_header", "bar_footer", "settings_panel", "border", "title", "tagline", "heading", "option_normal", "option_active", "start_prompt", "dim_help", "high_score", "snake_head", "snake_body", "food", "game_over_border", "game_over_title", "game_over_score", "game_over_action_play", "game_over_action_quit"],
+      "properties": {
+        "bar_header": { "$ref": "#/definitions/style" },
+        "bar_footer": { "$ref": "#/definitions/style" },
+        "settings_panel": { "$ref": "#/definitions/style" },
+        "border": { "$ref": "#/definitions/style" },
+        "title": { "$ref": "#/definitions/style" },
+        "tagline": { "$ref": "#/definitions/style" },
+        "heading": { "$ref": "#/definitions/style" },
+        "option_normal": { "$ref": "#/definitions/style" },
+        "option_active": { "$ref": "#/definitions/style" },
+        "start_prompt": { "$ref": "#/definitions/style" },
+        "dim_help": { "$ref": "#/definitions/style" },
+        "high_score": { "$ref": "#/definitions/style" },
+        "snake_head": { "$ref": "#/definitions/style" },
+        "snake_body": { "$ref": "#/definitions/style" },
+        "food": { "$ref": "#/definitions/style" },
+        "game_over_border": { "$ref": "#/definitions/style" },
+        "game_over_title": { "$ref": "#/definitions/style" },
+        "game_over_score": { "$ref": "#/definitions/style" },
+        "game_over_action_play": { "$ref": "#/definitions/style" },
+        "game_over_action_quit": { "$ref": "#/definitions/style" }
+      },
+      "additionalProperties": false
+    },
+    "style": {
+      "type": "object",
+      "required": ["fg", "bold"],
+      "properties": {
+        "fg": { "type": "integer", "minimum": 0, "maximum": 255 },
+        "bg": { "type": "integer", "minimum": 0, "maximum": 255 },
+        "bold": { "type": "boolean" }
       },
       "additionalProperties": false
     }

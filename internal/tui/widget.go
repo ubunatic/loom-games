@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"strings"
 	"time"
 
 	"loom-games/internal/snake"
@@ -58,7 +59,7 @@ func (gw *GameWidget) TickInterval() time.Duration {
 		return 0 // Stop ticking when in Title, Paused, or Game Over
 	}
 	vertical := snap.Direction == snake.DirUp || snap.Direction == snake.DirDown
-	return gw.spec.SpeedDuration(gw.spec.Rendering.Mode, snap.Difficulty.String(), vertical)
+	return gw.spec.SpeedDuration(gw.spec.Rendering.Mode, string(snap.Difficulty), vertical)
 }
 
 // Tick is called periodically by loom Pane.
@@ -84,12 +85,12 @@ func (gw *GameWidget) PaneRequest() loom.PaneRequest {
 
 // ContentHeight estimates the required height.
 func (gw *GameWidget) ContentHeight() int {
-	return 22
+	return gw.spec.UI.Layout.ContentHeight
 }
 
 // ContentWidth estimates the required width.
 func (gw *GameWidget) ContentWidth() int {
-	return 72
+	return gw.spec.UI.Layout.ContentWidth
 }
 
 // ConsumeKey adapts the game's keyboard handler to Loom's event interface.
@@ -107,7 +108,7 @@ func (gw *GameWidget) HandleKey(e loom.KeyEvent) (quit bool) {
 	snap := gw.engine.Snapshot()
 
 	// Global Quit keys
-	if e.Is("ctrl-c", "ctrl-q") {
+	if keyMatches(e, gw.spec.Controls.QuitGlobal) {
 		_ = storage.SaveIfHigher(snap.HighScore)
 		return true
 	}
@@ -115,11 +116,11 @@ func (gw *GameWidget) HandleKey(e loom.KeyEvent) (quit bool) {
 		gw.handleSettingsKey(e)
 		return false
 	}
-	if e.Is(gw.spec.Controls.OpenSettings...) {
+	if keyMatches(e, gw.spec.Controls.OpenSettings) {
 		gw.openSettings()
 		return false
 	}
-	if e.Is(gw.spec.Controls.ToggleRenderingMode...) {
+	if keyMatches(e, gw.spec.Controls.ToggleRenderingMode) {
 		gw.toggleRenderingMode()
 		return false
 	}
@@ -140,7 +141,7 @@ func (gw *GameWidget) HandleKey(e loom.KeyEvent) (quit bool) {
 
 func (gw *GameWidget) openSettings() {
 	selected := 0
-	current := gw.engine.Snapshot().Difficulty.Name()
+	current := string(gw.engine.Snapshot().Difficulty)
 	for i, option := range gw.spec.Difficulty.Options {
 		if option.Name == current {
 			selected = i
@@ -155,25 +156,25 @@ func (gw *GameWidget) openSettings() {
 
 func (gw *GameWidget) handleSettingsKey(e loom.KeyEvent) {
 	options := gw.spec.Difficulty.Options
-	if e.Is(gw.spec.Controls.SettingsCancel...) {
+	if keyMatches(e, gw.spec.Controls.SettingsCancel) {
 		gw.settings.open = false
 		gw.settings.err = ""
 		gw.invalidateView()
 		return
 	}
-	if e.Is(gw.spec.Controls.SettingsPrevious...) && len(options) > 0 {
+	if keyMatches(e, gw.spec.Controls.SettingsPrevious) && len(options) > 0 {
 		gw.settings.selected = (gw.settings.selected + len(options) - 1) % len(options)
 		gw.settings.err = ""
 		gw.invalidateView()
 		return
 	}
-	if e.Is(gw.spec.Controls.SettingsNext...) && len(options) > 0 {
+	if keyMatches(e, gw.spec.Controls.SettingsNext) && len(options) > 0 {
 		gw.settings.selected = (gw.settings.selected + 1) % len(options)
 		gw.settings.err = ""
 		gw.invalidateView()
 		return
 	}
-	if e.Is(gw.spec.Controls.SettingsConfirm...) && gw.settings.selected < len(options) {
+	if keyMatches(e, gw.spec.Controls.SettingsConfirm) && gw.settings.selected < len(options) {
 		gw.selectDifficulty(options[gw.settings.selected].Name)
 		if gw.settings.err == "" {
 			gw.settings.open = false
@@ -183,9 +184,8 @@ func (gw *GameWidget) handleSettingsKey(e loom.KeyEvent) {
 }
 
 func (gw *GameWidget) selectDifficulty(name string) {
-	difficulty, ok := snake.ParseDifficulty(name)
-	if !ok {
-		gw.settings.err = "unknown difficulty " + name
+	if _, ok := gw.spec.DifficultyOption(name); !ok {
+		gw.settings.err = strings.ReplaceAll(gw.spec.UI.UnknownDifficultyError, "{DIFFICULTY}", name)
 		gw.invalidateView()
 		return
 	}
@@ -194,7 +194,7 @@ func (gw *GameWidget) selectDifficulty(name string) {
 		gw.invalidateView()
 		return
 	}
-	gw.engine.SetDifficulty(difficulty)
+	gw.engine.SetDifficulty(snake.Difficulty(name))
 	gw.settings.err = ""
 	gw.invalidateView()
 }
@@ -221,13 +221,13 @@ func (gw *GameWidget) toggleRenderingMode() {
 }
 
 func (gw *GameWidget) handleKeyTitle(e loom.KeyEvent) (quit bool) {
-	if e.Is("q", "Q", "esc") {
+	if keyMatches(e, gw.spec.Controls.Quit) {
 		return true
 	}
 
 	options := gw.spec.Difficulty.Options
-	if len(options) > 0 && (e.Is(gw.spec.Controls.SettingsPrevious...) || e.Is(gw.spec.Controls.SettingsNext...)) {
-		current := gw.engine.Snapshot().Difficulty.Name()
+	if len(options) > 0 && (keyMatches(e, gw.spec.Controls.SettingsPrevious) || keyMatches(e, gw.spec.Controls.SettingsNext)) {
+		current := string(gw.engine.Snapshot().Difficulty)
 		selected := 0
 		for i, option := range options {
 			if option.Name == current {
@@ -235,7 +235,7 @@ func (gw *GameWidget) handleKeyTitle(e loom.KeyEvent) (quit bool) {
 				break
 			}
 		}
-		if e.Is(gw.spec.Controls.SettingsPrevious...) {
+		if keyMatches(e, gw.spec.Controls.SettingsPrevious) {
 			selected = (selected + len(options) - 1) % len(options)
 		} else {
 			selected = (selected + 1) % len(options)
@@ -245,14 +245,14 @@ func (gw *GameWidget) handleKeyTitle(e loom.KeyEvent) (quit bool) {
 	}
 
 	for _, option := range gw.spec.Difficulty.Options {
-		if e.Is(option.Key) {
+		if keyMatches(e, []string{option.Key}) {
 			gw.selectDifficulty(option.Name)
 			return false
 		}
 	}
 
 	// Start game
-	if e.Is("space", "enter") || e.Text == " " {
+	if keyMatches(e, gw.spec.Controls.Start) {
 		gw.engine.Start(gw.engine.Snapshot().Difficulty)
 		return false
 	}
@@ -261,36 +261,36 @@ func (gw *GameWidget) handleKeyTitle(e loom.KeyEvent) (quit bool) {
 }
 
 func (gw *GameWidget) handleKeyRunning(e loom.KeyEvent) (quit bool) {
-	if e.Is("q", "Q", "esc") {
+	if keyMatches(e, gw.spec.Controls.Quit) {
 		_ = storage.SaveIfHigher(gw.engine.Snapshot().HighScore)
 		return true
 	}
 
-	if e.Is("space") || e.Text == " " || e.Is("p", "P") {
+	if keyMatches(e, gw.spec.Controls.Pause) {
 		gw.engine.Pause()
 		return false
 	}
 
-	if e.Is("r", "R") {
+	if keyMatches(e, gw.spec.Controls.Restart) {
 		_ = storage.SaveIfHigher(gw.engine.Snapshot().HighScore)
 		gw.engine.Start(gw.engine.Snapshot().Difficulty)
 		return false
 	}
 
 	// Direction controls: Arrow keys, WASD, Vim hjkl
-	if e.Is("up", "w", "W", "k", "K") {
+	if keyMatches(e, gw.spec.Controls.MoveUp) {
 		gw.engine.ChangeDirection(snake.DirUp)
 		return false
 	}
-	if e.Is("down", "s", "S", "j", "J") {
+	if keyMatches(e, gw.spec.Controls.MoveDown) {
 		gw.engine.ChangeDirection(snake.DirDown)
 		return false
 	}
-	if e.Is("left", "a", "A", "h", "H") {
+	if keyMatches(e, gw.spec.Controls.MoveLeft) {
 		gw.engine.ChangeDirection(snake.DirLeft)
 		return false
 	}
-	if e.Is("right", "d", "D", "l", "L") {
+	if keyMatches(e, gw.spec.Controls.MoveRight) {
 		gw.engine.ChangeDirection(snake.DirRight)
 		return false
 	}
@@ -299,17 +299,17 @@ func (gw *GameWidget) handleKeyRunning(e loom.KeyEvent) (quit bool) {
 }
 
 func (gw *GameWidget) handleKeyPaused(e loom.KeyEvent) (quit bool) {
-	if e.Is("q", "Q", "esc") {
+	if keyMatches(e, gw.spec.Controls.Quit) {
 		_ = storage.SaveIfHigher(gw.engine.Snapshot().HighScore)
 		return true
 	}
 
-	if e.Is("space", "enter") || e.Text == " " || e.Is("p", "P") {
+	if keyMatches(e, gw.spec.Controls.Pause) {
 		gw.engine.Pause()
 		return false
 	}
 
-	if e.Is("r", "R") {
+	if keyMatches(e, gw.spec.Controls.Restart) {
 		_ = storage.SaveIfHigher(gw.engine.Snapshot().HighScore)
 		gw.engine.Start(gw.engine.Snapshot().Difficulty)
 		return false
@@ -319,12 +319,12 @@ func (gw *GameWidget) handleKeyPaused(e loom.KeyEvent) (quit bool) {
 }
 
 func (gw *GameWidget) handleKeyGameOver(e loom.KeyEvent) (quit bool) {
-	if e.Is("q", "Q", "esc") {
+	if keyMatches(e, gw.spec.Controls.Quit) {
 		_ = storage.SaveIfHigher(gw.engine.Snapshot().HighScore)
 		return true
 	}
 
-	if e.Is("r", "R", "space", "enter") || e.Text == " " {
+	if keyMatches(e, gw.spec.Controls.Restart) || keyMatches(e, gw.spec.Controls.Start) {
 		gw.engine.Start(gw.engine.Snapshot().Difficulty)
 		return false
 	}
@@ -334,5 +334,19 @@ func (gw *GameWidget) handleKeyGameOver(e loom.KeyEvent) (quit bool) {
 
 // HandleMouse satisfies loom.Widget.
 func (gw *GameWidget) HandleMouse(e loom.MouseEvent) (quit bool) {
+	return false
+}
+
+func keyMatches(e loom.KeyEvent, keys []string) bool {
+	if e.Is(keys...) {
+		return true
+	}
+	if e.Text == " " {
+		for _, key := range keys {
+			if key == "space" {
+				return true
+			}
+		}
+	}
 	return false
 }

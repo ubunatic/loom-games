@@ -35,14 +35,13 @@ type Engine struct {
 
 // NewEngine creates an initialized Snake game engine with the given spec and high score.
 func NewEngine(s spec.SnakeSpec, highScore int) *Engine {
-	difficulty, _ := ParseDifficulty(s.Difficulty.Default)
 	e := &Engine{
 		spec:       s,
 		rng:        rand.New(rand.NewSource(time.Now().UnixNano())),
 		Width:      s.Grid.Width,
 		Height:     s.Grid.Height,
 		State:      StateTitle,
-		Difficulty: difficulty,
+		Difficulty: Difficulty(s.Difficulty.Default),
 		HighScore:  highScore,
 	}
 	e.Reset()
@@ -161,7 +160,7 @@ func (e *Engine) initializeSnakeLocked() bool {
 		return false
 	}
 
-	length := min(4, e.Width)
+	length := min(e.spec.InitialBodyLength, e.Width)
 	headX := (e.Width + length - 1) / 2
 	midY := e.Height / 2
 	e.Body = make([]Point, length)

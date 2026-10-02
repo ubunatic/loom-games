@@ -27,7 +27,7 @@ func TestGameplayLayoutMatchesActiveGameGeometry(t *testing.T) {
 	}
 	gameGrid := snake.RenderSnake(snake.RenderMode(mode.Name), geometry, snap.Width, snap.Height, nil)
 
-	const canvasWidth, canvasHeight = 72, 22
+	canvasWidth, canvasHeight := s.UI.Layout.ContentWidth, s.UI.Layout.ContentHeight
 	layout := view.gameplayLayout(canvasWidth, canvasHeight, snap)
 	wantWidth := min(canvasWidth-arenaBorderCells, gameGrid.Width)
 	wantHeight := min(canvasHeight-canvasHeaderRows-canvasFooterRows-arenaBorderCells, gameGrid.Height)
@@ -41,13 +41,14 @@ func TestEffectiveGridSizeUsesRendererResolution(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadSnakeSpec failed: %v", err)
 	}
+	wantWidth, wantHeight := s.Grid.Width, s.Grid.Height
 	s.Grid.Width = 1000
 	s.Grid.Height = 1000
 	engine := snake.NewEngine(s, 0)
 	view := NewView(s, engine)
 
-	width, height := view.effectiveGridSize(72, 22)
-	if width != 70 || height != 36 {
-		t.Fatalf("effective logical grid = %dx%d, want shared 70x36 grid for 70x18 arena", width, height)
+	width, height := view.effectiveGridSize(s.UI.Layout.ContentWidth, s.UI.Layout.ContentHeight)
+	if width != wantWidth || height != wantHeight {
+		t.Fatalf("effective logical grid = %dx%d, want configured %dx%d grid", width, height, wantWidth, wantHeight)
 	}
 }

@@ -16,7 +16,7 @@ func newTestEngine() (*snake.Engine, spec.SnakeSpec) {
 }
 
 func TestEngineInitialState(t *testing.T) {
-	e, _ := newTestEngine()
+	e, s := newTestEngine()
 	snap := e.Snapshot()
 
 	if snap.State != snake.StateTitle {
@@ -28,14 +28,14 @@ func TestEngineInitialState(t *testing.T) {
 	if snap.HighScore != 100 {
 		t.Fatalf("expected 100 high score, got %d", snap.HighScore)
 	}
-	if len(snap.Body) != 4 {
-		t.Fatalf("expected initial snake length 4, got %d", len(snap.Body))
+	if len(snap.Body) != s.InitialBodyLength {
+		t.Fatalf("expected initial snake length %d from spec, got %d", s.InitialBodyLength, len(snap.Body))
 	}
 }
 
 func TestEngineStartAndMovement(t *testing.T) {
 	e, _ := newTestEngine()
-	e.Start(snake.DifficultyNormal)
+	e.Start(snake.Difficulty("normal"))
 
 	snap := e.Snapshot()
 	if snap.State != snake.StateRunning {
@@ -57,7 +57,7 @@ func TestEngineStartAndMovement(t *testing.T) {
 
 func TestEngineDirectionChangeAndReverseRejection(t *testing.T) {
 	e, _ := newTestEngine()
-	e.Start(snake.DifficultyNormal)
+	e.Start(snake.Difficulty("normal"))
 	e.Body[0].X--
 	e.Body[1].X--
 	e.Body[2].X--
@@ -87,7 +87,7 @@ func TestEngineDirectionChangeAndReverseRejection(t *testing.T) {
 
 func TestEngineWallCollision(t *testing.T) {
 	e, _ := newTestEngine()
-	e.Start(snake.DifficultyNormal)
+	e.Start(snake.Difficulty("normal"))
 
 	// Move right until hitting wall
 	snap := e.Snapshot()
@@ -116,7 +116,7 @@ func TestEngineMidpointRemainsPlayableAfterSmallerPresentationBounds(t *testing.
 	e = snake.NewEngine(s, 0)
 	e.SetRNG(rand.New(rand.NewSource(42)))
 	e.SetBounds(100, 20)
-	e.Start(snake.DifficultyNormal)
+	e.Start(snake.Difficulty("normal"))
 
 	for e.Snapshot().Body[0].X <= 50 {
 		_, over := e.Tick()
@@ -144,7 +144,7 @@ func TestEngineMidpointRemainsPlayableAfterSmallerPresentationBounds(t *testing.
 
 func TestEngineSelfCollision(t *testing.T) {
 	e, _ := newTestEngine()
-	e.Start(snake.DifficultyNormal)
+	e.Start(snake.Difficulty("normal"))
 
 	// Make snake longer manually for easy collision test
 	// e.g. head at (10, 10), body looping around
@@ -174,7 +174,7 @@ func PointManual(pts ...snake.Point) []snake.Point {
 
 func TestEngineFoodConsumptionAndScore(t *testing.T) {
 	e, s := newTestEngine()
-	e.Start(snake.DifficultyNormal)
+	e.Start(snake.Difficulty("normal"))
 
 	snap := e.Snapshot()
 	head := snap.Body[0]
@@ -199,7 +199,7 @@ func TestEngineFoodConsumptionAndScore(t *testing.T) {
 
 func TestEnginePauseResume(t *testing.T) {
 	e, _ := newTestEngine()
-	e.Start(snake.DifficultyNormal)
+	e.Start(snake.Difficulty("normal"))
 
 	e.Pause()
 	if e.Snapshot().State != snake.StatePaused {
@@ -219,7 +219,7 @@ func TestEnginePauseResume(t *testing.T) {
 
 func TestEngineFoodSpawningNeverOverlapsNewHead(t *testing.T) {
 	e, _ := newTestEngine()
-	e.Start(snake.DifficultyNormal)
+	e.Start(snake.Difficulty("normal"))
 
 	snap := e.Snapshot()
 	head := snap.Body[0]
@@ -279,7 +279,7 @@ func TestEngineFullBoardVictoryHandling(t *testing.T) {
 func TestEngineSetBoundsKeepsActiveLogicalGridStable(t *testing.T) {
 	e, _ := newTestEngine()
 	e.SetBounds(40, 12)
-	e.Start(snake.DifficultyNormal)
+	e.Start(snake.Difficulty("normal"))
 
 	snap := e.Snapshot()
 	if snap.Width != 40 || snap.Height != 12 {

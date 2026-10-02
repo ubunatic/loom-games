@@ -19,7 +19,7 @@ func TestViewsRendering(t *testing.T) {
 	engine := snake.NewEngine(s, 850)
 	view := tui.NewView(s, engine)
 
-	canvas := loom.NewCanvas(72, 22)
+	canvas := loom.NewCanvas(s.UI.Layout.ContentWidth, s.UI.Layout.ContentHeight)
 
 	// Test Title screen rendering
 	view.Draw(canvas, canvas.Bounds())
@@ -27,34 +27,34 @@ func TestViewsRendering(t *testing.T) {
 	if !strings.Contains(row0, "Snake") || !strings.Contains(row0, "Loom Games") {
 		t.Errorf("title row 0 mismatch: %s", row0)
 	}
-	row3 := canvas.Row(3)
+	row3 := canvas.Row(s.UI.Layout.TitleY)
 	if !strings.Contains(row3, "S N A K E") {
 		t.Errorf("title row 3 mismatch: %s", row3)
 	}
-	if row14 := canvas.Row(14); !strings.Contains(row14, "High Score:") {
-		t.Errorf("title high-score row was overwritten: %s", row14)
+	if highScoreRow := canvas.Row(s.UI.Layout.HighScoreY); !strings.Contains(highScoreRow, s.UI.HighScoreTitleLabel+":") {
+		t.Errorf("title high-score row was overwritten: %s", highScoreRow)
 	}
-	if footer := canvas.Row(21); !strings.Contains(footer, "[Space/Enter] Play") {
+	if footer := canvas.Row(canvas.Rows() - 1); !strings.Contains(footer, "[Space/Enter] Play") {
 		t.Errorf("title footer mismatch: %s", footer)
 	}
-	if footer := canvas.Row(21); !strings.Contains(footer, "[O] Settings") || !strings.Contains(footer, "[M] Render") || !strings.Contains(footer, "[Q] Quit") {
+	if footer := canvas.Row(canvas.Rows() - 1); !strings.Contains(footer, "[O] Settings") || !strings.Contains(footer, "[M] Render") || !strings.Contains(footer, "[Q] Quit") {
 		t.Errorf("title footer hides controls at the default width: %s", footer)
 	}
 
 	// Test Gameplay screen rendering
-	engine.Start(snake.DifficultyNormal)
+	engine.Start(snake.Difficulty("normal"))
 	engine.Score = 140
 	canvas.Clear()
 	view.Draw(canvas, canvas.Bounds())
 	gpRow0 := canvas.Row(0)
-	if !strings.Contains(gpRow0, "Score: 140") || !strings.Contains(gpRow0, "High: 850") {
+	if !strings.Contains(gpRow0, s.UI.ScoreLabel+": 140") || !strings.Contains(gpRow0, s.UI.HighScoreLabel+": 850") {
 		t.Errorf("gameplay row 0 mismatch: %s", gpRow0)
 	}
 
 	// Test GameOver screen rendering
 	engine.Tick()
 	// Force Game Over
-	engine.Start(snake.DifficultyNormal)
+	engine.Start(snake.Difficulty("normal"))
 	engine.Score = 320
 	// move snake into wall
 	for i := 0; i < 150 && engine.Snapshot().State != snake.StateGameOver; i++ {
@@ -63,12 +63,12 @@ func TestViewsRendering(t *testing.T) {
 	canvas.Clear()
 	view.Draw(canvas, canvas.Bounds())
 	goRow0 := canvas.Row(0)
-	if !strings.Contains(goRow0, "[GAME OVER]") {
+	if !strings.Contains(goRow0, s.UI.GameOverLabel) {
 		t.Errorf("gameover row 0 mismatch: %s", goRow0)
 	}
 	gameOverVisible := false
 	for y := 0; y < canvas.Rows(); y++ {
-		gameOverVisible = gameOverVisible || strings.Contains(canvas.Row(y), "GAME OVER")
+		gameOverVisible = gameOverVisible || strings.Contains(canvas.Row(y), s.UI.GameOverDialogTitle)
 	}
 	if !gameOverVisible {
 		t.Error("gameover dialog title was not visible")
@@ -87,7 +87,7 @@ func TestGameplayBoundsFollowSpecAndPaneSize(t *testing.T) {
 	view := tui.NewView(s, engine)
 	canvas := loom.NewCanvas(42, 12)
 	view.Draw(canvas, canvas.Bounds())
-	engine.Start(snake.DifficultyNormal)
+	engine.Start(snake.Difficulty("normal"))
 	canvas.Clear()
 	view.Draw(canvas, canvas.Bounds())
 
@@ -116,17 +116,17 @@ func TestFPSUsesLoomMetricsAndFitsNarrowHeader(t *testing.T) {
 		t.Fatal(err)
 	}
 	engine := snake.NewEngine(s, 0)
-	engine.Start(snake.DifficultyHard)
+	engine.Start(snake.Difficulty("hard"))
 	widget := tui.NewGameWidget(s, engine)
 	metrics := &loom.RenderMetrics{LoomFPS: 37.4}
 	widget.SetRenderMetrics(metrics)
 
-	wide := loom.NewCanvas(72, 22)
+	wide := loom.NewCanvas(s.UI.Layout.ContentWidth, s.UI.Layout.ContentHeight)
 	widget.Draw(wide, wide.Bounds())
 	if row := wide.Row(0); !strings.Contains(row, "FPS: 37.4") {
 		t.Fatalf("gameplay header did not render measured Loom FPS: %s", row)
 	}
-	widget.HandleKey(loom.KeyEvent{Text: "m"})
+	widget.HandleKey(loom.KeyEvent{Text: s.Controls.ToggleRenderingMode[0]})
 	wide.Clear()
 	widget.Draw(wide, wide.Bounds())
 	if row := wide.Row(0); !strings.Contains(row, "FPS: 37.4") {
@@ -155,7 +155,7 @@ func TestSettingsOverlayUsesSpecCopyAndFitsNarrowCanvas(t *testing.T) {
 	}
 	s.UI.SettingsTitle = "Options"
 	engine := snake.NewEngine(s, 0)
-	engine.Start(snake.DifficultyNormal)
+	engine.Start(snake.Difficulty("normal"))
 	widget := tui.NewGameWidget(s, engine)
 	widget.HandleKey(loom.KeyEvent{Text: s.Controls.OpenSettings[0]})
 
@@ -179,8 +179,7 @@ func TestNarrowSettingsShowsSelectedDifficulty(t *testing.T) {
 	for _, option := range s.Difficulty.Options {
 		t.Run(option.Name, func(t *testing.T) {
 			engine := snake.NewEngine(s, 0)
-			difficulty, _ := snake.ParseDifficulty(option.Name)
-			engine.SetDifficulty(difficulty)
+			engine.SetDifficulty(snake.Difficulty(option.Name))
 			widget := tui.NewGameWidget(s, engine)
 			widget.HandleKey(loom.KeyEvent{Text: s.Controls.OpenSettings[0]})
 			canvas := loom.NewCanvas(20, 8)

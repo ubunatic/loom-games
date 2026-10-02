@@ -10,88 +10,6 @@ import (
 	"ubunatic.com/loom"
 )
 
-// Style palette matching v0 ANSI mocks
-var (
-	// Top and bottom bar style: FG 231 (white), BG 236 (dark grey)
-	StyleBarHeader = loom.Style{
-		FG:   loom.ColorIndex(231),
-		BG:   loom.ColorIndex(236),
-		Bold: true,
-	}
-
-	StyleBarFooter = loom.Style{
-		FG: loom.ColorIndex(250),
-		BG: loom.ColorIndex(236),
-	}
-
-	// Border style: FG 244 (medium grey)
-	StyleBorder = loom.Style{
-		FG: loom.ColorIndex(244),
-	}
-
-	// Title screen styles
-	StyleTitleGreen = loom.Style{
-		FG:   loom.ColorIndex(46),
-		Bold: true,
-	}
-	StyleTitleSub = loom.Style{
-		FG: loom.ColorIndex(250),
-	}
-	StyleHeading = loom.Style{
-		FG:   loom.ColorIndex(231),
-		Bold: true,
-	}
-	StyleOptionNormal = loom.Style{
-		FG: loom.ColorIndex(244),
-	}
-	StyleOptionActive = loom.Style{
-		FG:   loom.ColorIndex(226),
-		Bold: true,
-	}
-	StyleStartPrompt = loom.Style{
-		FG:   loom.ColorIndex(51),
-		Bold: true,
-	}
-	StyleDimHelp = loom.Style{
-		FG: loom.ColorIndex(244),
-	}
-	StyleHighScore = loom.Style{
-		FG: loom.ColorIndex(240),
-	}
-
-	// Gameplay styles
-	StyleSnakeHead = loom.Style{
-		FG:   loom.ColorIndex(226),
-		Bold: true,
-	}
-	StyleSnakeBody = loom.Style{
-		FG: loom.ColorIndex(46),
-	}
-	StyleFood = loom.Style{
-		FG:   loom.ColorIndex(196),
-		Bold: true,
-	}
-
-	// Game Over styles
-	StyleGameOverBorder = loom.Style{
-		FG: loom.ColorIndex(196),
-	}
-	StyleGameOverTitle = loom.Style{
-		FG:   loom.ColorIndex(196),
-		Bold: true,
-	}
-	StyleGameOverScore = loom.Style{
-		FG: loom.ColorIndex(231),
-	}
-	StyleGameOverActionPlay = loom.Style{
-		FG:   loom.ColorIndex(46),
-		Bold: true,
-	}
-	StyleGameOverActionQuit = loom.Style{
-		FG: loom.ColorIndex(244),
-	}
-)
-
 // View manages drawing the Snake game onto a loom.Canvas.
 type View struct {
 	spec     spec.SnakeSpec
@@ -126,6 +44,15 @@ func NewView(s spec.SnakeSpec, engine *snake.Engine) *View {
 	}
 }
 
+func (v *View) style(name string) loom.Style {
+	configured := v.spec.UI.Theme[name]
+	style := loom.Style{FG: loom.ColorIndex(uint8(configured.FG)), Bold: configured.Bold}
+	if configured.BG != nil {
+		style.BG = loom.ColorIndex(uint8(*configured.BG))
+	}
+	return style
+}
+
 // Draw renders the appropriate screen based on current engine state.
 func (v *View) Draw(c *loom.Canvas, r loom.Rect) {
 	cols, rows := c.Cols(), c.Rows()
@@ -155,62 +82,58 @@ func (v *View) Draw(c *loom.Canvas, r loom.Rect) {
 // DrawTitle renders the Title screen matching docs/design/v0/snake-title.ansi.
 func (v *View) DrawTitle(c *loom.Canvas, snap snake.Snapshot) {
 	totalCols := c.Cols()
+	ui := v.spec.UI
+	layoutConfig := ui.Layout
 
 	// Row 0: Top bar
 	// " Snake                                                      Loom Games  "
-	titleLeft := " Snake"
+	titleLeft := " " + ui.Title
 	titleRight := "Loom Games  "
-	spaces := totalCols - len(titleLeft) - len(titleRight)
+	spaces := totalCols - loom.StringWidth(titleLeft) - loom.StringWidth(titleRight)
 	if spaces < 0 {
 		spaces = 0
 	}
 	topBarText := titleLeft + strings.Repeat(" ", spaces) + titleRight
-	c.Write(0, 0, topBarText, StyleBarHeader)
+	c.Write(0, 0, topBarText, v.style("bar_header"))
 
 	layout := v.gameplayLayout(c.Cols(), c.Rows(), snap)
-	c.DrawBorder(layout.arena, loom.BoxBorderStyleSharp, StyleBorder)
+	c.DrawBorder(layout.arena, loom.BoxBorderStyleSharp, v.style("border"))
 
-	// Inner content (arena starts at Y=1, inner Y=2 to 20)
-	// Row 3 (Y=3 in 0-index): "    S N A K E"
-	c.Write(4, 3, "S N A K E", StyleTitleGreen)
-	// Row 4 (Y=4): "    Classic Terminal Arcade Game"
-	c.Write(4, 4, "Classic Terminal Arcade Game", StyleTitleSub)
+	title := strings.Join(strings.Split(strings.ToUpper(strings.TrimSpace(ui.Title)), ""), " ")
+	c.Write(layoutConfig.TitleX, layoutConfig.TitleY, title, v.style("title"))
+	c.Write(layoutConfig.TitleX, layoutConfig.TaglineY, ui.Tagline, v.style("tagline"))
 
-	// Row 6 (Y=6): "    Difficulty:"
-	c.Write(4, 6, v.spec.UI.SettingsDifficulty+":", StyleHeading)
+	c.Write(layoutConfig.TitleX, layoutConfig.DifficultyLabelY, ui.SettingsDifficulty+":", v.style("heading"))
 
 	for i, option := range v.spec.Difficulty.Options {
-		if i >= max(0, layout.footerY-8) {
+		row := layoutConfig.DifficultyOptionsY + i
+		if row >= layoutConfig.StartPromptY || row >= layout.footerY {
 			break
 		}
-		difficulty, _ := snake.ParseDifficulty(option.Name)
-		interval := v.spec.SpeedDuration(v.spec.Rendering.Mode, difficulty.String(), false) / time.Millisecond
+		interval := v.spec.SpeedDuration(v.spec.Rendering.Mode, option.Name, false) / time.Millisecond
 		marker := "  "
-		style := StyleOptionNormal
-		if snap.Difficulty == difficulty {
+		style := v.style("option_normal")
+		if string(snap.Difficulty) == option.Name {
 			marker = "▶ "
-			style = StyleOptionActive
+			style = v.style("option_active")
 		}
-		c.Write(4, 7+i, fmt.Sprintf("%s[%s] %s (%dms)", marker, option.Key, option.Label, interval), style)
+		c.Write(layoutConfig.TitleX, row, fmt.Sprintf("%s[%s] %s (%dms)", marker, option.Key, option.Label, interval), style)
 	}
 
-	// Row 11 (Y=11): start prompt.
-	c.Write(4, 11, v.spec.UI.TitleStartPrompt, StyleStartPrompt)
-	// Row 12 (Y=12): "    Use [1-3] to pick speed"
-	c.Write(4, 12, v.uiText(v.spec.UI.DifficultyHint), StyleDimHelp)
+	c.Write(layoutConfig.TitleX, layoutConfig.StartPromptY, v.uiText(ui.TitleStartPrompt), v.style("start_prompt"))
+	c.Write(layoutConfig.TitleX, layoutConfig.DifficultyHintY, v.uiText(ui.DifficultyHint), v.style("dim_help"))
 	if v.settings != nil && v.settings.err != "" {
-		c.Write(4, 15, v.spec.UI.SettingsSaveError+": "+v.settings.err, StyleDimHelp)
+		c.Write(layoutConfig.TitleX, layoutConfig.SettingsErrorY, ui.SettingsSaveError+": "+v.settings.err, v.style("dim_help"))
 	}
 
-	// Row 14 (Y=14): "    High Score: <N>"
-	c.Write(4, 14, fmt.Sprintf("%s: %d", v.spec.UI.HighScoreTitleLabel, snap.HighScore), StyleHighScore)
+	c.Write(layoutConfig.TitleX, layoutConfig.HighScoreY, fmt.Sprintf("%s: %d", ui.HighScoreTitleLabel, snap.HighScore), v.style("high_score"))
 
 	// Bottom key legend follows the arena.
 	footer := v.uiText(v.spec.UI.KeysLegendTitle)
-	if len(footer) < totalCols {
-		footer += strings.Repeat(" ", totalCols-len(footer))
+	if footerWidth := loom.StringWidth(footer); footerWidth < totalCols {
+		footer += strings.Repeat(" ", totalCols-footerWidth)
 	}
-	c.Write(0, layout.footerY, footer, StyleBarFooter)
+	c.Write(0, layout.footerY, footer, v.style("bar_footer"))
 }
 
 // DrawGameplay renders the gameplay screen matching docs/design/v0/snake-gameplay.ansi.
@@ -220,26 +143,26 @@ func (v *View) DrawGameplay(c *loom.Canvas, snap snake.Snapshot) {
 	// Top bar:
 	// " Snake                               Score: 140   High: 850   Speed: Normal  "
 	// or "[PAUSED]" if paused
-	left := " Snake"
-	writeStatusHeader(c, left, v.gameplayStatus(snap, totalCols-loom.StringWidth(left)))
+	left := " " + v.spec.UI.Title
+	writeStatusHeader(c, left, v.gameplayStatus(snap, totalCols-loom.StringWidth(left)), v.style("bar_header"))
 
 	layout := v.gameplayLayout(c.Cols(), c.Rows(), snap)
-	c.DrawBorder(layout.arena, loom.BoxBorderStyleSharp, StyleBorder)
+	c.DrawBorder(layout.arena, loom.BoxBorderStyleSharp, v.style("border"))
 
 	v.drawSnake(c, snap)
 
 	// Bottom bar
 	footer := v.uiText(v.spec.UI.KeysLegendGameplay)
-	if len(footer) < totalCols {
-		footer += strings.Repeat(" ", totalCols-len(footer))
+	if footerWidth := loom.StringWidth(footer); footerWidth < totalCols {
+		footer += strings.Repeat(" ", totalCols-footerWidth)
 	}
-	c.Write(0, layout.footerY, footer, StyleBarFooter)
+	c.Write(0, layout.footerY, footer, v.style("bar_footer"))
 }
 
 // drawSnake writes a renderer-specific terminal grid into the playable arena.
 func (v *View) drawSnake(c *loom.Canvas, snap snake.Snapshot) {
 	mode := v.renderingMode()
-	grid := snake.RenderSnake(snake.RenderMode(mode.Name), mode.geometry, snap.Width, snap.Height, snap.Body)
+	grid := snake.RenderSnake(snake.RenderMode(mode.Name), mode.geometry, snap.Width, snap.Height, snap.Body, snake.RenderSymbols{Body: v.spec.Symbols.SnakeBody})
 	layout := v.gameplayLayout(c.Cols(), c.Rows(), snap)
 	foodGrid := snake.RenderedGrid{}
 	food := snake.CanvasPoint(mode.geometry, snap.Food)
@@ -251,18 +174,33 @@ func (v *View) drawSnake(c *loom.Canvas, snap snake.Snapshot) {
 		for x := 0; x < grid.Width && x < layout.innerWidth; x++ {
 			glyph := grid.CellAt(x, y)
 			if grid.MaskAt(x, y) != 0 {
-				style := StyleSnakeBody
+				style := v.style("snake_body")
 				if foodGrid.MaskAt(x, y) != 0 {
 					// One terminal cell can use only one foreground color. Keep the
-					// snake green in the foreground and reveal the fruit as red behind it.
-					style.BG = StyleFood.FG
+					// snake foreground and reveal the fruit in the background.
+					style.BG = v.style("food").FG
 				}
 				c.Write(1+x, 2+y, glyph, style)
 				continue
 			}
 			if foodGrid.MaskAt(x, y) != 0 {
-				c.Write(1+x, 2+y, foodGrid.CellAt(x, y), StyleFood)
+				c.Write(1+x, 2+y, foodGrid.CellAt(x, y), v.style("food"))
 			}
+		}
+	}
+	if len(snap.Body) > 0 {
+		head := snake.CanvasPoint(mode.geometry, snap.Body[0])
+		if head.X >= 0 && head.X < layout.innerWidth && head.Y >= 0 && head.Y < layout.innerHeight {
+			glyph := v.spec.Symbols.SnakeHeadRight
+			switch snap.Direction {
+			case snake.DirUp:
+				glyph = v.spec.Symbols.SnakeHeadUp
+			case snake.DirDown:
+				glyph = v.spec.Symbols.SnakeHeadDown
+			case snake.DirLeft:
+				glyph = v.spec.Symbols.SnakeHeadLeft
+			}
+			c.Write(1+head.X, 2+head.Y, glyph, v.style("snake_head"))
 		}
 	}
 }
@@ -270,16 +208,16 @@ func (v *View) drawSnake(c *loom.Canvas, snap snake.Snapshot) {
 // DrawGameOver renders the game over modal overlay matching docs/design/v0/snake-gameover.ansi.
 func (v *View) DrawGameOver(c *loom.Canvas, snap snake.Snapshot) {
 	totalCols := c.Cols()
-	left := " Snake"
-	writeStatusHeader(c, left, v.gameOverStatus(snap, c.Cols()-loom.StringWidth(left)))
+	left := " " + v.spec.UI.Title
+	writeStatusHeader(c, left, v.gameOverStatus(snap, c.Cols()-loom.StringWidth(left)), v.style("bar_header"))
 
 	layout := v.gameplayLayout(c.Cols(), c.Rows(), snap)
-	c.DrawBorder(layout.arena, loom.BoxBorderStyleSharp, StyleBorder)
+	c.DrawBorder(layout.arena, loom.BoxBorderStyleSharp, v.style("border"))
 
 	v.drawSnake(c, snap)
 
-	boxWidth := min(38, max(0, layout.arena.W-2))
-	boxHeight := min(6, max(0, layout.arena.H-2))
+	boxWidth := min(v.spec.UI.Layout.GameOverWidth, max(0, layout.arena.W-2))
+	boxHeight := min(v.spec.UI.Layout.GameOverHeight, max(0, layout.arena.H-2))
 	if boxWidth >= 4 && boxHeight >= 3 {
 		boxRect := loom.Rect{
 			X: layout.arena.X + (layout.arena.W-boxWidth)/2,
@@ -288,42 +226,50 @@ func (v *View) DrawGameOver(c *loom.Canvas, snap snake.Snapshot) {
 			H: boxHeight,
 		}
 		c.Fill(boxRect, loom.Cell{Text: " "})
-		c.DrawBorder(boxRect, loom.BoxBorderStyleSharp, StyleGameOverBorder)
+		c.DrawBorder(boxRect, loom.BoxBorderStyleSharp, v.style("game_over_border"))
 
-		title := "GAME OVER"
-		if boxWidth < len(title)+2 && boxWidth >= len("OVER")+2 {
-			title = "OVER"
+		title := v.spec.UI.GameOverDialogTitle
+		titleWidth := loom.StringWidth(title)
+		fallbackWidth := loom.StringWidth(v.spec.UI.GameOverDialogFallbackTitle)
+		if boxWidth < titleWidth+2 && boxWidth >= fallbackWidth+2 {
+			title = v.spec.UI.GameOverDialogFallbackTitle
+			titleWidth = fallbackWidth
 		}
-		if boxWidth >= len(title)+2 {
-			c.Write(boxRect.X+(boxRect.W-len(title))/2, boxRect.Y+1, title, StyleGameOverTitle)
+		if boxWidth >= titleWidth+2 {
+			c.Write(boxRect.X+(boxRect.W-titleWidth)/2, boxRect.Y+1, title, v.style("game_over_title"))
 		}
 		if boxHeight >= 4 {
-			scoreLine := fmt.Sprintf("Score: %d   Best: %d", snap.Score, snap.HighScore)
-			if len(scoreLine) > boxWidth-2 {
-				scoreLine = fmt.Sprintf("Score: %d", snap.Score)
+			scoreLine := fmt.Sprintf("%s: %d   %s: %d", v.spec.UI.ScoreLabel, snap.Score, v.spec.UI.GameOverBestLabel, snap.HighScore)
+			scoreWidth := loom.StringWidth(scoreLine)
+			if scoreWidth > boxWidth-2 {
+				scoreLine = fmt.Sprintf("%s: %d", v.spec.UI.ScoreLabel, snap.Score)
+				scoreWidth = loom.StringWidth(scoreLine)
 			}
-			if len(scoreLine) <= boxWidth-2 {
-				scoreX := boxRect.X + (boxRect.W-len(scoreLine))/2
-				c.Write(scoreX, boxRect.Y+2, scoreLine, StyleGameOverScore)
+			if scoreWidth <= boxWidth-2 {
+				scoreX := boxRect.X + (boxRect.W-scoreWidth)/2
+				c.Write(scoreX, boxRect.Y+2, scoreLine, v.style("game_over_score"))
 			}
 		}
 		if boxHeight >= 5 {
 			actionY := boxRect.Y + boxRect.H - 2
-			if boxWidth >= 28 {
-				c.Write(boxRect.X+2, actionY, "[R] Play Again", StyleGameOverActionPlay)
-				c.Write(boxRect.X+boxRect.W-len("[Q] Quit")-2, actionY, "[Q] Quit", StyleGameOverActionQuit)
-			} else if boxWidth >= len("R: Play Q: Quit")+2 {
-				c.Write(boxRect.X+1, actionY, "R: Play Q: Quit", StyleGameOverActionPlay)
+			playAgain := v.uiText(v.spec.UI.GameOverPlayAgain)
+			quit := v.uiText(v.spec.UI.GameOverQuit)
+			compact := v.uiText(v.spec.UI.GameOverActionsCompact)
+			if boxWidth >= loom.StringWidth(playAgain)+loom.StringWidth(quit)+6 {
+				c.Write(boxRect.X+2, actionY, playAgain, v.style("game_over_action_play"))
+				c.Write(boxRect.X+boxRect.W-loom.StringWidth(quit)-2, actionY, quit, v.style("game_over_action_quit"))
+			} else if boxWidth >= loom.StringWidth(compact)+2 {
+				c.Write(boxRect.X+1, actionY, compact, v.style("game_over_action_play"))
 			}
 		}
 	}
 
 	// Bottom bar
 	footer := v.uiText(v.spec.UI.KeysLegendGameOver)
-	if len(footer) < totalCols {
-		footer += strings.Repeat(" ", totalCols-len(footer))
+	if footerWidth := loom.StringWidth(footer); footerWidth < totalCols {
+		footer += strings.Repeat(" ", totalCols-footerWidth)
 	}
-	c.Write(0, layout.footerY, footer, StyleBarFooter)
+	c.Write(0, layout.footerY, footer, v.style("bar_footer"))
 }
 
 func (v *View) fpsText() string {
@@ -350,7 +296,7 @@ func (v *View) gameplayStatus(snap snake.Snapshot, width int) string {
 
 func (v *View) difficultyLabel(difficulty snake.Difficulty) string {
 	for _, option := range v.spec.Difficulty.Options {
-		if option.Name == difficulty.Name() {
+		if option.Name == string(difficulty) {
 			return option.Label
 		}
 	}
@@ -372,19 +318,79 @@ func (v *View) uiText(value string) string {
 	for _, option := range v.spec.Difficulty.Options {
 		keys = append(keys, strings.ToUpper(option.Key))
 	}
-	settingsKey := ""
-	if len(v.spec.Controls.OpenSettings) > 0 {
-		settingsKey = strings.ToUpper(v.spec.Controls.OpenSettings[0])
+	moveKeys := strings.Join([]string{
+		controlLabel(v.spec.Controls.MoveUp),
+		controlLabel(v.spec.Controls.MoveDown),
+		controlLabel(v.spec.Controls.MoveLeft),
+		controlLabel(v.spec.Controls.MoveRight),
+	}, " ")
+	placeholders := map[string]string{
+		"{DIFFICULTY_KEYS}": strings.Join(keys, ", "),
+		"{SETTINGS_KEY}":    primaryControlLabel(v.spec.Controls.OpenSettings),
+		"{RENDER_KEY}":      primaryControlLabel(v.spec.Controls.ToggleRenderingMode),
+		"{QUIT_KEY}":        primaryControlLabel(v.spec.Controls.Quit),
+		"{START_KEYS}":      controlLabel(v.spec.Controls.Start),
+		"{PAUSE_KEYS}":      primaryControlLabel(v.spec.Controls.Pause),
+		"{RESTART_KEY}":     primaryControlLabel(v.spec.Controls.Restart),
+		"{MOVE_KEYS}":       moveKeys,
+		"{PREVIOUS_KEYS}":   controlLabel(v.spec.Controls.SettingsPrevious),
+		"{NEXT_KEYS}":       controlLabel(v.spec.Controls.SettingsNext),
+		"{CONFIRM_KEYS}":    controlLabel(v.spec.Controls.SettingsConfirm),
+		"{CANCEL_KEYS}":     controlLabel(v.spec.Controls.SettingsCancel),
 	}
-	value = strings.ReplaceAll(value, "{DIFFICULTY_KEYS}", strings.Join(keys, ", "))
-	return strings.ReplaceAll(value, "{SETTINGS_KEY}", settingsKey)
+	for placeholder, replacement := range placeholders {
+		value = strings.ReplaceAll(value, placeholder, replacement)
+	}
+	return value
 }
 
-func writeStatusHeader(c *loom.Canvas, left, right string) {
+func primaryControlLabel(keys []string) string {
+	if len(keys) == 0 {
+		return ""
+	}
+	return controlLabel(keys[:1])
+}
+
+func controlLabel(keys []string) string {
+	labels := make([]string, 0, len(keys))
+	seen := make(map[string]struct{}, len(keys))
+	for _, key := range keys {
+		canonical := strings.ToLower(key)
+		if _, exists := seen[canonical]; exists {
+			continue
+		}
+		seen[canonical] = struct{}{}
+		label := strings.ToUpper(key)
+		switch canonical {
+		case "space":
+			label = "Space"
+		case "enter":
+			label = "Enter"
+		case "esc":
+			label = "Esc"
+		case "up":
+			label = "↑"
+		case "down":
+			label = "↓"
+		case "left":
+			label = "←"
+		case "right":
+			label = "→"
+		case "ctrl-c":
+			label = "Ctrl-C"
+		case "ctrl-q":
+			label = "Ctrl-Q"
+		}
+		labels = append(labels, label)
+	}
+	return strings.Join(labels, "/")
+}
+
+func writeStatusHeader(c *loom.Canvas, left, right string, style loom.Style) {
 	cols := c.Cols()
 	leftWidth := loom.StringWidth(left)
 	if leftWidth >= cols {
-		c.Write(0, 0, loom.TruncateText(left, cols, ""), StyleBarHeader)
+		c.Write(0, 0, loom.TruncateText(left, cols, ""), style)
 		return
 	}
 	available := cols - leftWidth
@@ -394,7 +400,7 @@ func writeStatusHeader(c *loom.Canvas, left, right string) {
 		rightWidth = loom.StringWidth(right)
 	}
 	spaces := max(0, available-rightWidth)
-	c.Write(0, 0, left+strings.Repeat(" ", spaces)+right, StyleBarHeader)
+	c.Write(0, 0, left+strings.Repeat(" ", spaces)+right, style)
 }
 
 func (v *View) drawSettingsOverlay(c *loom.Canvas) {
@@ -407,7 +413,7 @@ func (v *View) drawSettingsOverlay(c *loom.Canvas) {
 	x := (cols - w) / 2
 	y := (rows - h) / 2
 	box := loom.Rect{X: x, Y: y, W: w, H: h}
-	style := loom.Style{FG: loom.ColorIndex(250), BG: loom.ColorIndex(236)}
+	style := v.style("settings_panel")
 	c.Fill(box, loom.Cell{Text: " ", Style: style})
 	c.DrawBox(box, loom.BoxBorderStyleSharp, v.spec.UI.SettingsTitle, style)
 	if w <= 4 || h <= 3 {
@@ -422,18 +428,18 @@ func (v *View) drawSettingsOverlay(c *loom.Canvas) {
 	if loom.StringWidth(difficultyLine) > contentWidth {
 		difficultyLine = "< " + optionLabel + " >"
 	}
-	c.Write(x+2, y+1, loom.TruncateText(difficultyLine, contentWidth, "…"), StyleHeading)
+	c.Write(x+2, y+1, loom.TruncateText(difficultyLine, contentWidth, "…"), v.style("heading"))
 	if h > 4 {
-		c.Write(x+2, y+3, loom.TruncateText(v.spec.UI.SettingsChooseHelp, contentWidth, "…"), StyleDimHelp)
+		c.Write(x+2, y+3, loom.TruncateText(v.uiText(v.spec.UI.SettingsChooseHelp), contentWidth, "…"), v.style("dim_help"))
 	}
 	if h > 5 {
-		c.Write(x+2, y+4, loom.TruncateText(v.spec.UI.SettingsSaveHelp, contentWidth, "…"), StyleDimHelp)
+		c.Write(x+2, y+4, loom.TruncateText(v.uiText(v.spec.UI.SettingsSaveHelp), contentWidth, "…"), v.style("dim_help"))
 	}
 	if h > 6 {
-		c.Write(x+2, y+5, loom.TruncateText(v.spec.UI.SettingsCancelHelp, contentWidth, "…"), StyleDimHelp)
+		c.Write(x+2, y+5, loom.TruncateText(v.uiText(v.spec.UI.SettingsCancelHelp), contentWidth, "…"), v.style("dim_help"))
 	}
 	if v.settings.err != "" {
 		message := v.spec.UI.SettingsSaveError + ": " + v.settings.err
-		c.Write(x+2, y+h-2, loom.TruncateText(message, contentWidth, "…"), StyleGameOverTitle)
+		c.Write(x+2, y+h-2, loom.TruncateText(message, contentWidth, "…"), v.style("game_over_title"))
 	}
 }

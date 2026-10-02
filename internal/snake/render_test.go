@@ -39,6 +39,20 @@ func TestHalfBlockOccupancyMaskUsesBothHalves(t *testing.T) {
 	}
 }
 
+func TestRenderUsesConfiguredBodySymbol(t *testing.T) {
+	grid := snake.RenderSnake(
+		snake.RenderModeHalfBlock,
+		halfBlockGeometry(),
+		1,
+		2,
+		[]snake.Point{{X: 0, Y: 0}, {X: 0, Y: 1}},
+		snake.RenderSymbols{Body: "X"},
+	)
+	if got := grid.CellAt(0, 0); got != "X" {
+		t.Fatalf("full body cell = %q, want configured symbol X", got)
+	}
+}
+
 func brailleGeometry() snake.RenderGeometry {
 	return snake.RenderGeometry{TerminalPointsWidth: 2, TerminalPointsHeight: 4, LogicalCellWidth: 2, LogicalCellHeight: 2}
 }

@@ -22,13 +22,17 @@ func main() {
 }
 
 func execute(args []string, out io.Writer) error {
+	s, err := spec.LoadSnakeSpec()
+	if err != nil {
+		return fmt.Errorf("load snake spec: %w", err)
+	}
 	root := &cobra.Command{
 		Use:           "snake",
-		Short:         "Snake - Classic arcade terminal game powered by Loom TUI",
+		Short:         s.UI.CLIShort,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runGame()
+			return runGame(s)
 		},
 	}
 	root.Version = Version
@@ -37,21 +41,16 @@ func execute(args []string, out io.Writer) error {
 	return root.Execute()
 }
 
-func runGame() error {
-	s, err := spec.LoadSnakeSpec()
-	if err != nil {
-		return fmt.Errorf("load snake spec: %w", err)
-	}
-
+func runGame(s spec.SnakeSpec) error {
 	highScore := storage.LoadHighScore()
 	engine := snake.NewEngine(s, highScore)
 	selectedDifficulty := storage.LoadDifficulty(s.Difficulty.Default, s.DifficultyNames())
-	if difficulty, ok := snake.ParseDifficulty(selectedDifficulty); ok {
-		engine.SetDifficulty(difficulty)
+	if _, ok := s.DifficultyOption(selectedDifficulty); ok {
+		engine.SetDifficulty(snake.Difficulty(selectedDifficulty))
 	}
 	widget := tui.NewGameWidget(s, engine)
 
-	pane, err := loom.New(22)
+	pane, err := loom.New(s.UI.Layout.ContentHeight)
 	if err != nil {
 		return fmt.Errorf("init loom pane: %w", err)
 	}

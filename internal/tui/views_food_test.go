@@ -28,7 +28,7 @@ func TestFoodUsesActiveRendererGeometry(t *testing.T) {
 			engine := snake.NewEngine(s, 0)
 			engine.Food = tt.food
 			view := NewView(s, engine)
-			canvas := loom.NewCanvas(72, 22)
+			canvas := loom.NewCanvas(s.UI.Layout.ContentWidth, s.UI.Layout.ContentHeight)
 			snap := engine.Snapshot()
 			view.DrawGameplay(canvas, snap)
 
@@ -62,10 +62,10 @@ func TestSnakeForegroundComposesOverFruitBackground(t *testing.T) {
 			}
 			s.Rendering.Mode = tt.mode
 			engine := snake.NewEngine(s, 0)
-			engine.Body = []snake.Point{tt.snake}
+			engine.Body = []snake.Point{{X: 0, Y: 0}, tt.snake}
 			engine.Food = tt.food
 			view := NewView(s, engine)
-			canvas := loom.NewCanvas(72, 22)
+			canvas := loom.NewCanvas(s.UI.Layout.ContentWidth, s.UI.Layout.ContentHeight)
 			snap := engine.Snapshot()
 			view.DrawGameplay(canvas, snap)
 
@@ -78,9 +78,33 @@ func TestSnakeForegroundComposesOverFruitBackground(t *testing.T) {
 			if got.Text != want {
 				t.Errorf("composed glyph = %q, want snake glyph %q", got.Text, want)
 			}
-			if got.Style.FG != StyleSnakeBody.FG || got.Style.BG != StyleFood.FG {
+			if got.Style.FG != view.style("snake_body").FG || got.Style.BG != view.style("food").FG {
 				t.Errorf("composed style = %+v, want snake foreground with fruit background", got.Style)
 			}
 		})
+	}
+}
+
+func TestDrawSnakeUsesSpecHeadSymbolAndTheme(t *testing.T) {
+	s, err := spec.LoadSnakeSpec()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Symbols.SnakeHeadUp = "^"
+	engine := snake.NewEngine(s, 0)
+	engine.Body = []snake.Point{{X: 4, Y: 2}}
+	engine.Direction = snake.DirUp
+	view := NewView(s, engine)
+	canvas := loom.NewCanvas(s.UI.Layout.ContentWidth, s.UI.Layout.ContentHeight)
+	view.DrawGameplay(canvas, engine.Snapshot())
+
+	mode := view.renderingMode()
+	cell := snake.CanvasPoint(mode.geometry, engine.Snapshot().Body[0])
+	got := canvas.Get(1+cell.X, 2+cell.Y)
+	if got.Text != "^" {
+		t.Fatalf("head symbol = %q, want configured arrow ^", got.Text)
+	}
+	if got.Style.FG != view.style("snake_head").FG {
+		t.Fatalf("head foreground = %v, want spec theme %v", got.Style.FG, view.style("snake_head").FG)
 	}
 }

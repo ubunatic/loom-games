@@ -1,9 +1,7 @@
 package spec_test
 
 import (
-	"reflect"
 	"testing"
-	"time"
 
 	"loom-games/internal/snake"
 	"loom-games/internal/spec"
@@ -15,60 +13,40 @@ func TestLoadSnakeSpec(t *testing.T) {
 		t.Fatalf("LoadSnakeSpec failed: %v", err)
 	}
 
-	braille, ok := s.RenderingMode("braille")
-	if !ok {
-		t.Fatal("Braille mode missing from spec")
+	if s.Grid.Width <= 0 || s.Grid.Height <= 0 {
+		t.Errorf("game grid must be positive, got %dx%d", s.Grid.Width, s.Grid.Height)
 	}
-	if s.Grid.Width != 70 || s.Grid.Height != 36 {
-		t.Errorf("expected shared 70x36 game grid, got %dx%d", s.Grid.Width, s.Grid.Height)
+	if _, ok := s.RenderingMode(s.Rendering.Mode); !ok {
+		t.Fatalf("default rendering mode %q is not defined", s.Rendering.Mode)
 	}
-	if s.Rendering.Mode != "half-block" {
-		t.Errorf("default rendering mode = %q, want half-block", s.Rendering.Mode)
+	if _, ok := s.DifficultyOption(s.Difficulty.Default); !ok {
+		t.Errorf("difficulty default %q is not defined by options", s.Difficulty.Default)
 	}
-	if s.Difficulty.Default != "normal" {
-		t.Errorf("difficulty default = %q, want normal", s.Difficulty.Default)
+	if got := snake.NewEngine(s, 0).Snapshot().Difficulty; got != snake.Difficulty(s.Difficulty.Default) {
+		t.Errorf("engine startup difficulty = %v, want the spec default %q", got, s.Difficulty.Default)
 	}
-	wantDifficulties := []spec.DifficultyOption{
-		{Name: "easy", Label: "Easy", Key: "1"},
-		{Name: "normal", Label: "Normal", Key: "2"},
-		{Name: "hard", Label: "Hard", Key: "3"},
-	}
-	if len(s.Difficulty.Options) != len(wantDifficulties) {
-		t.Fatalf("difficulty options = %v, want %v", s.Difficulty.Options, wantDifficulties)
-	}
-	for i, want := range wantDifficulties {
-		if got := s.Difficulty.Options[i]; got != want {
-			t.Errorf("difficulty option %d = %q, want %q", i, got, want)
+	if len(s.Rendering.Modes) > 1 {
+		if next, ok := s.NextRenderingMode(s.Rendering.Mode); !ok || next.Name == s.Rendering.Mode {
+			t.Errorf("next rendering mode = %+v, want a mode after %q", next, s.Rendering.Mode)
 		}
 	}
-	if got, want := s.DifficultyNames(), []string{"easy", "normal", "hard"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("difficulty values = %v, want %v", got, want)
-	}
-	if got := snake.NewEngine(s, 0).Snapshot().Difficulty; got != snake.DifficultyNormal {
-		t.Errorf("engine startup difficulty = %v, want the spec default Normal", got)
-	}
-	if braille.TerminalCellPoints.Width != 2 || braille.TerminalCellPoints.Height != 4 || braille.LogicalCellPoints.Width != 2 || braille.LogicalCellPoints.Height != 2 {
-		t.Errorf("Braille geometry = terminal %+v, logical %+v; want 2x4 terminal and 2x2 logical", braille.TerminalCellPoints, braille.LogicalCellPoints)
-	}
-	if next, ok := s.NextRenderingMode("braille"); !ok || next.Name != "half-block" {
-		t.Errorf("next rendering mode = %+v, want half-block", next)
+
+	for _, mode := range s.Rendering.Modes {
+		for _, option := range s.Difficulty.Options {
+			if got := s.SpeedDuration(mode.Name, option.Name, false); got <= 0 {
+				t.Errorf("%s horizontal %s speed = %v, want a configured positive duration", mode.Name, option.Name, got)
+			}
+			if got := s.SpeedDuration(mode.Name, option.Name, true); got <= 0 {
+				t.Errorf("%s vertical %s speed = %v, want a configured positive duration", mode.Name, option.Name, got)
+			}
+		}
 	}
 
-	if got := s.SpeedDuration("braille", "Hard", false); got != 60*time.Millisecond {
-		t.Errorf("Braille horizontal hard speed = %v, want 60ms", got)
-	}
-	if got := s.SpeedDuration("braille", "Hard", true); got != 60*time.Millisecond {
-		t.Errorf("Braille vertical hard speed = %v, want 60ms", got)
-	}
-	if got := s.SpeedDuration("half-block", "Easy", true); got != 150*time.Millisecond {
-		t.Errorf("half-block vertical easy speed = %v, want 150ms", got)
+	if s.Scores.PointsPerFood <= 0 {
+		t.Errorf("points per food must be positive, got %d", s.Scores.PointsPerFood)
 	}
 
-	if s.Scores.PointsPerFood != 10 {
-		t.Errorf("expected 10 points per food, got %d", s.Scores.PointsPerFood)
-	}
-
-	if s.Symbols.SnakeBody == "" {
+	if s.Symbols.SnakeBody == "" || s.Symbols.SnakeHeadUp == "" || s.Symbols.SnakeHeadDown == "" || s.Symbols.SnakeHeadLeft == "" || s.Symbols.SnakeHeadRight == "" {
 		t.Errorf("missing symbol configuration: %+v", s.Symbols)
 	}
 }

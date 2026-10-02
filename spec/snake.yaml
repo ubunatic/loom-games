@@ -4,6 +4,8 @@ grid:
   width: 70
   height: 36
 
+initial_body_length: 4
+
 rendering:
   mode: "half-block"
   modes:
@@ -67,17 +69,25 @@ symbols:
 ui:
   title: "Snake"
   tagline: "Classic Terminal Arcade Game"
-  keys_legend_title: " [Space/Enter] Play  [{DIFFICULTY_KEYS}] Speed  [{SETTINGS_KEY}] Settings  [M] Render  [Q] Quit"
-  keys_legend_gameplay: " [WASD / ↑↓←→] Move  [{SETTINGS_KEY}] Settings  [M] Render Mode  [Space] Pause  [R] Restart  [Q] Quit "
-  keys_legend_gameover: " [R] Play Again  [{SETTINGS_KEY}] Settings  [M] Render Mode                    [Q] Quit  "
+  cli_short: "Snake - Classic arcade terminal game powered by Loom TUI"
+  keys_legend_title: " [{START_KEYS}] Play  [{DIFFICULTY_KEYS}] Speed  [{SETTINGS_KEY}] Settings  [{RENDER_KEY}] Render  [{QUIT_KEY}] Quit"
+  keys_legend_gameplay: " [{MOVE_KEYS}] Move  [{SETTINGS_KEY}] Settings  [{RENDER_KEY}] Render Mode  [{PAUSE_KEYS}] Pause  [{RESTART_KEY}] Restart  [{QUIT_KEY}] Quit "
+  keys_legend_gameover: " [{RESTART_KEY}/{START_KEYS}] Play Again  [{SETTINGS_KEY}] Settings  [{RENDER_KEY}] Render Mode  [{QUIT_KEY}] Quit  "
   difficulty_hint: "Use [{DIFFICULTY_KEYS}] or [{SETTINGS_KEY}] Settings to choose speed"
-  title_start_prompt: "Press [Space] or [Enter] to Start"
+  title_start_prompt: "Press [{START_KEYS}] to Start"
   high_score_title_label: "High Score"
+  game_over_dialog_title: "GAME OVER"
+  game_over_dialog_fallback_title: "OVER"
+  game_over_best_label: "Best"
+  game_over_play_again: "[{RESTART_KEY}] Play Again"
+  game_over_quit: "[{QUIT_KEY}] Quit"
+  game_over_actions_compact: "{RESTART_KEY}: Play {QUIT_KEY}: Quit"
+  unknown_difficulty_error: "Unknown difficulty: {DIFFICULTY}"
   settings_title: Settings
   settings_difficulty: Difficulty
-  settings_choose_help: "Left/Right or Up/Down: choose"
-  settings_save_help: "Enter: save and return"
-  settings_cancel_help: "Esc: cancel"
+  settings_choose_help: "{PREVIOUS_KEYS}/{NEXT_KEYS}: choose"
+  settings_save_help: "{CONFIRM_KEYS}: save and return"
+  settings_cancel_help: "{CANCEL_KEYS}: cancel"
   settings_save_error: "Could not save difficulty"
   fps_label: FPS
   fps_unavailable: "--"
@@ -92,8 +102,52 @@ ui:
   settings_width: 40
   settings_height: 8
   fps_decimals: 1
+  layout:
+    content_width: 72
+    content_height: 22
+    title_x: 4
+    title_y: 3
+    tagline_y: 4
+    difficulty_label_y: 6
+    difficulty_options_y: 7
+    start_prompt_y: 11
+    difficulty_hint_y: 12
+    settings_error_y: 15
+    high_score_y: 14
+    game_over_width: 38
+    game_over_height: 6
+  theme:
+    bar_header: {fg: 231, bg: 236, bold: true}
+    bar_footer: {fg: 250, bg: 236, bold: false}
+    settings_panel: {fg: 250, bg: 236, bold: false}
+    border: {fg: 244, bold: false}
+    title: {fg: 46, bold: true}
+    tagline: {fg: 250, bold: false}
+    heading: {fg: 231, bold: true}
+    option_normal: {fg: 244, bold: false}
+    option_active: {fg: 226, bold: true}
+    start_prompt: {fg: 51, bold: true}
+    dim_help: {fg: 244, bold: false}
+    high_score: {fg: 240, bold: false}
+    snake_head: {fg: 226, bold: true}
+    snake_body: {fg: 46, bold: false}
+    food: {fg: 196, bold: true}
+    game_over_border: {fg: 196, bold: false}
+    game_over_title: {fg: 196, bold: true}
+    game_over_score: {fg: 231, bold: false}
+    game_over_action_play: {fg: 46, bold: true}
+    game_over_action_quit: {fg: 244, bold: false}
 
 controls:
+  quit_global: ["ctrl-c", "ctrl-q"]
+  quit: ["q", "Q", "esc"]
+  start: ["space", "enter"]
+  pause: ["space", "p", "P"]
+  restart: ["r", "R"]
+  move_up: ["up", "w", "W", "k", "K"]
+  move_down: ["down", "s", "S", "j", "J"]
+  move_left: ["left", "a", "A", "h", "H"]
+  move_right: ["right", "d", "D", "l", "L"]
   toggle_rendering_mode: ["m", "M"]
   open_settings: ["o", "O"]
   settings_previous: ["left", "up"]

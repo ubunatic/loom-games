@@ -51,4 +51,4 @@
 | 047 | [047-support-the-doom-shareware-iwad-doom1-wad-fetch-verify-select.md](047-support-the-doom-shareware-iwad-doom1-wad-fetch-verify-select.md) | Support the Doom shareware IWAD (doom1.wad): fetch, verify, select | Closed — doom1 shareware IWAD: --wad doom1, wad fetch (size+SHA-1 verified), wad list, spec-driven; user verified live |
 | 048 | [048-add-multi-level-doom-render-telemetry-hud.md](048-add-multi-level-doom-render-telemetry-hud.md) | Add multi-level Doom render telemetry HUD | Closed — Implemented and verified |
 | 049 | [049-investigate-doom-framebuffer-texture-leakage-across-surfaces.md](049-investigate-doom-framebuffer-texture-leakage-across-surfaces.md) | Investigate Doom framebuffer texture leakage across surfaces | Open |
-| 050 | [050-audit-repository-hardcoded-values-against-embedded-specs.md](050-audit-repository-hardcoded-values-against-embedded-specs.md) | Audit repository hardcoded values against embedded specs | Open |
+| 050 | [050-audit-repository-hardcoded-values-against-embedded-specs.md](050-audit-repository-hardcoded-values-against-embedded-specs.md) | Audit repository hardcoded values against embedded specs | In Progress |

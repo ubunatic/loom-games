@@ -83,12 +83,17 @@ Shared between the Go host process, the `doom-capture` C helper, and `libloomdoo
 - **Event size**: 56 bytes — matches `sizeof(SDL_Event)` on 64-bit Linux
 - **Writer in terminal mode**: `inputTranslator` goroutine in `input.go`
 - **Writer in capture mode**: `doom-capture` C process only (SGR mouse push suppressed)
-- **Reader**: `libloomdoom.so` shim intercepting `SDL_PollEvent`
+- **Readers**: `libloomdoom.so` reads game events while intercepting `SDL_PollEvent`; the Go renderer drains the ordered UI-action queue.
 
 > [!IMPORTANT]
 > The single-writer invariant is enforced by disabling SGR mouse injection in `input.go`
 > when `mode == "capture"`. Both writer paths sharing the ring without a mutex would
 > corrupt events. Only `doom-capture` writes in capture mode.
+
+The UI-action queue is separate from the SDL game-event ring because a status snapshot
+cannot preserve the order of multiple HUD hotkeys received between renderer ticks. Keep
+the queue indexes and slots, total SHM size, and field offsets synchronized across the Go,
+capture-helper, and preload-shim layouts; the game-event ring continues to start at byte 64.
 
 ---
 
@@ -223,6 +228,11 @@ deny activation, in which case the info bar reports `focus no` and SDL's focus e
 The grab surface approach is tested and confirmed working on:
 - Fedora 40 + GNOME 46 (Wayland, `wayland-0`)
 - Ubuntu 24.04 (X11 fallback via XWayland)
+
+The graphical integration test needs a usable display connection. In a headless shell,
+stale `DISPLAY` or `WAYLAND_DISPLAY` values can make it attempt the test and fail on display
+authorization instead of taking its no-display skip path. For headless verification, clear
+both variables explicitly: `env -u DISPLAY -u WAYLAND_DISPLAY make test-q1`.
 
 ---
 

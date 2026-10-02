@@ -9,7 +9,7 @@
 | [Roadmap.md](Roadmap.md) | Now / Next / Later / Shipped, linked to `issues/` |
 | [studies/SnakeV0Challenges.md](studies/SnakeV0Challenges.md) | Snake v0 retrospective |
 | [design/](design/) | Approved ANSI mockups (`cat` in a 24-bit terminal): loom-doom HUD, Snake screens (v0, v1) |
-| [data/](data/) | ANSI reference captures: Doom hotkeys, Snake settings |
+| [data/](data/) | ANSI reference captures: Doom hotkeys and render HUD, Snake settings |
 
 ## Shared Practice Docs (managed by harnez, do not edit here)
 

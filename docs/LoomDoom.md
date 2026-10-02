@@ -62,6 +62,11 @@ rendering, and terminal writes. Input-to-framebuffer timing uses the first frame
 new input timestamp, so idle frames do not inflate it. The terminal cannot report when a physical
 display has presented those bytes, so output timing ends when the write returns.
 
+HUD hotkeys travel through an ordered UI-action queue in shared memory, separate from the SDL game
+input ring. Keep both queue layouts synchronized across the Go host, capture helper, and preload
+shim when changing the SHM ABI; the framebuffer and game-event ring offsets are fixed protocol
+boundaries used by multiple processes.
+
 ---
 
 ## 2. Frame Interception & IPC Protocol

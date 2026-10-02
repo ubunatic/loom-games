@@ -52,3 +52,4 @@
 | 048 | [048-add-multi-level-doom-render-telemetry-hud.md](048-add-multi-level-doom-render-telemetry-hud.md) | Add multi-level Doom render telemetry HUD | Closed — Implemented and verified |
 | 049 | [049-investigate-doom-framebuffer-texture-leakage-across-surfaces.md](049-investigate-doom-framebuffer-texture-leakage-across-surfaces.md) | Investigate Doom framebuffer texture leakage across surfaces | Open |
 | 050 | [050-audit-repository-hardcoded-values-against-embedded-specs.md](050-audit-repository-hardcoded-values-against-embedded-specs.md) | Audit repository hardcoded values against embedded specs | Open |
+| 051 | [051-move-doom-runtime-choices-and-hud-controls-into-embedded-spec.md](051-move-doom-runtime-choices-and-hud-controls-into-embedded-spec.md) | Move Doom runtime choices and HUD controls into embedded spec | Open |

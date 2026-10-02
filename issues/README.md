@@ -50,4 +50,3 @@
 | 046 | [046-replace-the-doom-big-ammo-health-and-armor-numbers-with-native-tui-elements.md](046-replace-the-doom-big-ammo-health-and-armor-numbers-with-native-tui-elements.md) | Replace the Doom big ammo, health and armor numbers with native TUI elements | Open |
 | 047 | [047-support-the-doom-shareware-iwad-doom1-wad-fetch-verify-select.md](047-support-the-doom-shareware-iwad-doom1-wad-fetch-verify-select.md) | Support the Doom shareware IWAD (doom1.wad): fetch, verify, select | Closed — doom1 shareware IWAD: --wad doom1, wad fetch (size+SHA-1 verified), wad list, spec-driven; user verified live |
 | 048 | [048-add-multi-level-doom-render-telemetry-hud.md](048-add-multi-level-doom-render-telemetry-hud.md) | Add multi-level Doom render telemetry HUD | Open |
-| 049 | [049-show-rate-fetch-status-consistently-in-usage-watch-tui.md](049-show-rate-fetch-status-consistently-in-usage-watch-tui.md) | Show rate-fetch status consistently in usage watch TUI | Open |

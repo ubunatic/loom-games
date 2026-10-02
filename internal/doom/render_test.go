@@ -1233,3 +1233,141 @@ func TestSextantFastPathParity(t *testing.T) {
 		}
 	}
 }
+
+func TestIncrementalDrawRows(t *testing.T) {
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	defer writer.Close()
+
+	var lastRows []string
+
+	// Frame 1: Full draw
+	rows1 := []string{"row1", "row2", "row3"}
+	if err := drawRows(writer, nil, rows1, 80, 24, &lastRows); err != nil {
+		t.Fatal(err)
+	}
+	if len(lastRows) != 3 {
+		t.Fatalf("lastRows len = %d, want 3", len(lastRows))
+	}
+
+	// Frame 2: Identical frame -> 0 output
+	var buf [1024]byte
+	// Drain any piped bytes from frame 1
+	go func() {
+		for {
+			var b [256]byte
+			if n, err := reader.Read(b[:]); err != nil || n == 0 {
+				break
+			}
+		}
+	}()
+
+	// Perform draw with identical rows
+	rPipe, wPipe, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := drawRows(wPipe, nil, rows1, 80, 24, &lastRows); err != nil {
+		t.Fatal(err)
+	}
+	wPipe.Close()
+	n, _ := rPipe.Read(buf[:])
+	rPipe.Close()
+
+	if n > 0 {
+		t.Fatalf("expected 0 bytes written for identical frame, got %d bytes: %q", n, string(buf[:n]))
+	}
+
+	// Frame 3: Only row 2 changed -> only line 2 output
+	rows2 := []string{"row1", "row2-changed", "row3"}
+	rPipe2, wPipe2, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := drawRows(wPipe2, nil, rows2, 80, 24, &lastRows); err != nil {
+		t.Fatal(err)
+	}
+	wPipe2.Close()
+	n2, _ := rPipe2.Read(buf[:])
+	rPipe2.Close()
+
+	outStr := string(buf[:n2])
+	if !strings.Contains(outStr, "\x1b[2;1H") || !strings.Contains(outStr, "row2-changed") {
+		t.Fatalf("expected line 2 update, got %q", outStr)
+	}
+	if strings.Contains(outStr, "\x1b[1;1H") || strings.Contains(outStr, "\x1b[3;1H") {
+		t.Fatalf("unchanged rows 1 or 3 were re-drawn: %q", outStr)
+	}
+
+	// Frame 4: Dimension/length change -> full reset and redraw
+	rows3 := []string{"row1", "row2-changed", "row3", "row4"}
+	rPipe3, wPipe3, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := drawRows(wPipe3, nil, rows3, 80, 24, &lastRows); err != nil {
+		t.Fatal(err)
+	}
+	wPipe3.Close()
+	n3, _ := rPipe3.Read(buf[:])
+	rPipe3.Close()
+
+	outStr3 := string(buf[:n3])
+	if !strings.Contains(outStr3, "\x1b[1;1H") || !strings.Contains(outStr3, "\x1b[4;1H") {
+		t.Fatalf("expected full redraw on row count change, got %q", outStr3)
+	}
+}
+
+func BenchmarkDrawRows(b *testing.B) {
+	devNull, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer devNull.Close()
+
+	rows1 := make([]string, 67)
+	rows2 := make([]string, 67)
+	for i := 0; i < 67; i++ {
+		rows1[i] = fmt.Sprintf("\x1b[38;2;%d;%d;%dm%s", i*3, i*2, i, strings.Repeat("a", 194))
+		rows2[i] = rows1[i]
+	}
+	// 10% changed rows in rows2
+	for i := 0; i < 67; i += 10 {
+		rows2[i] = fmt.Sprintf("\x1b[38;2;%d;%d;%dm%s", i*3+1, i*2, i, strings.Repeat("b", 194))
+	}
+
+	b.Run("full-redraw", func(b *testing.B) {
+		b.ReportAllocs()
+		b.ResetTimer()
+		for i := 0; i < b.N; i++ {
+			_ = drawRows(devNull, nil, rows1, 194, 67, nil)
+		}
+	})
+
+	b.Run("incremental-10pct-diff", func(b *testing.B) {
+		var lastRows []string
+		_ = drawRows(devNull, nil, rows1, 194, 67, &lastRows)
+		b.ReportAllocs()
+		b.ResetTimer()
+		for i := 0; i < b.N; i++ {
+			if i%2 == 0 {
+				_ = drawRows(devNull, nil, rows2, 194, 67, &lastRows)
+			} else {
+				_ = drawRows(devNull, nil, rows1, 194, 67, &lastRows)
+			}
+		}
+	})
+
+	b.Run("incremental-zero-diff", func(b *testing.B) {
+		var lastRows []string
+		_ = drawRows(devNull, nil, rows1, 194, 67, &lastRows)
+		b.ReportAllocs()
+		b.ResetTimer()
+		for i := 0; i < b.N; i++ {
+			_ = drawRows(devNull, nil, rows1, 194, 67, &lastRows)
+		}
+	})
+}

@@ -35,7 +35,7 @@ func (v *View) effectiveGridSize(cols, rows int) (int, int) {
 
 func (v *View) gameplayLayout(cols, rows int, snap snake.Snapshot) gameplayLayout {
 	mode := v.renderingMode()
-	grid := snake.RenderSnake(snake.RenderMode(mode.Name), mode.geometry, snap.Width, snap.Height, nil)
+	grid := snake.RenderSnake(snake.RenderMode(mode.Name), mode.geometry, snap.Width, snap.Height, nil, v.renderSymbols())
 	availableWidth := max(0, cols-arenaBorderCells)
 	availableHeight := max(0, rows-canvasHeaderRows-canvasFooterRows-arenaBorderCells)
 	innerWidth := min(availableWidth, max(0, grid.Width))

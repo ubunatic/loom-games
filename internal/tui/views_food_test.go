@@ -34,7 +34,7 @@ func TestFoodUsesActiveRendererGeometry(t *testing.T) {
 
 			mode := view.renderingMode()
 			foodCell := snake.CanvasPoint(mode.geometry, tt.food)
-			want := snake.RenderSnake(snake.RenderMode(mode.Name), mode.geometry, snap.Width, snap.Height, []snake.Point{tt.food}).CellAt(foodCell.X, foodCell.Y)
+			want := snake.RenderSnake(snake.RenderMode(mode.Name), mode.geometry, snap.Width, snap.Height, []snake.Point{tt.food}, view.renderSymbols()).CellAt(foodCell.X, foodCell.Y)
 			cells := loom.ParseANSI(canvas.Row(2 + foodCell.Y))
 			if got := cells[1+foodCell.X].Text; got != want {
 				t.Errorf("food glyph = %q, want renderer glyph %q", got, want)
@@ -71,7 +71,7 @@ func TestSnakeForegroundComposesOverFruitBackground(t *testing.T) {
 
 			mode := view.renderingMode()
 			cell := snake.CanvasPoint(mode.geometry, tt.snake)
-			want := snake.RenderSnake(snake.RenderMode(mode.Name), mode.geometry, snap.Width, snap.Height, []snake.Point{tt.snake}).CellAt(cell.X, cell.Y)
+			want := snake.RenderSnake(snake.RenderMode(mode.Name), mode.geometry, snap.Width, snap.Height, []snake.Point{tt.snake}, view.renderSymbols()).CellAt(cell.X, cell.Y)
 			// Assert the composed cell independently of the terminal's color
 			// profile, which may intentionally omit SGR codes in CI.
 			got := canvas.Get(1+cell.X, 2+cell.Y)

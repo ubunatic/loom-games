@@ -25,7 +25,7 @@ func TestGameplayLayoutMatchesActiveGameGeometry(t *testing.T) {
 		LogicalCellWidth:     mode.LogicalCellPoints.Width,
 		LogicalCellHeight:    mode.LogicalCellPoints.Height,
 	}
-	gameGrid := snake.RenderSnake(snake.RenderMode(mode.Name), geometry, snap.Width, snap.Height, nil)
+	gameGrid := snake.RenderSnake(snake.RenderMode(mode.Name), geometry, snap.Width, snap.Height, nil, view.renderSymbols())
 
 	canvasWidth, canvasHeight := s.UI.Layout.ContentWidth, s.UI.Layout.ContentHeight
 	layout := view.gameplayLayout(canvasWidth, canvasHeight, snap)

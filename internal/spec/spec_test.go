@@ -46,7 +46,7 @@ func TestLoadSnakeSpec(t *testing.T) {
 		t.Errorf("points per food must be positive, got %d", s.Scores.PointsPerFood)
 	}
 
-	if s.Symbols.SnakeBody == "" || s.Symbols.SnakeHeadUp == "" || s.Symbols.SnakeHeadDown == "" || s.Symbols.SnakeHeadLeft == "" || s.Symbols.SnakeHeadRight == "" {
+	if s.Symbols.SnakeBodyFullCell == "" || s.Symbols.SnakeHeadUp == "" || s.Symbols.SnakeHeadDown == "" || s.Symbols.SnakeHeadLeft == "" || s.Symbols.SnakeHeadRight == "" || s.Symbols.HalfBlockUpper == "" || s.Symbols.HalfBlockLower == "" || s.Symbols.BrailleBase == "" || s.Symbols.MenuMarker == "" || s.Symbols.KeyUp == "" || s.Symbols.KeyDown == "" || s.Symbols.KeyLeft == "" || s.Symbols.KeyRight == "" || s.Symbols.SettingsPreviousMark == "" || s.Symbols.SettingsNextMark == "" || s.Symbols.Truncation == "" {
 		t.Errorf("missing symbol configuration: %+v", s.Symbols)
 	}
 }

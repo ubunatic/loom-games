@@ -105,14 +105,8 @@ type SnakeSpec struct {
 	Scores struct {
 		PointsPerFood int `yaml:"points_per_food"`
 	} `yaml:"scores"`
-	Symbols struct {
-		SnakeHeadUp    string `yaml:"snake_head_up"`
-		SnakeHeadDown  string `yaml:"snake_head_down"`
-		SnakeHeadLeft  string `yaml:"snake_head_left"`
-		SnakeHeadRight string `yaml:"snake_head_right"`
-		SnakeBody      string `yaml:"snake_body"`
-	} `yaml:"symbols"`
-	UI struct {
+	Symbols SnakeSymbols `yaml:"symbols"`
+	UI      struct {
 		Title                       string               `yaml:"title"`
 		Tagline                     string               `yaml:"tagline"`
 		CLIShort                    string               `yaml:"cli_short"`
@@ -168,6 +162,26 @@ type SnakeSpec struct {
 		SettingsConfirm     []string `yaml:"settings_confirm"`
 		SettingsCancel      []string `yaml:"settings_cancel"`
 	} `yaml:"controls"`
+}
+
+// SnakeSymbols contains glyphs emitted by the Snake game and its terminal UI.
+type SnakeSymbols struct {
+	SnakeHeadUp          string `yaml:"snake_head_up"`
+	SnakeHeadDown        string `yaml:"snake_head_down"`
+	SnakeHeadLeft        string `yaml:"snake_head_left"`
+	SnakeHeadRight       string `yaml:"snake_head_right"`
+	SnakeBodyFullCell    string `yaml:"snake_body_full_cell"`
+	HalfBlockUpper       string `yaml:"half_block_upper"`
+	HalfBlockLower       string `yaml:"half_block_lower"`
+	BrailleBase          string `yaml:"braille_base"`
+	MenuMarker           string `yaml:"menu_marker"`
+	KeyUp                string `yaml:"key_up"`
+	KeyDown              string `yaml:"key_down"`
+	KeyLeft              string `yaml:"key_left"`
+	KeyRight             string `yaml:"key_right"`
+	SettingsPreviousMark string `yaml:"settings_previous_marker"`
+	SettingsNextMark     string `yaml:"settings_next_marker"`
+	Truncation           string `yaml:"truncation"`
 }
 
 // SnakeUILayout defines the spec-owned content placement and pane dimensions.

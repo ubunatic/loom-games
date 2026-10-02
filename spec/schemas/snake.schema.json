@@ -42,13 +42,24 @@
     },
     "symbols": {
       "type": "object",
-      "required": ["snake_head_up", "snake_head_down", "snake_head_left", "snake_head_right", "snake_body"],
+      "required": ["snake_head_up", "snake_head_down", "snake_head_left", "snake_head_right", "snake_body_full_cell", "half_block_upper", "half_block_lower", "braille_base", "menu_marker", "key_up", "key_down", "key_left", "key_right", "settings_previous_marker", "settings_next_marker", "truncation"],
       "properties": {
         "snake_head_up": { "type": "string", "minLength": 1 },
         "snake_head_down": { "type": "string", "minLength": 1 },
         "snake_head_left": { "type": "string", "minLength": 1 },
         "snake_head_right": { "type": "string", "minLength": 1 },
-        "snake_body": { "type": "string", "minLength": 1 }
+        "snake_body_full_cell": { "type": "string", "minLength": 1 },
+        "half_block_upper": { "type": "string", "minLength": 1 },
+        "half_block_lower": { "type": "string", "minLength": 1 },
+        "braille_base": { "type": "string", "minLength": 1, "maxLength": 1 },
+        "menu_marker": { "type": "string", "minLength": 1 },
+        "key_up": { "type": "string", "minLength": 1 },
+        "key_down": { "type": "string", "minLength": 1 },
+        "key_left": { "type": "string", "minLength": 1 },
+        "key_right": { "type": "string", "minLength": 1 },
+        "settings_previous_marker": { "type": "string", "minLength": 1 },
+        "settings_next_marker": { "type": "string", "minLength": 1 },
+        "truncation": { "type": "string", "minLength": 1 }
       },
       "additionalProperties": false
     },

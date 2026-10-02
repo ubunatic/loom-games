@@ -22,7 +22,10 @@ type RenderGeometry struct {
 
 // RenderSymbols configures game-owned glyphs used by renderer cells.
 type RenderSymbols struct {
-	Body string
+	BodyFullCell string
+	HalfUpper    string
+	HalfLower    string
+	BrailleBase  string
 }
 
 // RenderedGrid is a terminal-cell grid produced from the logical game grid.
@@ -71,16 +74,12 @@ func (g RenderedGrid) Row(y int) string {
 }
 
 // RenderSnake maps a logical snake body onto terminal cells using mode.
-func RenderSnake(mode RenderMode, geometry RenderGeometry, width, height int, body []Point, symbols ...RenderSymbols) RenderedGrid {
-	bodySymbol := "█"
-	if len(symbols) > 0 && symbols[0].Body != "" {
-		bodySymbol = symbols[0].Body
-	}
+func RenderSnake(mode RenderMode, geometry RenderGeometry, width, height int, body []Point, symbols RenderSymbols) RenderedGrid {
 	switch mode {
 	case RenderModeHalfBlock:
-		return renderHalfBlock(geometry, width, height, body, bodySymbol)
+		return renderHalfBlock(geometry, width, height, body, symbols)
 	default:
-		return renderBraille(geometry, width, height, body, bodySymbol)
+		return renderBraille(geometry, width, height, body, symbols)
 	}
 }
 
@@ -92,7 +91,7 @@ func CanvasPoint(geometry RenderGeometry, p Point) Point {
 	}
 }
 
-func renderHalfBlock(geometry RenderGeometry, width, height int, body []Point, bodySymbol string) RenderedGrid {
+func renderHalfBlock(geometry RenderGeometry, width, height int, body []Point, symbols RenderSymbols) RenderedGrid {
 	g := newRenderedGrid(
 		ceilDiv(width*geometry.LogicalCellWidth, geometry.TerminalPointsWidth),
 		ceilDiv(height*geometry.LogicalCellHeight, geometry.TerminalPointsHeight),
@@ -112,25 +111,25 @@ func renderHalfBlock(geometry RenderGeometry, width, height int, body []Point, b
 		for x, bits := range g.Masks[y] {
 			switch bits {
 			case 1:
-				g.Cells[y][x] = "▀"
+				g.Cells[y][x] = symbols.HalfUpper
 			case 2:
-				g.Cells[y][x] = "▄"
+				g.Cells[y][x] = symbols.HalfLower
 			case 3:
-				g.Cells[y][x] = bodySymbol
+				g.Cells[y][x] = symbols.BodyFullCell
 			}
 		}
 	}
 	return g
 }
 
-func renderBraille(geometry RenderGeometry, width, height int, body []Point, bodySymbol string) RenderedGrid {
+func renderBraille(geometry RenderGeometry, width, height int, body []Point, symbols RenderSymbols) RenderedGrid {
 	g := newRenderedGrid(
 		ceilDiv(width*geometry.LogicalCellWidth, geometry.TerminalPointsWidth),
 		ceilDiv(height*geometry.LogicalCellHeight, geometry.TerminalPointsHeight),
 	)
 	for y := range g.Cells {
 		for x := range g.Cells[y] {
-			g.Cells[y][x] = "⠀"
+			g.Cells[y][x] = symbols.BrailleBase
 		}
 	}
 	for _, p := range body {
@@ -150,9 +149,9 @@ func renderBraille(geometry RenderGeometry, width, height int, body []Point, bod
 		for x, bits := range g.Masks[y] {
 			if bits != 0 {
 				if bits == 0xff {
-					g.Cells[y][x] = bodySymbol
+					g.Cells[y][x] = symbols.BodyFullCell
 				} else {
-					g.Cells[y][x] = string(rune(0x2800 + int(bits)))
+					g.Cells[y][x] = string([]rune(symbols.BrailleBase)[0] + rune(bits))
 				}
 			}
 		}

@@ -1,6 +1,7 @@
 package tui_test
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -98,6 +99,76 @@ func TestGameWidgetControls(t *testing.T) {
 	if !quit {
 		t.Errorf("expected HandleKey('q') to return quit=true")
 	}
+}
+
+func TestGameWidgetVirtualMovementSpeedMatchesAspectAcrossRenderModes(t *testing.T) {
+	s, err := spec.LoadSnakeSpec()
+	if err != nil {
+		t.Fatalf("LoadSnakeSpec failed: %v", err)
+	}
+
+	const steps = 8
+	for _, mode := range s.Rendering.Modes {
+		t.Run(mode.Name, func(t *testing.T) {
+			modeSpec := s
+			modeSpec.Rendering.Mode = mode.Name
+
+			for _, difficulty := range s.Difficulty.Options {
+				t.Run(difficulty.Name, func(t *testing.T) {
+					horizontalElapsed := simulateVirtualMovement(t, modeSpec, difficulty.Name, snake.DirRight, steps)
+					verticalElapsed := simulateVirtualMovement(t, modeSpec, difficulty.Name, snake.DirUp, steps)
+
+					// A terminal cell is approximately twice as tall as it is wide.
+					// Convert each logical step to terminal-cell-width units before
+					// comparing distance per virtual second.
+					horizontalStep := float64(mode.LogicalCellPoints.Width) / float64(mode.TerminalCellPoints.Width)
+					verticalStep := 2 * float64(mode.LogicalCellPoints.Height) / float64(mode.TerminalCellPoints.Height)
+					horizontalSpeed := float64(steps) * horizontalStep / horizontalElapsed.Seconds()
+					verticalSpeed := float64(steps) * verticalStep / verticalElapsed.Seconds()
+					tolerance := 1e-9 * math.Max(horizontalSpeed, verticalSpeed)
+					if math.Abs(horizontalSpeed-verticalSpeed) > tolerance {
+						t.Errorf("virtual speed differs in %s mode at %s difficulty: horizontal %.6f cell-widths/s (%v), vertical %.6f cell-widths/s (%v)",
+							mode.Name, difficulty.Name, horizontalSpeed, horizontalElapsed, verticalSpeed, verticalElapsed)
+					}
+				})
+			}
+		})
+	}
+}
+
+func simulateVirtualMovement(t *testing.T, s spec.SnakeSpec, difficulty string, direction snake.Direction, steps int) time.Duration {
+	t.Helper()
+
+	engine := snake.NewEngine(s, 0)
+	engine.Start(snake.Difficulty(difficulty))
+	widget := tui.NewGameWidget(s, engine)
+
+	// Establish the measured direction before starting the virtual stopwatch.
+	// The first turn tick is intentionally excluded from the steady-speed run.
+	if direction != snake.DirRight {
+		if !engine.ChangeDirection(direction) {
+			t.Fatalf("could not turn snake to %v", direction)
+		}
+		widget.Tick(time.Time{})
+		if got := engine.Snapshot().Direction; got != direction {
+			t.Fatalf("snake direction after turn tick = %v, want %v", got, direction)
+		}
+	}
+
+	var elapsed time.Duration
+	for step := 0; step < steps; step++ {
+		interval := widget.TickInterval()
+		if interval <= 0 {
+			t.Fatalf("tick interval at step %d = %v, want positive duration", step, interval)
+		}
+		elapsed += interval
+		widget.Tick(time.Time{})
+		if got := engine.Snapshot().State; got != snake.StateRunning {
+			t.Fatalf("game state after step %d = %v, want running", step+1, got)
+		}
+	}
+
+	return elapsed
 }
 
 func TestTitleArrowKeysNavigateDifficulty(t *testing.T) {

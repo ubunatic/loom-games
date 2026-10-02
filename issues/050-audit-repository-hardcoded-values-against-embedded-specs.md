@@ -1,6 +1,6 @@
 # 050 — Audit repository hardcoded values against embedded specs
 
-**Status**: In Progress
+**Status**: Open
 **Priority**: P2 (Medium)
 **Severity**: Moderate
 **Category**: Architecture

@@ -56,8 +56,9 @@ Docs in `./docs/` are managed by harnez. <!-- harnez:bundled -->
   harnez find code/docs, finder configuration, partial results, and rg fallback
 - Spec system @docs/Spec.md,
   YAML spec files as single source of truth; Go code must not duplicate spec values
-- Loom Doom Architecture @docs/LoomDoom.md,
-  SHM framebuffer protocol, terminal renderer, input ring, modes; see §6 for capture mode
-- Input Capture Architecture @docs/InputCapture.md,
-  SDL2 grab surface (--mode capture), input ring ABI, C helper lifecycle, Wayland/X11 notes
 <!-- harnez:end Language Conventions -->
+
+## Project Architecture References
+
+- Loom Doom architecture: `docs/LoomDoom.md` covers the SHM framebuffer protocol, terminal renderer, input ring, and modes; see §6 for capture mode.
+- Input capture architecture: `docs/InputCapture.md` covers the SDL grab surface (`--mode capture`), input ring ABI, C helper lifecycle, and Wayland/X11 notes.

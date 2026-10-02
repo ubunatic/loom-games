@@ -267,9 +267,6 @@ func (e *Engine) Tick() (changed bool, gameOver bool) {
 	if eatingFood {
 		newBody = append(newBody, e.Body...)
 		pts := e.spec.Scores.PointsPerFood
-		if pts <= 0 {
-			pts = 10
-		}
 		e.Score += pts
 		if e.Score > e.HighScore {
 			e.HighScore = e.Score

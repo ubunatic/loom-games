@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestFramePaintStrategies(t *testing.T) {
@@ -67,5 +68,40 @@ func TestResizeAndAreaControls(t *testing.T) {
 	d.key('c')
 	if d.paintMode != 1 || d.background != 1 || d.clearEach {
 		t.Fatalf("mode controls not applied: paint=%d background=%d clear=%t", d.paintMode, d.background, d.clearEach)
+	}
+}
+
+func TestTimingAndByteFormatting(t *testing.T) {
+	if got := formatMillis(0); got != "0.1ms" {
+		t.Fatalf("formatMillis(0) = %q", got)
+	}
+	if got := formatMillis(1567 * time.Microsecond); got != "1.6ms" {
+		t.Fatalf("formatMillis(1.567ms) = %q", got)
+	}
+	if got := formatBytes(32 * 1024); got != "32k" {
+		t.Fatalf("formatBytes(32 KiB) = %q", got)
+	}
+}
+
+func TestTargetFPSControls(t *testing.T) {
+	d := newDemo(30)
+	d.key(']')
+	if d.fps != 35 {
+		t.Fatalf("FPS after increase = %d, want 35", d.fps)
+	}
+	d.fps = 120
+	d.key(']')
+	if d.fps != 120 {
+		t.Fatalf("FPS after upper bound = %d, want 120", d.fps)
+	}
+	d.fps = 1
+	d.key('[')
+	if d.fps != 1 {
+		t.Fatalf("FPS after lower bound = %d, want 1", d.fps)
+	}
+	d.fps = 35
+	d.key('[')
+	if d.fps != 30 {
+		t.Fatalf("FPS after decrease = %d, want 30", d.fps)
 	}
 }

@@ -67,8 +67,12 @@ func run() error {
 	for {
 		select {
 		case key := <-keys:
+			oldFPS := app.fps
 			if !app.key(key) {
 				return nil
+			}
+			if app.fps != oldFPS {
+				ticker.Reset(time.Second / time.Duration(app.fps))
 			}
 		case <-resizes:
 			if err := app.resize(); err != nil {
@@ -149,6 +153,10 @@ func (d *demo) key(key byte) bool {
 	case '-':
 		d.areaWidth = max(16, d.areaWidth-16)
 		d.areaHeight = max(8, d.areaHeight-6)
+	case ']':
+		d.fps = min(120, d.fps+5)
+	case '[':
+		d.fps = max(1, d.fps-5)
 	case 'w':
 		d.areaWidth = min(d.width, d.areaWidth+16)
 	case 'W':
@@ -285,10 +293,10 @@ func (d *demo) frame() []byte {
 		hud := []string{
 			fmt.Sprintf("Terminal repaint probe  |  target %dx%d  |  area %dx%d at %d,%d", d.width, d.height, areaWidth, areaHeight, left, top),
 			fmt.Sprintf("FPS target %d  measured %.1f  frames %d  elapsed %s", d.fps, measuredFPS, d.frames, elapsed.Truncate(time.Second)),
-			fmt.Sprintf("compose %s (avg %s)  write %s (avg %s, max %s)  bytes %d", d.lastCompose, averageBuild, d.lastWrite, averageWrite, d.maxWrite, d.lastBytes),
+			fmt.Sprintf("compose: %s (avg %s)  write %s (avg %s, max %s)  bytes %s", formatMillis(d.lastCompose), formatMillis(averageBuild), formatMillis(d.lastWrite), formatMillis(averageWrite), formatMillis(d.maxWrite), formatBytes(d.lastBytes)),
 			fmt.Sprintf("paint: %s  background: %s", paintModeName(d.paintMode), backgroundModeName(d.background)),
 			fmt.Sprintf("clear each frame: %s  alt screen: %t  paused: %t", clearStatus, d.alternate, d.paused),
-			"q quit | space pause | +/- area | w/W width | h/H height | p paint | b background | c clear | a alt-screen",
+			"q quit | space pause | +/- area | [/] FPS | w/W width | h/H height | p paint | b background | c clear | a alt-screen",
 		}
 		for row, line := range hud {
 			out.WriteString(cursor(top+row+1, left+1))
@@ -301,6 +309,18 @@ func (d *demo) frame() []byte {
 }
 
 func cursor(row, column int) string { return fmt.Sprintf("\x1b[%d;%dH", row, column) }
+
+func formatMillis(value time.Duration) string {
+	millis := max(float64(value)/float64(time.Millisecond), 0.1)
+	return fmt.Sprintf("%.1fms", millis)
+}
+
+func formatBytes(value int) string {
+	if value < 1024 {
+		return fmt.Sprintf("%d", value)
+	}
+	return fmt.Sprintf("%dk", value/1024)
+}
 
 func cellColor(inside bool) string {
 	if inside {

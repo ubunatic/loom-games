@@ -55,3 +55,4 @@
 | 051 | [051-move-doom-runtime-choices-and-hud-controls-into-embedded-spec.md](051-move-doom-runtime-choices-and-hud-controls-into-embedded-spec.md) | Move Doom runtime choices and HUD controls into embedded spec | Open |
 | 052 | [052-add-full-incremental-doom-rendering-outside-game-screen.md](052-add-full-incremental-doom-rendering-outside-game-screen.md) | Add full-incremental Doom rendering outside game screen | Open |
 | 053 | [053-add-terminal-repaint-benchmark-demo.md](053-add-terminal-repaint-benchmark-demo.md) | Add terminal repaint benchmark demo | Closed — standalone repaint benchmark migrated to Loom as `cmd/loom-repaint-probe` |
+| 054 | [054-adopt-loom-v0-3-0-and-cati-v0-2-9-releases-in-loom-games.md](054-adopt-loom-v0-3-0-and-cati-v0-2-9-releases-in-loom-games.md) | Adopt Loom v0.3.0 and Cati v0.2.9 releases in loom-games | Open |

@@ -332,7 +332,7 @@ func TestGameplayReaderPTY(t *testing.T) {
 	}
 	select {
 	case k := <-keys:
-		t.Fatalf("gameplay leaked shortcut %q", k)
+		t.Fatalf("gameplay leaked shortcut %d", k)
 	default:
 	}
 	master.Write([]byte("v\x1b[118;1:1u"))
@@ -340,7 +340,7 @@ func TestGameplayReaderPTY(t *testing.T) {
 		select {
 		case key := <-keys:
 			if key != 'v' {
-				t.Fatalf("view shortcut = %q", key)
+				t.Fatalf("view shortcut = %d", key)
 			}
 		case <-time.After(time.Second):
 			t.Fatal("view shortcut lost")
@@ -401,7 +401,7 @@ func TestKeyboardRawKeysQuitAndRestore(t *testing.T) {
 				select {
 				case got := <-keys:
 					if got != int(want) {
-						t.Fatalf("key = %q, want %q", got, want)
+						t.Fatalf("key = %d, want %d", got, want)
 					}
 				case <-time.After(time.Second):
 					t.Fatal("raw key required Enter or blocked")
@@ -523,7 +523,7 @@ func TestKeyboardEscapeReportsAndFragmentedF10(t *testing.T) {
 	select {
 	case got := <-keys:
 		if got != 'v' {
-			t.Fatalf("escape report leaked hotkey %q", got)
+			t.Fatalf("escape report leaked hotkey %d", got)
 		}
 	case <-time.After(time.Second):
 		t.Fatal("key after escape reports missing")
@@ -758,7 +758,7 @@ func TestGameplayKeysPassCleanlyWithoutInterception(t *testing.T) {
 		// Ensure nothing leaked into UI keys channel
 		select {
 		case k := <-keys:
-			t.Fatalf("input %q leaked to UI keys: %q", tc.input, k)
+			t.Fatalf("input %q leaked to UI keys: %d", tc.input, k)
 		default:
 		}
 	}
@@ -793,7 +793,7 @@ func TestGameplayKeysPassCleanlyWithoutInterception(t *testing.T) {
 		}
 		select {
 		case k := <-keys:
-			t.Fatalf("CSI-u %q leaked to UI keys: %q", csi.seq, k)
+			t.Fatalf("CSI-u %q leaked to UI keys: %d", csi.seq, k)
 		default:
 		}
 	}
@@ -806,7 +806,7 @@ func TestGameplayKeysPassCleanlyWithoutInterception(t *testing.T) {
 		select {
 		case k := <-keys:
 			if k != int(vKey) {
-				t.Fatalf("expected UI key %q, got %q", vKey, k)
+				t.Fatalf("expected UI key %q, got %d", vKey, k)
 			}
 		case <-time.After(time.Second):
 			t.Fatalf("timed out waiting for UI key %q", vKey)

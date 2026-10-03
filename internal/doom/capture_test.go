@@ -425,7 +425,8 @@ func TestGrabCaptureTestFlagAndEventForwarding(t *testing.T) {
 	cmd.Stderr = &stderrBuf
 	if err := cmd.Run(); err != nil {
 		if strings.Contains(stderrBuf.String(), "SDL_Init failed") ||
-			strings.Contains(stderrBuf.String(), "Failed to create grab window") {
+			strings.Contains(stderrBuf.String(), "Failed to create grab window") ||
+			strings.Contains(stderrBuf.String(), "Authorization required, but no authorization protocol specified") {
 			t.Skipf("SDL display unavailable: %s", stderrBuf.String())
 		}
 		t.Fatalf("doom-capture --test failed: %v (stderr: %s)", err, stderrBuf.String())

@@ -53,6 +53,15 @@ const (
 	ColorMono      ColorMode = "mono"
 )
 
+// RowUpdateMode selects how terminal rows are updated during rendering.
+type RowUpdateMode string
+
+const (
+	RowUpdateFull            RowUpdateMode = "full"
+	RowUpdateIncremental     RowUpdateMode = "incremental"
+	RowUpdateFullIncremental RowUpdateMode = "full-incremental"
+)
+
 // ScaleMode selects the viewport scaling algorithm.
 type ScaleMode string
 
@@ -366,7 +375,7 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 		_, err := io.WriteString(r.Out, mouseTracking(false))
 		result = errors.Join(result, err)
 	}()
-	state := renderState{mode: r.Mode, color: r.Color, scale: r.Scale, debug: r.Debug, info: r.Debug, capture: r.Capture, input: r.input, started: time.Now(), incremental: true, pipeline: [3]float64{-1, -1, -1}}
+	state := renderState{mode: r.Mode, color: r.Color, scale: r.Scale, debug: r.Debug, info: r.Debug, capture: r.Capture, input: r.input, started: time.Now(), updateMode: RowUpdateFullIncremental, incremental: true, pipeline: [3]float64{-1, -1, -1}}
 	if state.mode == "" {
 		state.mode = RenderSix
 	}
@@ -414,13 +423,14 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 			}
 			renderStarted := monotonicNS()
 			canvas := state.frameRows(frame, cols, rows, fps, time.Now())
+			v := state.viewport(frame.Width, frame.Height, cols, rows-state.statusHeight(cols, rows))
 			renderDone := monotonicNS()
 			state.updatePipeline(frame, goStarted, renderStarted, renderDone)
 			state.diffPercent = rowDiffPercent(canvas, state.lastRows)
 			state.rowCount = len(canvas)
 			state.changedRows = int(math.Round(state.diffPercent * float64(state.rowCount) / 100))
 			outputStarted := monotonicNS()
-			if err := drawRowsMode(r.Out, screen, canvas, cols, rows, &state.lastRows, state.incremental); err != nil {
+			if err := drawRowsMode(r.Out, screen, canvas, cols, rows, v, &state.lastRows, &state.lastV, state.getRowUpdateMode()); err != nil {
 				return err
 			}
 			state.outputMS = nsToMS(monotonicNS() - outputStarted)
@@ -433,9 +443,11 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 
 type renderState struct {
 	lastRows              []string
+	lastV                 viewport
 	mode                  RenderMode
 	color                 ColorMode
 	scale                 ScaleMode
+	updateMode            RowUpdateMode
 	debug                 bool
 	info                  bool
 	hud                   bool
@@ -521,6 +533,30 @@ func (s *renderState) refreshInputMetrics(now time.Time) {
 	}
 }
 
+func (s renderState) getRowUpdateMode() RowUpdateMode {
+	if s.updateMode != "" {
+		return s.updateMode
+	}
+	return RowUpdateFullIncremental
+}
+
+func (s *renderState) cycleRowUpdateMode() {
+	switch s.getRowUpdateMode() {
+	case RowUpdateFullIncremental:
+		s.updateMode = RowUpdateFull
+		s.incremental = false
+	case RowUpdateFull:
+		s.updateMode = RowUpdateIncremental
+		s.incremental = true
+	case RowUpdateIncremental:
+		s.updateMode = RowUpdateFullIncremental
+		s.incremental = true
+	default:
+		s.updateMode = RowUpdateFullIncremental
+		s.incremental = true
+	}
+}
+
 func (s *renderState) handleKey(key int) {
 	switch key {
 	case hudToggleKey:
@@ -528,7 +564,7 @@ func (s *renderState) handleKey(key int) {
 	case hudHideKey:
 		s.hideHUD()
 	case renderModeToggleKey:
-		s.incremental = !s.incremental
+		s.cycleRowUpdateMode()
 	case 'c', 'C':
 		switch s.color {
 		case "", ColorTrueColor:
@@ -588,7 +624,7 @@ func (s *renderState) handleUIAction(action uint8) {
 	case inputUIHUDHide:
 		s.hideHUD()
 	case inputUIRenderToggle:
-		s.incremental = !s.incremental
+		s.cycleRowUpdateMode()
 	}
 }
 
@@ -769,10 +805,7 @@ func (s renderState) hudLines(frame Frame, cols, target, rows int) []string {
 }
 
 func (s renderState) fullHUDLines(simple []string) []string {
-	mode := "full"
-	if s.incremental {
-		mode = "incremental"
-	}
+	mode := string(s.getRowUpdateMode())
 	return append(append([]string(nil), simple[:6]...),
 		fmt.Sprintf("DIFF  %.1f%% rows (%d/%d)", s.diffPercent, s.changedRows, s.rowCount),
 		fmt.Sprintf("RENDER %s [F11] toggle", mode),
@@ -1031,24 +1064,38 @@ func (s renderState) infoLine(frame Frame, cols, rows, target int, now time.Time
 // RawScreen.Draw clears below the canvas using row len+1, which clamps to
 // the last row on a full-height terminal. Avoid erasing the status line there.
 func drawRows(out *os.File, screen *loom.RawScreen, rows []string, cols, height int, lastRows *[]string) error {
-	return drawRowsMode(out, screen, rows, cols, height, lastRows, true)
+	return drawRowsMode(out, screen, rows, cols, height, viewport{}, lastRows, nil, RowUpdateIncremental)
 }
 
-func drawRowsMode(out *os.File, screen *loom.RawScreen, rows []string, cols, height int, lastRows *[]string, incremental bool) error {
+func drawRowsMode(out *os.File, screen *loom.RawScreen, rows []string, cols, height int, v viewport, lastRows *[]string, lastV *viewport, updateMode RowUpdateMode) error {
 	if !term.IsTerminal(int(out.Fd())) && screen != nil {
 		return screen.Draw(rows)
 	}
+	if updateMode == "" {
+		updateMode = RowUpdateFullIncremental
+	}
+
 	var prev []string
 	if lastRows != nil {
 		prev = *lastRows
 	}
-	if len(prev) != len(rows) {
-		prev = nil
+	var prevV viewport
+	if lastV != nil {
+		prevV = *lastV
 	}
-	if !incremental {
-		prev = nil
-	}
+
+	sizeChanged := len(prev) != len(rows) || prevV != v
+
 	var buf strings.Builder
+
+	if updateMode == RowUpdateFullIncremental && sizeChanged && len(prev) > 0 {
+		buf.WriteString("\x1b[2J\x1b[H")
+	}
+
+	if updateMode == RowUpdateFull || sizeChanged {
+		prev = nil
+	}
+
 	for i, row := range rows {
 		if i >= height {
 			break
@@ -1056,19 +1103,38 @@ func drawRowsMode(out *os.File, screen *loom.RawScreen, rows []string, cols, hei
 		if prev != nil && i < len(prev) && prev[i] == row {
 			continue
 		}
-		clipped := loom.ClipRow(row, cols)
-		fmt.Fprintf(&buf, "\x1b[%d;1H\x1b[K%s", i+1, clipped)
+
+		if updateMode == RowUpdateFullIncremental && v.cols > 0 && v.rows > 0 && i >= v.top && i < v.top+v.rows {
+			start := ansiColumnOffset(row, v.left)
+			end := ansiColumnOffset(row, v.left+v.cols)
+			if start < end && end <= len(row) {
+				gameCells := row[start:end]
+				fmt.Fprintf(&buf, "\x1b[%d;%dH%s\x1b[0m", i+1, v.left+1, gameCells)
+			} else {
+				clipped := loom.ClipRow(row, cols)
+				fmt.Fprintf(&buf, "\x1b[%d;1H\x1b[K%s", i+1, clipped)
+			}
+		} else {
+			clipped := loom.ClipRow(row, cols)
+			fmt.Fprintf(&buf, "\x1b[%d;1H\x1b[K%s", i+1, clipped)
+		}
 	}
+
 	if len(rows) < height && (prev == nil || len(rows) != len(prev)) {
 		fmt.Fprintf(&buf, "\x1b[%d;1H\x1b[J", len(rows)+1)
 	}
+
 	if buf.Len() > 0 {
 		if _, err := io.WriteString(out, buf.String()); err != nil {
 			return err
 		}
 	}
+
 	if lastRows != nil {
 		*lastRows = append((*lastRows)[:0], rows...)
+	}
+	if lastV != nil {
+		*lastV = v
 	}
 	return nil
 }

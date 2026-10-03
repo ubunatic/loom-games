@@ -148,7 +148,7 @@ entering fullscreen state. Untinted pixels are zero RGBA; set `LOOM_DOOM_CAPTURE
 faint magenta tint with premultiplied alpha. It re-presents after expose and resize events, and
 forwards keys, relative motion, buttons, and wheel events through the existing input ring. Press
 `Ctrl+G` or move focus away to release and hide the surface. `F12` cycles no HUD → simple HUD → full
-HUD → no HUD, `Shift-F12` hides it immediately, and `F11` switches row rendering mode. The helper
+HUD → no HUD, `Shift-F12` hides it immediately, and `F11` cycles row rendering mode. The helper
 consumes these keys and sends ordered actions through the appended SHM UI ring, so Doom never
 receives them. Focus the terminal
 and press `m` to regrab. `Ctrl+Q` or `F10` in the grabber quits the session. The SDL2 fallback keeps its small
@@ -171,7 +171,7 @@ Key behaviors:
 | SDL2 `Esc` or `M` key | Toggles grab; cursor visible while released |
 | `F12` | Cycle no HUD → simple HUD → full HUD → no HUD; consumed by helper |
 | `Shift-F12` | Hide HUD immediately; consumed by helper |
-| `F11` | Toggle incremental/full row rendering; consumed by helper |
+| `F11` | Cycle row update mode (full-incremental, full, incremental); consumed by helper |
 | `Ctrl+G` | Releases grab; consumed even if already released; plain `g` is forwarded |
 | SDL2 `F10` or `Ctrl-Q` | Calls `SDL_Quit()` and exits with code 0 |
 | SDL3 `Ctrl+G` or `FOCUS_LOST` | Disables relative mode and hides the surface; helper stays available |
@@ -208,7 +208,7 @@ and embedded at build time, so end-users need no C toolchain.
 | `Ctrl+G` | Release grab; harmless and consumed while already released |
 | `F12` | Cycle no HUD → simple HUD → full HUD → no HUD; never forwarded to Doom |
 | `Shift-F12` | Hide HUD immediately; never forwarded to Doom |
-| `F11` | Toggle incremental/full row rendering; never forwarded to Doom |
+| `F11` | Cycle row update mode (full-incremental, full, incremental); never forwarded to Doom |
 | `F10` | Quit capture helper → session ends |
 | `Ctrl-Q` | Same as F10 |
 

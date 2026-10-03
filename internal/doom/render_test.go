@@ -1,6 +1,7 @@
 package doom
 
 import (
+	"io"
 	"bytes"
 	"context"
 	"encoding/binary"
@@ -125,14 +126,18 @@ func TestHUDTogglePaintsAndRestoresFrameCells(t *testing.T) {
 	if s.hud || s.fullHUD {
 		t.Fatal("Shift-F12 did not hide HUD immediately")
 	}
-	s.incremental = true
+	s.updateMode = RowUpdateFullIncremental
 	s.handleKey(renderModeToggleKey)
-	if s.incremental {
-		t.Fatal("F11 did not switch to full rendering")
+	if s.getRowUpdateMode() != RowUpdateFull {
+		t.Fatalf("first F11 = %s, want full", s.getRowUpdateMode())
 	}
 	s.handleKey(renderModeToggleKey)
-	if !s.incremental {
-		t.Fatal("F11 did not switch back to incremental rendering")
+	if s.getRowUpdateMode() != RowUpdateIncremental {
+		t.Fatalf("second F11 = %s, want incremental", s.getRowUpdateMode())
+	}
+	s.handleKey(renderModeToggleKey)
+	if s.getRowUpdateMode() != RowUpdateFullIncremental {
+		t.Fatalf("third F11 = %s, want full-incremental", s.getRowUpdateMode())
 	}
 }
 
@@ -1439,4 +1444,116 @@ func BenchmarkDrawRows(b *testing.B) {
 			_ = drawRows(devNull, nil, rows1, 194, 67, &lastRows)
 		}
 	})
+}
+
+func TestFullIncrementalDrawRows(t *testing.T) {
+	// 1. Verify F11 mode cycling across full-incremental -> full -> incremental -> full-incremental
+	s := renderState{}
+	if s.getRowUpdateMode() != RowUpdateFullIncremental {
+		t.Fatalf("default updateMode = %s, want full-incremental", s.getRowUpdateMode())
+	}
+	s.handleKey(renderModeToggleKey)
+	if s.getRowUpdateMode() != RowUpdateFull {
+		t.Fatalf("after 1 F11: updateMode = %s, want full", s.getRowUpdateMode())
+	}
+	s.handleKey(renderModeToggleKey)
+	if s.getRowUpdateMode() != RowUpdateIncremental {
+		t.Fatalf("after 2 F11: updateMode = %s, want incremental", s.getRowUpdateMode())
+	}
+	s.handleKey(renderModeToggleKey)
+	if s.getRowUpdateMode() != RowUpdateFullIncremental {
+		t.Fatalf("after 3 F11: updateMode = %s, want full-incremental", s.getRowUpdateMode())
+	}
+
+	// 2. Verify drawRowsMode in full-incremental mode paints only game screen cells
+	frame1 := Frame{Width: 320, Height: 200, Pixels: make([]byte, 320*200*4)}
+	frame2 := Frame{Width: 320, Height: 200, Pixels: make([]byte, 320*200*4)}
+	for i := 0; i < len(frame2.Pixels); i += 4 {
+		frame2.Pixels[i] = 255
+		frame2.Pixels[i+3] = 255
+	}
+
+	cols, height := 200, 60
+	s1 := renderState{mode: RenderSix, updateMode: RowUpdateFullIncremental}
+	rows1 := s1.frameRows(frame1, cols, height, 35, time.Unix(1, 0))
+	v1 := s1.viewport(320, 200, cols, height)
+
+	var lastRows []string
+	var lastV viewport
+
+	readPipe := func(fn func(w *os.File)) string {
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		done := make(chan struct{})
+		go func() {
+			io.Copy(&out, r)
+			r.Close()
+			close(done)
+		}()
+		fn(w)
+		w.Close()
+		<-done
+		return out.String()
+	}
+
+	outStr1 := readPipe(func(w *os.File) {
+		if err := drawRowsMode(w, nil, rows1, cols, height, v1, &lastRows, &lastV, RowUpdateFullIncremental); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	if len(outStr1) == 0 {
+		t.Fatal("first frame emitted 0 bytes")
+	}
+
+	// Frame 2 with changed image
+	rows2 := s1.frameRows(frame2, cols, height, 35, time.Unix(2, 0))
+	outStr2 := readPipe(func(w *os.File) {
+		if err := drawRowsMode(w, nil, rows2, cols, height, v1, &lastRows, &lastV, RowUpdateFullIncremental); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	// Should contain cursor movements to game screen left offset (v1.left + 1 = 21)
+	wantOffset := fmt.Sprintf(";%dH", v1.left+1)
+	if !strings.Contains(outStr2, wantOffset) {
+		t.Fatalf("full-incremental frame 2 missing game-screen cursor offset %q: %q", wantOffset, outStr2)
+	}
+	// In full-incremental mode, line clear \x1b[K should NOT be emitted for game rows
+	if strings.Contains(outStr2, "\x1b[K") {
+		t.Fatalf("full-incremental frame 2 emitted line clears outside game screen: %q", outStr2)
+	}
+
+	// 3. Verify terminal resize triggers screen clear and subsequent frames remain restricted
+	colsNew, heightNew := 220, 70
+	rows3 := s1.frameRows(frame2, colsNew, heightNew, 35, time.Unix(3, 0))
+	v3 := s1.viewport(320, 200, colsNew, heightNew)
+	outStr3 := readPipe(func(w *os.File) {
+		if err := drawRowsMode(w, nil, rows3, colsNew, heightNew, v3, &lastRows, &lastV, RowUpdateFullIncremental); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	if !strings.Contains(outStr3, "\x1b[2J\x1b[H") {
+		t.Fatalf("resize in full-incremental mode did not clear screen: %q", outStr3)
+	}
+
+	// Frame 4 after resize (game pixels change)
+	rows4 := s1.frameRows(frame1, colsNew, heightNew, 35, time.Unix(4, 0))
+	outStr4 := readPipe(func(w *os.File) {
+		if err := drawRowsMode(w, nil, rows4, colsNew, heightNew, v3, &lastRows, &lastV, RowUpdateFullIncremental); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	wantOffsetNew := fmt.Sprintf(";%dH", v3.left+1)
+	if !strings.Contains(outStr4, wantOffsetNew) {
+		t.Fatalf("frame 4 after resize missing game-screen cursor offset %q: %q", wantOffsetNew, outStr4)
+	}
+	if strings.Contains(outStr4, "\x1b[K") {
+		t.Fatalf("frame 4 after resize emitted line clears outside game screen (len=%d): %q", len(outStr4), outStr4)
+	}
 }

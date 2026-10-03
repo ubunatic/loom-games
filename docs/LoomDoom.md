@@ -41,13 +41,12 @@
 * **`internal/doom/shm.go`**: Reader for the atomic shared memory frame protocol.
 
 The rendered frame includes a compact HUD: **F12** cycles no HUD → simple HUD → full HUD → no HUD;
-**Shift-F12** hides it immediately. **F11** switches between incremental row updates and full-row
-redraws. The simple HUD reports grab state,
+**Shift-F12** hides it immediately. **F11** switches between full-incremental, full, and incremental row rendering modes. The simple HUD reports grab state,
 FPS and frame time, recent frame times, input rates, measurable event-to-terminal latency,
 terminal size, and render/color modes. Its per-cell background samples the frame beneath it
 and blends that dimmed color with the panel; tune the HUD look in `spec/doom.yaml`. In capture
 mode, **F12** cycles the HUD while the grab surface has focus; **Shift-F12** hides it immediately;
-**F11** switches between incremental and full row rendering;
+**F11** switches across full-incremental, full, and incremental row rendering modes;
 **Ctrl+G** releases the grab. `m` requests another grab.
 
 LAT is sampled once after each frame has been written and flushed to the terminal. It uses the
@@ -134,7 +133,7 @@ Standard monospace terminal character cells have an approximate **$1:2$ width-to
 | **`i` / `I`** | Toggle bottom telemetry status bar | UI Overlay |
 | **`F12`** | Cycle no HUD → simple HUD → full HUD → no HUD | UI Overlay |
 | **`Shift-F12`** | Hide HUD immediately | UI Overlay |
-| **`F11`** | Toggle incremental / full row rendering | UI Overlay |
+| **`F11`** | Cycle row update mode (full-incremental, full, incremental) | UI Overlay |
 | **`F10` / `q` / `Q`** | Quit session cleanly | Engine / CLI |
 | **`W` `A` `S` `D`** | Player movement (Forward / Strafe Left / Backward / Strafe Right) | Game Input |
 | **`Space`** | Use / Open door | Game Input |
@@ -167,7 +166,7 @@ Benefits over terminal mode:
 | SDL2 `Esc` / `M` | Toggle grab — cursor visible while released |
 | `F12` | Cycle no HUD → simple HUD → full HUD → no HUD; consumed by grabber |
 | `Shift-F12` | Hide HUD immediately; consumed by grabber |
-| `F11` | Toggle incremental/full row rendering; consumed by grabber |
+| `F11` | Cycle row update mode (full-incremental, full, incremental); consumed by grabber |
 | `Ctrl+G` | Release grab; consumed; harmless when already released |
 | SDL2 `F10` / `Ctrl-Q` | Quit capture helper → session ends |
 

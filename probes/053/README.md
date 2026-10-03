@@ -2,6 +2,8 @@
 
 Run from the repository root. The centered demo area uses up to 160 columns by 67 rows and shrinks to fit smaller terminals:
 
+See [the design and measurement notes](../../docs/TerminalRepaintProbe.md) for frame behavior, incremental rendering, and HUD metric semantics.
+
 ```sh
 go run ./probes/053
 ```

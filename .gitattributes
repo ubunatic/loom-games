@@ -1,0 +1,2 @@
+doom/doom1.webm filter=lfs diff=lfs merge=lfs -text
+doom/doom1.png filter=lfs diff=lfs merge=lfs -text

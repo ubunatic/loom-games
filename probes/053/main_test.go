@@ -16,8 +16,8 @@ func TestFramePaintStrategies(t *testing.T) {
 			if !strings.Contains(frame, "\x1b[48;2;0;0;139m") {
 				t.Fatal("frame does not paint the dark-blue outside")
 			}
-			if !strings.Contains(frame, "\x1b[48;2;211;211;211m") {
-				t.Fatal("frame does not paint the light-gray area")
+			if !strings.Contains(frame, "\x1b[48;2;64;64;64m") {
+				t.Fatal("frame does not paint the dark-gray area")
 			}
 			if !strings.Contains(frame, "FPS target 30") || !strings.Contains(frame, "measured") || !strings.Contains(frame, "avg") || !strings.Contains(frame, "q quit") {
 				t.Fatal("frame does not include timing and hotkey HUD")
@@ -34,7 +34,7 @@ func TestBackgroundClearOnlyPaintsArea(t *testing.T) {
 	if !strings.Contains(frame, "\x1b[48;2;0;0;139m\x1b[2J") {
 		t.Fatal("background-plus-clear strategy does not set blue background and clear")
 	}
-	if !strings.Contains(frame, cursor(4, 9)+"\x1b[48;2;211;211;211m") {
+	if !strings.Contains(frame, cursor(4, 9)+"\x1b[48;2;64;64;64m") {
 		t.Fatal("clear strategy does not paint the centered area")
 	}
 	if strings.Contains(frame, cursor(1, 1)) {
@@ -85,22 +85,22 @@ func TestTimingAndByteFormatting(t *testing.T) {
 
 func TestTargetFPSControls(t *testing.T) {
 	d := newDemo(30)
-	d.key(']')
+	d.key(keyPageUp)
 	if d.fps != 35 {
 		t.Fatalf("FPS after increase = %d, want 35", d.fps)
 	}
 	d.fps = 120
-	d.key(']')
+	d.key(keyPageUp)
 	if d.fps != 120 {
 		t.Fatalf("FPS after upper bound = %d, want 120", d.fps)
 	}
 	d.fps = 1
-	d.key('[')
+	d.key(keyPageDown)
 	if d.fps != 1 {
 		t.Fatalf("FPS after lower bound = %d, want 1", d.fps)
 	}
 	d.fps = 35
-	d.key('[')
+	d.key(keyPageDown)
 	if d.fps != 30 {
 		t.Fatalf("FPS after decrease = %d, want 30", d.fps)
 	}

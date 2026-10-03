@@ -4,6 +4,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"strings"
@@ -18,6 +19,18 @@ const (
 	minimumHeight = 67
 )
 
+const (
+	keyPageUp = 256 + iota
+	keyPageDown
+	keyF10
+)
+
+const (
+	animationNone = iota
+	animationAstra
+	animationRainbow
+)
+
 func main() {
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -26,10 +39,12 @@ func main() {
 }
 
 func run() error {
-	fps := flag.Int("fps", 30, "target frame rate (1–120)")
-	flag.Parse()
-	if *fps < 1 || *fps > 120 {
-		return errors.New("fps must be between 1 and 120")
+	options, err := parseOptions(os.Args[1:])
+	if errors.Is(err, flag.ErrHelp) {
+		return nil
+	}
+	if err != nil {
+		return err
 	}
 	if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
 		return errors.New("repaint demo needs a terminal on stdin and stdout")
@@ -40,7 +55,8 @@ func run() error {
 	}
 	defer term.Restore(int(os.Stdin.Fd()), original)
 
-	app := newDemo(*fps)
+	app := newDemo(options.fps)
+	options.apply(app)
 	if err := app.resize(); err != nil {
 		return err
 	}
@@ -52,8 +68,11 @@ func run() error {
 			_, _ = os.Stdout.WriteString("\x1b[?1049l")
 		}
 	}()
+	if options.altScreen >= 0 {
+		app.setAlternate(options.altScreen == 1)
+	}
 
-	keys := make(chan byte, 16)
+	keys := make(chan int, 16)
 	go readKeys(keys)
 	resizes := make(chan os.Signal, 1)
 	signal.Notify(resizes, syscall.SIGWINCH)
@@ -62,6 +81,9 @@ func run() error {
 	signal.Notify(interrupts, os.Interrupt, syscall.SIGTERM)
 	defer signal.Stop(interrupts)
 
+	if options.tune.enabled {
+		return runTune(app, options.tune.duration, options.altScreen >= 0, keys, resizes, interrupts)
+	}
 	ticker := time.NewTicker(time.Second / time.Duration(app.fps))
 	defer ticker.Stop()
 	for {
@@ -90,14 +112,46 @@ func run() error {
 	}
 }
 
-func readKeys(keys chan<- byte) {
+func readKeys(keys chan<- int) {
 	var buffer [1]byte
 	for {
 		if _, err := os.Stdin.Read(buffer[:]); err != nil {
 			return
 		}
+		key := int(buffer[0])
+		if key == 0x1b {
+			var introducer [1]byte
+			if _, err := io.ReadFull(os.Stdin, introducer[:]); err != nil {
+				return
+			}
+			if introducer[0] == '[' {
+				var sequence strings.Builder
+				for i := 0; i < 3; i++ {
+					var next [1]byte
+					if _, err := io.ReadFull(os.Stdin, next[:]); err != nil {
+						return
+					}
+					if next[0] == '~' {
+						switch sequence.String() {
+						case "5":
+							key = keyPageUp
+						case "6":
+							key = keyPageDown
+						case "21":
+							key = keyF10
+						}
+						break
+					}
+					if next[0] < '0' || next[0] > '9' {
+						key = 0x1b
+						break
+					}
+					sequence.WriteByte(next[0])
+				}
+			}
+		}
 		select {
-		case keys <- buffer[0]:
+		case keys <- key:
 		default:
 		}
 	}
@@ -113,7 +167,9 @@ type demo struct {
 	background  int
 	clearEach   bool
 	alternate   bool
+	altForced   bool
 	paused      bool
+	animation   int
 	frames      uint64
 	lastWrite   time.Duration
 	lastCompose time.Duration
@@ -121,7 +177,26 @@ type demo struct {
 	totalWrite  time.Duration
 	totalBuild  time.Duration
 	lastBytes   int
+	samples     []frameTiming
 	started     time.Time
+}
+
+type renderSettings struct {
+	fps        int
+	areaWidth  int
+	areaHeight int
+	paintMode  int
+	background int
+	clearEach  bool
+	alternate  bool
+	paused     bool
+	animation  int
+}
+
+type frameTiming struct {
+	at      time.Time
+	compose time.Duration
+	write   time.Duration
 }
 
 func newDemo(fps int) *demo {
@@ -133,7 +208,10 @@ func (d *demo) resize() error {
 	if err != nil {
 		return fmt.Errorf("read terminal size: %w", err)
 	}
-	d.width, d.height = width, height
+	if width != d.width || height != d.height {
+		d.width, d.height = width, height
+		d.resetMetrics()
+	}
 	if width < minimumWidth || height < minimumHeight {
 		message := fmt.Sprintf("Terminal is %dx%d; resize to at least %dx%d. Press q to quit.", width, height, minimumWidth, minimumHeight)
 		_, _ = fmt.Fprintf(os.Stdout, "\x1b[H\x1b[2J%s", message)
@@ -141,9 +219,10 @@ func (d *demo) resize() error {
 	return nil
 }
 
-func (d *demo) key(key byte) bool {
+func (d *demo) key(key int) bool {
+	before := d.renderSettings()
 	switch key {
-	case 'q', 'Q', 3:
+	case 'q', 'Q', 3, keyF10:
 		return false
 	case ' ':
 		d.paused = !d.paused
@@ -153,9 +232,9 @@ func (d *demo) key(key byte) bool {
 	case '-':
 		d.areaWidth = max(16, d.areaWidth-16)
 		d.areaHeight = max(8, d.areaHeight-6)
-	case ']':
+	case keyPageUp:
 		d.fps = min(120, d.fps+5)
-	case '[':
+	case keyPageDown:
 		d.fps = max(1, d.fps-5)
 	case 'w':
 		d.areaWidth = min(d.width, d.areaWidth+16)
@@ -172,14 +251,48 @@ func (d *demo) key(key byte) bool {
 	case 'c', 'C':
 		d.clearEach = !d.clearEach
 	case 'a', 'A':
-		d.alternate = !d.alternate
-		if d.alternate {
-			_, _ = os.Stdout.WriteString("\x1b[?1049h")
-		} else {
-			_, _ = os.Stdout.WriteString("\x1b[?1049l")
+		d.animation = (d.animation + 1) % 3
+	case 't', 'T':
+		if !d.altForced {
+			d.setAlternate(!d.alternate)
 		}
 	}
+	if d.renderSettings() != before {
+		d.resetMetrics()
+	}
 	return true
+}
+
+func (d *demo) setAlternate(enabled bool) {
+	if d.alternate == enabled {
+		return
+	}
+	d.alternate = enabled
+	if enabled {
+		_, _ = os.Stdout.WriteString("\x1b[?1049h")
+	} else {
+		_, _ = os.Stdout.WriteString("\x1b[?1049l")
+	}
+}
+
+func (d *demo) renderSettings() renderSettings {
+	return renderSettings{
+		fps: d.fps, areaWidth: d.areaWidth, areaHeight: d.areaHeight,
+		paintMode: d.paintMode, background: d.background, clearEach: d.clearEach,
+		alternate: d.alternate, paused: d.paused, animation: d.animation,
+	}
+}
+
+func (d *demo) resetMetrics() {
+	d.frames = 0
+	d.lastWrite = 0
+	d.lastCompose = 0
+	d.maxWrite = 0
+	d.totalWrite = 0
+	d.totalBuild = 0
+	d.lastBytes = 0
+	d.samples = nil
+	d.started = time.Now()
 }
 
 func (d *demo) paint() error {
@@ -200,7 +313,30 @@ func (d *demo) paint() error {
 	d.totalWrite += d.lastWrite
 	d.totalBuild += d.lastCompose
 	d.frames++
+	d.samples = append(d.samples, frameTiming{at: time.Now(), compose: d.lastCompose, write: d.lastWrite})
 	return nil
+}
+
+func (d *demo) movingAverage(now time.Time) (time.Duration, time.Duration) {
+	cutoff := now.Add(-time.Second)
+	first := 0
+	for first < len(d.samples) && d.samples[first].at.Before(cutoff) {
+		first++
+	}
+	if first > 0 {
+		copy(d.samples, d.samples[first:])
+		d.samples = d.samples[:len(d.samples)-first]
+	}
+	if len(d.samples) == 0 {
+		return 0, 0
+	}
+	var compose, write time.Duration
+	for _, sample := range d.samples {
+		compose += sample.compose
+		write += sample.write
+	}
+	count := time.Duration(len(d.samples))
+	return compose / count, write / count
 }
 
 const (
@@ -277,6 +413,14 @@ func (d *demo) frame() []byte {
 			writeCells(&out, d.width, left, left+areaWidth, insideRow)
 		}
 	}
+	now := time.Now()
+	windowCompose, windowWrite := d.movingAverage(now)
+	switch d.animation {
+	case animationAstra:
+		writeAstra(&out, left, top, areaWidth, areaHeight, now)
+	case animationRainbow:
+		writeRainbow(&out, left, top, areaWidth, areaHeight, now)
+	}
 	if d.width >= 60 && d.height >= 8 {
 		elapsed := time.Since(d.started)
 		measuredFPS := float64(d.frames) / max(elapsed.Seconds(), 0.001)
@@ -290,18 +434,32 @@ func (d *demo) frame() []byte {
 			averageWrite = d.totalWrite / time.Duration(d.frames)
 			averageBuild = d.totalBuild / time.Duration(d.frames)
 		}
+		altHint := "t alt screen"
+		if d.altForced {
+			altHint = "alt screen forced"
+		}
 		hud := []string{
 			fmt.Sprintf("Terminal repaint probe  |  target %dx%d  |  area %dx%d at %d,%d", d.width, d.height, areaWidth, areaHeight, left, top),
 			fmt.Sprintf("FPS target %d  measured %.1f  frames %d  elapsed %s", d.fps, measuredFPS, d.frames, elapsed.Truncate(time.Second)),
-			fmt.Sprintf("compose: %s (avg %s)  write %s (avg %s, max %s)  bytes %s", formatMillis(d.lastCompose), formatMillis(averageBuild), formatMillis(d.lastWrite), formatMillis(averageWrite), formatMillis(d.maxWrite), formatBytes(d.lastBytes)),
+			fmt.Sprintf("compose: %s (avg %s)  write %s (avg %s, max %s)  bytes %s", formatMillis(windowCompose), formatMillis(averageBuild), formatMillis(windowWrite), formatMillis(averageWrite), formatMillis(d.maxWrite), formatBytes(d.lastBytes)),
 			fmt.Sprintf("paint: %s  background: %s", paintModeName(d.paintMode), backgroundModeName(d.background)),
-			fmt.Sprintf("clear each frame: %s  alt screen: %t  paused: %t", clearStatus, d.alternate, d.paused),
-			"q quit | space pause | +/- area | [/] FPS | w/W width | h/H height | p paint | b background | c clear | a alt-screen",
+			fmt.Sprintf("clear each frame: %s  alt screen: %t  paused: %t  animation: %s", clearStatus, d.alternate, d.paused, animationName(d.animation)),
+			"q quit | space pause | PgUp/PgDn FPS | +/- area | w/W width | h/H height",
+			fmt.Sprintf("p paint | b background | c clear | a animation | %s", altHint),
 		}
 		for row, line := range hud {
 			out.WriteString(cursor(top+row+1, left+1))
-			out.WriteString("\x1b[38;2;20;20;20m\x1b[48;2;211;211;211m")
-			out.WriteString(padCells(line, max(0, areaWidth-1)))
+			for column := 0; column < len(line); column++ {
+				bgR, bgG, bgB := animationBackground(d.animation, column, areaWidth, now)
+				bgR, bgG, bgB = bgR/2, bgG/2, bgB/2
+				fg := uint8(230)
+				luminance := (uint32(bgR)*299 + uint32(bgG)*587 + uint32(bgB)*114) / 1000
+				if luminance > 145 {
+					fg = 20
+				}
+				out.WriteString(fmt.Sprintf("\x1b[38;2;%d;%d;%dm\x1b[48;2;%d;%d;%dm", fg, fg, fg, bgR, bgG, bgB))
+				out.WriteByte(line[column])
+			}
 		}
 	}
 	out.WriteString("\x1b[0m")
@@ -324,7 +482,7 @@ func formatBytes(value int) string {
 
 func cellColor(inside bool) string {
 	if inside {
-		return "\x1b[48;2;211;211;211m"
+		return "\x1b[48;2;64;64;64m"
 	}
 	return "\x1b[48;2;0;0;139m"
 }
@@ -349,12 +507,4 @@ func writeCells(out *strings.Builder, width, left, right int, insideRow bool) {
 		}
 		out.WriteByte(' ')
 	}
-}
-
-func padCells(s string, width int) string {
-	runes := []rune(s)
-	if len(runes) > width {
-		runes = runes[:width]
-	}
-	return string(runes) + strings.Repeat(" ", width-len(runes))
 }

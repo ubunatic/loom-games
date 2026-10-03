@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
@@ -26,8 +27,79 @@ var doomSchemaJSON []byte
 type DoomSpec struct {
 	HUD struct {
 		Background HUDBackgroundSpec `yaml:"background"`
+		Help       HUDHelpSpec       `yaml:"help"`
+		Colors     HUDColorsSpec     `yaml:"colors"`
+		InfoBar    HUDInfoBarSpec    `yaml:"info_bar"`
 	} `yaml:"hud"`
-	IWADs []IWADSpec `yaml:"iwads"`
+	Runtime  DoomRuntimeSpec  `yaml:"runtime"`
+	Controls DoomControlsSpec `yaml:"controls"`
+	IWADs    []IWADSpec       `yaml:"iwads"`
+}
+
+// DoomRuntimeSpec holds user-facing CLI choices and defaults.
+type DoomRuntimeSpec struct {
+	Mode       DoomChoiceSpec `yaml:"mode"`
+	FPS        FPSRangeSpec   `yaml:"fps"`
+	RenderMode DoomChoiceSpec `yaml:"render_mode"`
+	Scale      DoomChoiceSpec `yaml:"scale"`
+	Palette    DoomChoiceSpec `yaml:"palette"`
+}
+
+// DoomChoiceSpec describes an ordered choice list and its default.
+type DoomChoiceSpec struct {
+	Default        string           `yaml:"default"`
+	SessionDefault string           `yaml:"session_default"`
+	Cycle          []string         `yaml:"cycle"`
+	Options        []DoomOptionSpec `yaml:"options"`
+}
+
+// DoomOptionSpec defines an accepted choice and user-facing description.
+type DoomOptionSpec struct {
+	Name        string `yaml:"name"`
+	Description string `yaml:"description"`
+}
+
+// FPSRangeSpec defines the terminal renderer's accepted FPS range.
+type FPSRangeSpec struct {
+	Default int `yaml:"default"`
+	Minimum int `yaml:"minimum"`
+	Maximum int `yaml:"maximum"`
+}
+
+// DoomControlsSpec stores user action bindings by action identifier.
+type DoomControlsSpec struct {
+	Actions map[string][]string `yaml:"actions"`
+}
+
+// HUDHelpSpec contains compact and expanded HUD help templates.
+type HUDHelpSpec struct {
+	Simple string `yaml:"simple"`
+	Full   string `yaml:"full"`
+}
+
+// HUDColorsSpec defines foreground colors used by HUD rows and muted text.
+type HUDColorsSpec struct {
+	Grab     []int `yaml:"grab"`
+	FPS      []int `yaml:"fps"`
+	Frame    []int `yaml:"frame"`
+	Input    []int `yaml:"input"`
+	Latency  []int `yaml:"latency"`
+	Terminal []int `yaml:"terminal"`
+	Muted    []int `yaml:"muted"`
+	Normal   []int `yaml:"normal"`
+}
+
+// HUDInfoBarSpec defines user-facing labels in the renderer status line.
+type HUDInfoBarSpec struct {
+	Foreground []int  `yaml:"foreground"`
+	Background []int  `yaml:"background"`
+	QuitLabel  string `yaml:"quit_label"`
+	ModeLabel  string `yaml:"mode_label"`
+	ViewLabel  string `yaml:"view_label"`
+	MouseLabel string `yaml:"mouse_label"`
+	GrabLabel  string `yaml:"grab_label"`
+	InfoLabel  string `yaml:"info_label"`
+	ColorLabel string `yaml:"color_label"`
 }
 
 // IWADSpec describes an installable or system-provided Doom IWAD.
@@ -49,11 +121,15 @@ type HUDBackgroundSpec struct {
 
 // LoadDoomSpec loads and validates the embedded Doom specification.
 func LoadDoomSpec() (DoomSpec, error) {
+	return parseDoomSpec(doomYAML)
+}
+
+func parseDoomSpec(data []byte) (DoomSpec, error) {
 	var s DoomSpec
-	if err := validateDoomYAML(doomYAML); err != nil {
+	if err := validateDoomYAML(data); err != nil {
 		return s, fmt.Errorf("spec: validate doom.yaml: %w", err)
 	}
-	if err := yaml.Unmarshal(doomYAML, &s); err != nil {
+	if err := yaml.Unmarshal(data, &s); err != nil {
 		return s, fmt.Errorf("spec: unmarshal doom.yaml: %w", err)
 	}
 	seen := map[string]bool{}
@@ -63,7 +139,130 @@ func LoadDoomSpec() (DoomSpec, error) {
 		}
 		seen[entry.Name] = true
 	}
+	for _, entry := range []struct {
+		name   string
+		choice DoomChoiceSpec
+	}{
+		{name: "mode", choice: s.Runtime.Mode},
+		{name: "render mode", choice: s.Runtime.RenderMode},
+		{name: "scale", choice: s.Runtime.Scale},
+		{name: "palette", choice: s.Runtime.Palette},
+	} {
+		if err := validateDoomChoice(entry.name, entry.choice); err != nil {
+			return s, err
+		}
+	}
+	if s.Runtime.FPS.Minimum > s.Runtime.FPS.Maximum || s.Runtime.FPS.Default < s.Runtime.FPS.Minimum || s.Runtime.FPS.Default > s.Runtime.FPS.Maximum {
+		return s, fmt.Errorf("spec: invalid Doom FPS default/range")
+	}
 	return s, nil
+}
+
+func validateDoomChoice(label string, choice DoomChoiceSpec) error {
+	seen := make(map[string]struct{}, len(choice.Options))
+	defaultFound := false
+	for _, option := range choice.Options {
+		if option.Name == "" {
+			return fmt.Errorf("spec: %s contains an empty option", label)
+		}
+		if _, exists := seen[option.Name]; exists {
+			return fmt.Errorf("spec: %s contains duplicate option %q", label, option.Name)
+		}
+		seen[option.Name] = struct{}{}
+		if option.Name == choice.Default {
+			defaultFound = true
+		}
+	}
+	cycleSeen := make(map[string]struct{}, len(choice.Cycle))
+	for _, name := range choice.Cycle {
+		if _, exists := seen[name]; !exists {
+			return fmt.Errorf("spec: %s cycle contains unknown option %q", label, name)
+		}
+		if _, exists := cycleSeen[name]; exists {
+			return fmt.Errorf("spec: %s cycle contains duplicate option %q", label, name)
+		}
+		cycleSeen[name] = struct{}{}
+	}
+	if len(choice.Cycle) > 0 && len(cycleSeen) != len(seen) {
+		return fmt.Errorf("spec: %s cycle must include every option", label)
+	}
+	if !defaultFound {
+		return fmt.Errorf("spec: %s default %q is not in options", label, choice.Default)
+	}
+	if choice.SessionDefault != "" {
+		if _, exists := seen[choice.SessionDefault]; !exists {
+			return fmt.Errorf("spec: %s session default %q is not in options", label, choice.SessionDefault)
+		}
+	}
+	return nil
+}
+
+// ChoiceNames returns the accepted values in spec-defined order.
+func (c DoomChoiceSpec) ChoiceNames() []string {
+	names := make([]string, 0, len(c.Options))
+	for _, option := range c.Options {
+		names = append(names, option.Name)
+	}
+	return names
+}
+
+// HasChoice reports whether name is an accepted spec value.
+func (c DoomChoiceSpec) HasChoice(name string) bool {
+	for _, option := range c.Options {
+		if option.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+// NextChoiceName returns the following accepted value, wrapping in spec order.
+func (c DoomChoiceSpec) NextChoiceName(name string) string {
+	if len(c.Cycle) > 0 {
+		for i, option := range c.Cycle {
+			if option == name {
+				return c.Cycle[(i+1)%len(c.Cycle)]
+			}
+		}
+		return c.Cycle[0]
+	}
+	for i, option := range c.Options {
+		if option.Name == name {
+			return c.Options[(i+1)%len(c.Options)].Name
+		}
+	}
+	if len(c.Options) == 0 {
+		return ""
+	}
+	return c.Options[0].Name
+}
+
+// HasBinding reports whether key is configured for action.
+func (s DoomSpec) HasBinding(action, key string) bool {
+	for _, binding := range s.Controls.Actions[action] {
+		if binding == key {
+			return true
+		}
+	}
+	return false
+}
+
+// BindingLabel returns the configured bindings in display form.
+func (s DoomSpec) BindingLabel(action string) string {
+	bindings := s.Controls.Actions[action]
+	if len(bindings) == 2 && bindings[0] == strings.ToLower(bindings[0]) && bindings[1] == strings.ToUpper(bindings[0]) {
+		return bindings[0] + "/" + bindings[1]
+	}
+	return strings.Join(bindings, "/")
+}
+
+// PrimaryBindingLabel returns the first configured key in concise display form.
+func (s DoomSpec) PrimaryBindingLabel(action string) string {
+	bindings := s.Controls.Actions[action]
+	if len(bindings) == 0 {
+		return ""
+	}
+	return bindings[0]
 }
 
 func validateDoomYAML(data []byte) error {

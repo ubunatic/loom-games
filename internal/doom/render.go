@@ -46,6 +46,13 @@ var doomSpec = func() spec.DoomSpec {
 	return s
 }()
 
+func defaultRenderMode() RenderMode { return RenderMode(doomSpec.Runtime.RenderMode.Default) }
+func defaultScaleMode() ScaleMode   { return ScaleMode(doomSpec.Runtime.Scale.Default) }
+func defaultColorMode() ColorMode   { return ColorMode(doomSpec.Runtime.Palette.Default) }
+func validFPS(fps int) bool {
+	return fps >= doomSpec.Runtime.FPS.Minimum && fps <= doomSpec.Runtime.FPS.Maximum
+}
+
 const (
 	ColorTrueColor ColorMode = "truecolor"
 	ColorGray256   ColorMode = "gray256"
@@ -65,7 +72,10 @@ const (
 // paletteRGB converts a pixel using rounded linear luminance. The ordered
 // 4x4 Bayer thresholds stay anchored to scaled pixels to avoid temporal flicker.
 func paletteRGB(r, g, b byte, mode ColorMode, x, y int) (byte, byte, byte) {
-	if mode == "" || mode == ColorTrueColor {
+	if mode == "" {
+		mode = defaultColorMode()
+	}
+	if mode == ColorTrueColor {
 		return r, g, b
 	}
 	luma := (299*int(r) + 587*int(g) + 114*int(b) + 500) / 1000
@@ -121,13 +131,16 @@ func safeViewport(width, height, cols, rows, x, y int) viewport {
 }
 
 func fitViewport(width, height, cols, rows int, mode RenderMode) viewport {
+	if mode == "" {
+		mode = defaultRenderMode()
+	}
 	x, y := 2, 3
 	switch mode {
 	case RenderHalf:
 		x, y = 1, 2
 	case RenderQuad:
 		x, y = 2, 2
-	case "", RenderSix:
+	case RenderSix:
 		x, y = 2, 3
 	default:
 		return viewport{}
@@ -276,12 +289,15 @@ func blackRow(cols int) string {
 // RenderRows fits and centers the frame on a fully padded black terminal canvas.
 func RenderRows(frame Frame, cols, rows int, mode RenderMode) []string {
 	if mode == "" {
-		mode = RenderSix
+		mode = defaultRenderMode()
 	}
-	return renderRows(frame, cols, rows, mode, fitViewport(frame.Width, frame.Height, cols, rows, mode), ColorTrueColor)
+	return renderRows(frame, cols, rows, mode, fitViewport(frame.Width, frame.Height, cols, rows, mode), defaultColorMode())
 }
 
 func renderRows(frame Frame, cols, rows int, mode RenderMode, v viewport, palette ColorMode) []string {
+	if mode == "" {
+		mode = defaultRenderMode()
+	}
 	if frame.Width <= 0 || frame.Height <= 0 || frame.Width > len(frame.Pixels)/4/frame.Height || cols <= 0 || rows <= 0 {
 		return nil
 	}
@@ -290,7 +306,7 @@ func renderRows(frame Frame, cols, rows int, mode RenderMode, v viewport, palett
 	}
 	img := scaleFrame(frame, v, mode)
 	if palette == "" {
-		palette = ColorTrueColor
+		palette = defaultColorMode()
 	}
 	if palette != ColorTrueColor {
 		for y := 0; y < v.height; y++ {
@@ -307,7 +323,7 @@ func renderRows(frame Frame, cols, rows int, mode RenderMode, v viewport, palett
 		grid, err = halfblock.RenderToGrid(img, 0, halfblock.Options{})
 	case RenderQuad:
 		grid, err = quadblock.RenderToGrid(img, 0, quadblock.Options{})
-	case "", RenderSix:
+	case RenderSix:
 		if os.Getenv("LOOM_DOOM_FASTPATH") != "0" {
 			grid = renderSextantFast(img)
 		} else {
@@ -354,8 +370,8 @@ func renderRows(frame Frame, cols, rows int, mode RenderMode, v viewport, palett
 
 // Run renders frames until ctx is canceled, skipping uninitialized or torn samples.
 func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (result error) {
-	if fps < 1 || fps > 240 {
-		return fmt.Errorf("frame rate must be between 1 and 240")
+	if !validFPS(fps) {
+		return fmt.Errorf("frame rate must be between %d and %d", doomSpec.Runtime.FPS.Minimum, doomSpec.Runtime.FPS.Maximum)
 	}
 	if r.Out == nil {
 		r.Out = os.Stdout
@@ -368,10 +384,13 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 	}()
 	state := renderState{mode: r.Mode, color: r.Color, scale: r.Scale, debug: r.Debug, info: r.Debug, capture: r.Capture, input: r.input, started: time.Now(), incremental: true, pipeline: [3]float64{-1, -1, -1}}
 	if state.mode == "" {
-		state.mode = RenderSix
+		state.mode = defaultRenderMode()
 	}
 	if state.scale == "" {
-		state.scale = ScaleScaled
+		state.scale = defaultScaleMode()
+	}
+	if state.color == "" {
+		state.color = defaultColorMode()
 	}
 	period := time.Second / time.Duration(fps)
 	ticker := time.NewTicker(period)
@@ -472,7 +491,7 @@ func (s renderState) scaleMode() ScaleMode {
 	case ScaleFullWidth:
 		return ScaleFullWidth
 	default:
-		return ScaleScaled
+		return defaultScaleMode()
 	}
 }
 
@@ -522,45 +541,30 @@ func (s *renderState) refreshInputMetrics(now time.Time) {
 }
 
 func (s *renderState) handleKey(key int) {
-	switch key {
-	case hudToggleKey:
+	switch {
+	case keyHasBinding("hud_cycle", key):
 		s.cycleHUD()
-	case hudHideKey:
+	case keyHasBinding("hud_hide", key):
 		s.hideHUD()
-	case renderModeToggleKey:
+	case keyHasBinding("render_toggle", key):
 		s.incremental = !s.incremental
-	case 'c', 'C':
-		switch s.color {
-		case "", ColorTrueColor:
-			s.color = ColorGray256
-		case ColorGray256:
-			s.color = ColorGray16
-		case ColorGray16:
-			s.color = ColorMono
-		default:
-			s.color = ColorTrueColor
+	case keyHasBinding("palette_cycle", key):
+		current := string(s.color)
+		if current == "" {
+			current = doomSpec.Runtime.Palette.Default
 		}
-	case 'r', 'R':
-		switch s.mode {
-		case RenderHalf:
-			s.mode = RenderQuad
-		case RenderQuad:
-			s.mode = RenderSix
-		default:
-			s.mode = RenderHalf
+		s.color = ColorMode(doomSpec.Runtime.Palette.NextChoiceName(current))
+	case keyHasBinding("render_mode_cycle", key):
+		current := string(s.mode)
+		if current == "" {
+			current = doomSpec.Runtime.RenderMode.Default
 		}
-	case 'i', 'I':
+		s.mode = RenderMode(doomSpec.Runtime.RenderMode.NextChoiceName(current))
+	case keyHasBinding("info_toggle", key):
 		s.info = !s.info
-	case 'v', 'V':
-		switch s.scaleMode() {
-		case ScaleSafe:
-			s.scale = ScaleScaled
-		case ScaleScaled:
-			s.scale = ScaleFullWidth
-		default:
-			s.scale = ScaleSafe
-		}
-	case 'm', 'M':
+	case keyHasBinding("scale_cycle", key):
+		s.scale = ScaleMode(doomSpec.Runtime.Scale.NextChoiceName(string(s.scaleMode())))
+	case keyHasBinding("mouse_toggle", key):
 		if s.capture != nil && s.capture.regrabEnabled() {
 			s.capture.requestRegrab()
 		} else {
@@ -659,13 +663,17 @@ func (s renderState) viewport(width, height, cols, rows int) viewport {
 	if width <= 0 || height <= 0 || cols <= 0 || rows <= 0 {
 		return viewport{}
 	}
+	mode := s.mode
+	if mode == "" {
+		mode = defaultRenderMode()
+	}
 	x, y := 2, 3
-	switch s.mode {
+	switch mode {
 	case RenderHalf:
 		x, y = 1, 2
 	case RenderQuad:
 		x, y = 2, 2
-	case "", RenderSix:
+	case RenderSix:
 		x, y = 2, 3
 	default:
 		return viewport{}
@@ -707,15 +715,17 @@ func (s renderState) frameRows(frame Frame, cols, height, target int, now time.T
 	if s.infoVisible() && height > 0 && cols > 0 {
 		lines := []string{s.infoLine(frame, cols, height, target, now)}
 		if cols < 260 && height > 2 {
-			telemetry, guide, _ := strings.Cut(lines[0], " | [r]")
-			lines = []string{telemetry, "[r]" + guide}
+			marker := " | [" + doomSpec.PrimaryBindingLabel("render_mode_cycle") + "]"
+			telemetry, guide, _ := strings.Cut(lines[0], marker)
+			lines = []string{telemetry, marker[3:] + guide}
 		}
 		if s.captureDiagnosticsVisible() {
 			lines = append(lines, s.capture.line())
 		}
 		for _, text := range lines {
 			line := loom.ClipRow(text, cols)
-			canvas = append(canvas, "\x1b[0;38;2;230;230;230;48;2;35;45;60m"+line+strings.Repeat(" ", cols-loom.StringWidth(line))+"\x1b[0m")
+			bar := doomSpec.HUD.InfoBar
+			canvas = append(canvas, "\x1b[0;38;2;"+rgbString(bar.Foreground)+";48;2;"+rgbString(bar.Background)+"m"+line+strings.Repeat(" ", cols-loom.StringWidth(line))+"\x1b[0m")
 		}
 	}
 	if s.hud {
@@ -731,10 +741,10 @@ func (s renderState) frameRows(frame Frame, cols, height, target int, now time.T
 func (s renderState) hudLines(frame Frame, cols, target, rows int) []string {
 	mode, color := s.mode, s.color
 	if mode == "" {
-		mode = RenderSix
+		mode = defaultRenderMode()
 	}
 	if color == "" {
-		color = ColorTrueColor
+		color = defaultColorMode()
 	}
 	fps := s.measured
 	if fps == 0 && !s.started.IsZero() {
@@ -763,7 +773,7 @@ func (s renderState) hudLines(frame Frame, cols, target, rows int) []string {
 		fmt.Sprintf("INPUT keys %.0f/s  mouse %.0f/s", s.keyRate, s.mouseRate),
 		fmt.Sprintf("LAT   %s ms  p95 %s  max %s", latNow, p95, latMax),
 		fmt.Sprintf("TERM  %dx%d  %s  %s", cols, rows, mode, color),
-		"F12 HUD / Shift-F12 hide / F11 render",
+		hudHelp(doomSpec.HUD.Help.Simple),
 	}
 	return lines
 }
@@ -775,12 +785,20 @@ func (s renderState) fullHUDLines(simple []string) []string {
 	}
 	return append(append([]string(nil), simple[:6]...),
 		fmt.Sprintf("DIFF  %.1f%% rows (%d/%d)", s.diffPercent, s.changedRows, s.rowCount),
-		fmt.Sprintf("RENDER %s [F11] toggle", mode),
+		fmt.Sprintf("RENDER %s [%s] toggle", mode, doomSpec.PrimaryBindingLabel("render_toggle")),
 		fmt.Sprintf("PIPE input -> fb  %s ms", formatMS(s.pipeline[0])),
 		fmt.Sprintf("     fb -> Go     %s ms", formatMS(s.pipeline[1])),
 		fmt.Sprintf("     Go -> render %s ms", formatMS(s.pipeline[2])),
 		fmt.Sprintf("     render -> out %s ms", formatMS(s.outputMS)),
-		"F12 cycle Shift-F12 hide F11 render")
+		hudHelp(doomSpec.HUD.Help.Full))
+}
+
+func hudHelp(template string) string {
+	return strings.NewReplacer(
+		"{hud_cycle}", doomSpec.PrimaryBindingLabel("hud_cycle"),
+		"{hud_hide}", doomSpec.PrimaryBindingLabel("hud_hide"),
+		"{render_toggle}", doomSpec.PrimaryBindingLabel("render_toggle"),
+	).Replace(template)
 }
 
 func formatMS(ms float64) string {
@@ -811,29 +829,37 @@ func frameSparkline(values []float64) string {
 }
 
 func hudForeground(row, col int, text string) string {
+	colors := doomSpec.HUD.Colors
+	color := colors.Normal
 	if row == 6 {
-		return "130;130;140"
-	}
-	if col < 5 {
+		color = colors.Muted
+	} else if col < 5 {
 		switch row {
 		case 0:
-			return "120;200;255"
-		case 1, 2:
-			return "255;200;80"
+			color = colors.Grab
+		case 1:
+			color = colors.FPS
+		case 2:
+			color = colors.Frame
 		case 3:
-			return "110;220;120"
+			color = colors.Input
 		case 4:
-			return "255;120;180"
+			color = colors.Latency
 		case 5:
-			return "190;140;255"
+			color = colors.Terminal
 		}
 	}
 	for _, unit := range []string{" ms", "/s", "p95", " max", "24-bit"} {
 		if start := strings.Index(text, unit); start >= 0 && col >= start && col < start+len(unit) {
-			return "130;130;140"
+			color = colors.Muted
+			break
 		}
 	}
-	return "235;235;235"
+	return rgbString(color)
+}
+
+func rgbString(color []int) string {
+	return fmt.Sprintf("%d;%d;%d", color[0], color[1], color[2])
 }
 
 func percentile(values []float64, quantile float64) float64 {
@@ -999,11 +1025,11 @@ func (s renderState) infoLine(frame Frame, cols, rows, target int, now time.Time
 	}
 	mode := s.mode
 	if mode == "" {
-		mode = RenderSix
+		mode = defaultRenderMode()
 	}
 	palette := s.color
 	if palette == "" {
-		palette = ColorTrueColor
+		palette = defaultColorMode()
 	}
 	srcW, srcH := frame.SrcWidth, frame.SrcHeight
 	if srcW <= 0 || srcH <= 0 {
@@ -1020,12 +1046,20 @@ func (s renderState) infoLine(frame Frame, cols, rows, target int, now time.Time
 	if s.mouse {
 		mouse = "captured"
 	}
-	mKey := "[m] mouse"
+	bar := doomSpec.HUD.InfoBar
+	mBinding := doomSpec.PrimaryBindingLabel("mouse_toggle")
+	mKey := fmt.Sprintf("[%s] %s", mBinding, bar.MouseLabel)
 	if s.capture != nil && s.capture.regrabEnabled() {
-		mKey = "[m] grab"
+		mBinding = doomSpec.PrimaryBindingLabel("capture_mouse_regrab")
+		mKey = fmt.Sprintf("[%s] %s", mBinding, bar.GrabLabel)
 	}
-	return fmt.Sprintf("[%s | %s] %.1f/%d FPS | src: %dx%dpx | win: %s (%s) | term: %dx%d | used: %dx%d | %s | mouse: %s | [r] mode  [v] view  %s  [F10/q] quit  [i] info  [c] color",
-		mode, palette, measured, target, srcW, srcH, window, frame.CaptureSource, cols, rows, v.cols, v.rows, scale, mouse, mKey)
+	return fmt.Sprintf("[%s | %s] %.1f/%d FPS | src: %dx%dpx | win: %s (%s) | term: %dx%d | used: %dx%d | %s | mouse: %s | [%s] %s  [%s] %s  %s  [%s] %s  [%s] %s  [%s] %s",
+		mode, palette, measured, target, srcW, srcH, window, frame.CaptureSource, cols, rows, v.cols, v.rows, scale, mouse,
+		doomSpec.PrimaryBindingLabel("render_mode_cycle"), bar.ModeLabel,
+		doomSpec.PrimaryBindingLabel("scale_cycle"), bar.ViewLabel, mKey,
+		doomSpec.PrimaryBindingLabel("quit"), bar.QuitLabel,
+		doomSpec.PrimaryBindingLabel("info_toggle"), bar.InfoLabel,
+		doomSpec.PrimaryBindingLabel("palette_cycle"), bar.ColorLabel)
 }
 
 // RawScreen.Draw clears below the canvas using row len+1, which clamps to

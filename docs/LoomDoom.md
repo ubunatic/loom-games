@@ -212,3 +212,7 @@ hook or recognition from the 320x200 frame (status bar at y 168-199); 041 compar
 ### Rendering cost (040)
 At 194x67 sextant a frame takes ~90 ms to render in Go (037 benchmark), which caps play at ~11-14 FPS on large
 terminals regardless of the HUD; 040 tracks the speed-up.
+
+`--fps` sets both the engine clock rate and terminal render target (default 35, maximum 240). Chocolate Doom
+normally advances at 35 simulation tics per second; increasing this value scales its SDL clock, so gameplay
+simulation also runs faster. The renderer remains limited by terminal write and frame conversion costs.

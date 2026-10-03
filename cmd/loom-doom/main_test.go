@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/spf13/cobra"
+	"loom-games/internal/spec"
 )
 
 func TestHelpAndFlagValidation(t *testing.T) {
@@ -31,6 +32,58 @@ func TestHelpAndFlagValidation(t *testing.T) {
 		if err := execute(args, &out); err == nil {
 			t.Errorf("accepted %v", args)
 		}
+	}
+}
+
+func TestChoiceCompletionsComeFromEmbeddedSpec(t *testing.T) {
+	loaded, err := spec.LoadDoomSpec()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var help bytes.Buffer
+	if err := execute([]string{"--help"}, &help); err != nil {
+		t.Fatal(err)
+	}
+	for _, defaultValue := range []string{
+		loaded.Runtime.Mode.Default,
+		loaded.Runtime.RenderMode.Default,
+		loaded.Runtime.Scale.Default,
+		loaded.Runtime.Palette.Default,
+		fmt.Sprint(loaded.Runtime.FPS.Default),
+	} {
+		if !strings.Contains(help.String(), defaultValue) {
+			t.Errorf("CLI help omits embedded default %q", defaultValue)
+		}
+	}
+	for _, tc := range []struct {
+		flag   string
+		choice spec.DoomChoiceSpec
+	}{
+		{"mode", loaded.Runtime.Mode},
+		{"render-mode", loaded.Runtime.RenderMode},
+		{"scale", loaded.Runtime.Scale},
+		{"color", loaded.Runtime.Palette},
+		{"palette", loaded.Runtime.Palette},
+	} {
+		t.Run(tc.flag, func(t *testing.T) {
+			var out bytes.Buffer
+			if err := execute([]string{"__complete", "--" + tc.flag, ""}, &out); err != nil {
+				t.Fatal(err)
+			}
+			lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
+			if got, want := lines[len(lines)-1], fmt.Sprintf(":%d", cobra.ShellCompDirectiveNoFileComp); got != want {
+				t.Fatalf("directive = %q, want %q", got, want)
+			}
+			if len(lines)-1 != len(tc.choice.Options) {
+				t.Fatalf("completion output = %q, want %d options", out.String(), len(tc.choice.Options))
+			}
+			for i, option := range tc.choice.Options {
+				value, description, ok := strings.Cut(lines[i], "\t")
+				if !ok || value != option.Name || description != option.Description {
+					t.Errorf("completion[%d] = %q, want %q with description %q", i, lines[i], option.Name, option.Description)
+				}
+			}
+		})
 	}
 }
 

@@ -14,18 +14,25 @@ import (
 // renders until cancellation, a rendering error, or the child exits. Every path
 // cancels and reaps the child before returning.
 func RunSession(ctx context.Context, runner Runner, renderer Renderer, fps int) (result error) {
-	if fps < 1 || fps > 240 {
-		return fmt.Errorf("frame rate must be between 1 and 240")
+	if !validFPS(fps) {
+		return fmt.Errorf("frame rate must be between %d and %d", doomSpec.Runtime.FPS.Minimum, doomSpec.Runtime.FPS.Maximum)
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	mode := runner.Mode
 	if mode == "" {
-		mode = "choco"
+		mode = doomSpec.Runtime.Mode.SessionDefault
+		if mode == "" {
+			mode = doomSpec.Runtime.Mode.Default
+		}
 	}
-	if mode != "choco" && mode != "terminal" && mode != "hybrid" && mode != "capture" {
+	if !doomSpec.Runtime.Mode.HasChoice(mode) {
 		return fmt.Errorf("invalid Doom input mode %q", mode)
 	}
+	// Chocolate Doom's simulation clock normally advances at 35 tics per
+	// second. The preload shim scales SDL_GetTicks so the engine and renderer
+	// can run at the requested rate.
+	runner.Env = append(runner.Env, fmt.Sprintf("LOOM_DOOM_FPS=%d", fps))
 	var translator *inputTranslator
 	var captureDiagnostics *CaptureDiagnostics
 	if mode != "choco" {

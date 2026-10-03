@@ -4,6 +4,89 @@ hud:
     dim: 0.8
     opacity: 0.2
     panel: [18, 18, 24]
+  help:
+    simple: "{hud_cycle} HUD / {hud_hide} hide / {render_toggle} render"
+    full: "{hud_cycle} cycle {hud_hide} hide {render_toggle} render"
+  colors:
+    grab: [120, 200, 255]
+    fps: [255, 200, 80]
+    frame: [255, 200, 80]
+    input: [110, 220, 120]
+    latency: [255, 120, 180]
+    terminal: [190, 140, 255]
+    muted: [130, 130, 140]
+    normal: [235, 235, 235]
+  info_bar:
+    foreground: [230, 230, 230]
+    background: [35, 45, 60]
+    quit_label: "quit"
+    mode_label: "mode"
+    view_label: "view"
+    mouse_label: "mouse"
+    grab_label: "grab"
+    info_label: "info"
+    color_label: "color"
+runtime:
+  mode:
+    default: hybrid
+    session_default: choco
+    options:
+      - name: choco
+        description: Native Chocolate Doom window
+      - name: terminal
+        description: Headless capture in the terminal
+      - name: hybrid
+        description: Native window and terminal
+      - name: capture
+        description: OS input capture surface with cursor hiding and fine mouse steering
+  fps:
+    default: 35
+    minimum: 1
+    maximum: 240
+  render_mode:
+    default: six
+    options:
+      - name: half
+        description: Half-block pixels
+      - name: quad
+        description: Quadrant-block pixels
+      - name: six
+        description: Sextant-block pixels
+  scale:
+    default: scaled
+    cycle: [scaled, fullwidth, safe]
+    options:
+      - name: scaled
+        description: Proportionally scaled viewport
+      - name: safe
+        description: Fixed integer-scaled safe display
+      - name: fullwidth
+        description: Stretch horizontally to full terminal width
+  palette:
+    default: truecolor
+    options:
+      - name: truecolor
+        description: Full RGB
+      - name: gray256
+        description: 256 luminance levels
+      - name: gray16
+        description: 16 grayscale shades
+      - name: mono
+        description: Dithered black and white
+controls:
+  actions:
+    quit: ["q", "Q", "F10", "Ctrl-C", "Ctrl+Q"]
+    grab_release: ["Ctrl+G"]
+    capture_quit: ["Ctrl+Q", "F10"]
+    capture_mouse_regrab: ["m"]
+    hud_cycle: ["F12"]
+    hud_hide: ["Shift-F12"]
+    render_toggle: ["F11"]
+    render_mode_cycle: ["r", "R"]
+    scale_cycle: ["v", "V"]
+    palette_cycle: ["c", "C"]
+    info_toggle: ["i", "I"]
+    mouse_toggle: ["m", "M"]
 iwads:
   - name: doom1
     file: doom1.wad

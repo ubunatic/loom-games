@@ -2,8 +2,55 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Doom Game Specification Schema",
   "type": "object",
-  "required": ["hud", "iwads"],
+  "required": ["hud", "runtime", "controls", "iwads"],
   "properties": {
+    "runtime": {
+      "type": "object",
+      "required": ["mode", "fps", "render_mode", "scale", "palette"],
+      "properties": {
+        "mode": {"$ref": "#/definitions/choice"},
+        "fps": {
+          "type": "object",
+          "required": ["default", "minimum", "maximum"],
+          "properties": {
+            "default": {"type": "integer", "minimum": 1},
+            "minimum": {"type": "integer", "minimum": 1},
+            "maximum": {"type": "integer", "minimum": 1}
+          },
+          "additionalProperties": false
+        },
+        "render_mode": {"$ref": "#/definitions/choice"},
+        "scale": {"$ref": "#/definitions/choice"},
+        "palette": {"$ref": "#/definitions/choice"}
+      },
+      "additionalProperties": false
+    },
+    "controls": {
+      "type": "object",
+      "required": ["actions"],
+      "properties": {
+        "actions": {
+          "type": "object",
+          "required": ["quit", "grab_release", "capture_quit", "capture_mouse_regrab", "hud_cycle", "hud_hide", "render_toggle", "render_mode_cycle", "scale_cycle", "palette_cycle", "info_toggle", "mouse_toggle"],
+          "properties": {
+            "quit": {"$ref": "#/definitions/bindings"},
+            "grab_release": {"$ref": "#/definitions/bindings"},
+            "capture_quit": {"$ref": "#/definitions/bindings"},
+            "capture_mouse_regrab": {"$ref": "#/definitions/bindings"},
+            "hud_cycle": {"$ref": "#/definitions/bindings"},
+            "hud_hide": {"$ref": "#/definitions/bindings"},
+            "render_toggle": {"$ref": "#/definitions/bindings"},
+            "render_mode_cycle": {"$ref": "#/definitions/bindings"},
+            "scale_cycle": {"$ref": "#/definitions/bindings"},
+            "palette_cycle": {"$ref": "#/definitions/bindings"},
+            "info_toggle": {"$ref": "#/definitions/bindings"},
+            "mouse_toggle": {"$ref": "#/definitions/bindings"}
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
     "iwads": {
       "type": "array",
       "items": {
@@ -22,7 +69,7 @@
     },
     "hud": {
       "type": "object",
-      "required": ["background"],
+      "required": ["background", "help", "colors", "info_bar"],
       "properties": {
         "background": {
           "type": "object",
@@ -30,17 +77,94 @@
           "properties": {
             "dim": {"type": "number", "minimum": 0, "maximum": 1},
             "opacity": {"type": "number", "minimum": 0, "maximum": 1},
-            "panel": {
-              "type": "array",
-              "minItems": 3,
-              "maxItems": 3,
-              "items": {"type": "integer", "minimum": 0, "maximum": 255}
-            }
+            "panel": {"$ref": "#/definitions/color"}
+          },
+          "additionalProperties": false
+        },
+        "help": {
+          "type": "object",
+          "required": ["simple", "full"],
+          "properties": {
+            "simple": {"type": "string", "minLength": 1},
+            "full": {"type": "string", "minLength": 1}
+          },
+          "additionalProperties": false
+        },
+        "colors": {
+          "type": "object",
+          "required": ["grab", "fps", "frame", "input", "latency", "terminal", "muted", "normal"],
+          "properties": {
+            "grab": {"$ref": "#/definitions/color"},
+            "fps": {"$ref": "#/definitions/color"},
+            "frame": {"$ref": "#/definitions/color"},
+            "input": {"$ref": "#/definitions/color"},
+            "latency": {"$ref": "#/definitions/color"},
+            "terminal": {"$ref": "#/definitions/color"},
+            "muted": {"$ref": "#/definitions/color"},
+            "normal": {"$ref": "#/definitions/color"}
+          },
+          "additionalProperties": false
+        },
+        "info_bar": {
+          "type": "object",
+          "required": ["foreground", "background", "quit_label", "mode_label", "view_label", "mouse_label", "grab_label", "info_label", "color_label"],
+          "properties": {
+            "foreground": {"$ref": "#/definitions/color"},
+            "background": {"$ref": "#/definitions/color"},
+            "quit_label": {"type": "string", "minLength": 1},
+            "mode_label": {"type": "string", "minLength": 1},
+            "view_label": {"type": "string", "minLength": 1},
+            "mouse_label": {"type": "string", "minLength": 1},
+            "grab_label": {"type": "string", "minLength": 1},
+            "info_label": {"type": "string", "minLength": 1},
+            "color_label": {"type": "string", "minLength": 1}
           },
           "additionalProperties": false
         }
       },
       "additionalProperties": false
+    }
+  },
+  "definitions": {
+    "choice": {
+      "type": "object",
+      "required": ["default", "options"],
+      "properties": {
+        "default": {"type": "string", "minLength": 1},
+        "session_default": {"type": "string", "minLength": 1},
+        "cycle": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"type": "string", "minLength": 1},
+          "uniqueItems": true
+        },
+        "options": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["name", "description"],
+            "properties": {
+              "name": {"type": "string", "minLength": 1},
+              "description": {"type": "string", "minLength": 1}
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "bindings": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"type": "string", "minLength": 1},
+      "uniqueItems": true
+    },
+    "color": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": {"type": "integer", "minimum": 0, "maximum": 255}
     }
   },
   "additionalProperties": false

@@ -284,7 +284,12 @@ func TestHUDMetricsAndLabelColors(t *testing.T) {
 			t.Errorf("HUD metrics missing %q: %v", want, lines)
 		}
 	}
-	for row, want := range map[int]string{0: "120;200;255", 1: "255;200;80", 2: "255;200;80", 3: "110;220;120", 4: "255;120;180", 5: "190;140;255", 6: "130;130;140"} {
+	colors := doomSpec.HUD.Colors
+	for row, want := range map[int]string{
+		0: rgbString(colors.Grab), 1: rgbString(colors.FPS), 2: rgbString(colors.Frame),
+		3: rgbString(colors.Input), 4: rgbString(colors.Latency), 5: rgbString(colors.Terminal),
+		6: rgbString(colors.Muted),
+	} {
 		if got := hudForeground(row, 0, lines[row]); got != want {
 			t.Errorf("row %d label color=%q want %q", row, got, want)
 		}
@@ -452,7 +457,11 @@ func TestCaptureRegrabHotkey(t *testing.T) {
 		t.Fatalf("m request = %d, want regrab request %d", got, captureRequestRegrab)
 	}
 	line := state.infoLine(Frame{Width: FrameWidth, Height: FrameHeight}, 200, 30, 35, time.Now())
-	if !strings.Contains(line, "[m] grab") || !strings.Contains(diagnostics.line(), "m grab | F12 HUD | Shift-F12 hide | F11 render | Ctrl+G release | Ctrl+Q/F10 quit") {
+	wantHelp := fmt.Sprintf("%s grab | %s HUD | %s hide | %s render | %s release | %s quit",
+		doomSpec.PrimaryBindingLabel("mouse_toggle"), doomSpec.PrimaryBindingLabel("hud_cycle"),
+		doomSpec.PrimaryBindingLabel("hud_hide"), doomSpec.PrimaryBindingLabel("render_toggle"),
+		doomSpec.BindingLabel("grab_release"), doomSpec.BindingLabel("capture_quit"))
+	if !strings.Contains(line, "[m] grab") || !strings.Contains(diagnostics.line(), wantHelp) {
 		t.Fatalf("capture help/status omitted regrab hint: %q / %q", line, diagnostics.line())
 	}
 
@@ -572,7 +581,7 @@ func TestInteractiveViewportAndTelemetry(t *testing.T) {
 				t.Fatalf("scaled fit = %+v", v)
 			}
 			line := s.infoLine(frame, tc.cols, tc.rows, 35, time.Now())
-			for _, want := range []string{"35.0/35 FPS", "win: 320x200px (dummy)", tc.label, "[r] mode  [v] view  [m] mouse  [F10/q] quit"} {
+			for _, want := range []string{"35.0/35 FPS", "win: 320x200px (dummy)", tc.label, "[r] mode  [v] view  [m] mouse  [q] quit"} {
 				if !strings.Contains(line, want) {
 					t.Errorf("status %q missing %q", line, want)
 				}
@@ -591,7 +600,7 @@ func TestInteractiveViewportAndTelemetry(t *testing.T) {
 	// Enough room to display every telemetry field and the guide without clipping.
 	s := renderState{mode: RenderHalf, scale: ScaleSafe, info: true}
 	rows := s.frameRows(frame, 300, 101, 35, time.Now())
-	for _, want := range []string{"term: 300x101", "used: 160x50", "[F10/q] quit"} {
+	for _, want := range []string{"term: 300x101", "used: 160x50", "[q] quit"} {
 		if !strings.Contains(rows[100], want) {
 			t.Errorf("docked status missing %q", want)
 		}

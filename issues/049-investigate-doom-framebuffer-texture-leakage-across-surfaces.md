@@ -17,11 +17,14 @@ This may originate in Doom's captured framebuffer or pixel/buffer reading, befor
 - User report and screenshot: poison-water texture colors/pattern leak into the adjacent wall.
 - The artifact remained stable in location while the scene and leaked texture animated normally.
 - F11 render-mode switching did not clear or change the artifact.
-- No independent reproduction or root cause is known yet. Check capture dimensions, pixel format/stride, shared-buffer synchronization, and downstream pixel-to-cell conversion as evidence suggests.
+- Reproduced at the same location in Chocolate Doom today (2026-10-02), independent of Loom's rendering pipeline.
+- This points to an issue in Doom's core engine/game behavior rather than Loom's framebuffer capture or terminal renderer. The precise core cause remains unknown.
+- Keep this investigation open; consider filing an upstream Doom/Chocolate Doom issue once the affected map/location and reproduction steps are documented.
 
 ## 3. Implementation & Verification Plan
-- Reproduce the artifact and identify the first pipeline stage where captured pixels diverge from the game image.
-- Fix the responsible layer and add a regression check using a representative frame or buffer fixture.
-- Verify the artifact is gone during live gameplay in the affected scene and that render-mode switching still behaves as expected.
+- Document the exact map/location and steps needed to reproduce the artifact in Chocolate Doom.
+- Compare against another Doom-compatible engine or inspect the core renderer to determine whether this is a known map/engine artifact.
+- If confirmed as a core engine issue, prepare an upstream report; retain Loom's capture evidence for reference.
+- Revisit Loom-side capture or rendering only if further evidence identifies a separate pipeline defect.
 
 /goal Find and fix the source of the Doom texture leakage, with a regression check and live verification that the wall renders correctly; stop and report if blocked on a user decision or denied permission.

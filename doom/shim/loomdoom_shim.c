@@ -58,6 +58,35 @@ static unsigned pending_count;
 static int32_t input_dx, input_dy;
 static uint32_t input_buttons;
 
+/* Chocolate Doom derives its simulation tic from SDL_GetTicks at 35 Hz.
+   Scale that clock when loom-doom requests a higher engine/render rate. */
+static pthread_once_t doom_clock_once = PTHREAD_ONCE_INIT;
+static struct timespec doom_clock_origin;
+static unsigned doom_clock_fps = 35;
+
+static void initialize_doom_clock(void) {
+    clock_gettime(CLOCK_MONOTONIC, &doom_clock_origin);
+    const char *value = getenv("LOOM_DOOM_FPS");
+    if (value && *value) {
+        char *end = NULL;
+        unsigned long parsed = strtoul(value, &end, 10);
+        if (end != value && *end == '\0' && parsed >= 1 && parsed <= 240)
+            doom_clock_fps = (unsigned)parsed;
+    }
+}
+
+uint32_t SDL_GetTicks(void) {
+    pthread_once(&doom_clock_once, initialize_doom_clock);
+    struct timespec now;
+    if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) return 0;
+    uint64_t elapsed_ns = (uint64_t)(now.tv_sec - doom_clock_origin.tv_sec) * 1000000000u;
+    if (now.tv_nsec >= doom_clock_origin.tv_nsec)
+        elapsed_ns += (uint64_t)(now.tv_nsec - doom_clock_origin.tv_nsec);
+    else
+        elapsed_ns -= (uint64_t)(doom_clock_origin.tv_nsec - now.tv_nsec);
+    return (uint32_t)(elapsed_ns * doom_clock_fps / 35000000u);
+}
+
 static int terminal_input_active(void);
 
 static void input_window_event(SDL_Event *event) {

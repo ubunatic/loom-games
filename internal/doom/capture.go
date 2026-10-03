@@ -115,9 +115,15 @@ func (d *CaptureDiagnostics) line() string {
 		line = fmt.Sprintf("capture: backend %s | error: %s | helper %s | keys %d | mouse %d", backend, lastError, helper, keys, mouse)
 	}
 	if backend == "SDL3" {
-		line += " | m grab | F12 HUD | Shift-F12 hide | F11 render | Ctrl+G release | Ctrl+Q/F10 quit"
+		line += fmt.Sprintf(" | %s grab | %s HUD | %s hide | %s render | %s release | %s quit",
+			doomSpec.PrimaryBindingLabel("capture_mouse_regrab"), doomSpec.PrimaryBindingLabel("hud_cycle"),
+			doomSpec.PrimaryBindingLabel("hud_hide"), doomSpec.PrimaryBindingLabel("render_toggle"),
+			doomSpec.BindingLabel("grab_release"), doomSpec.BindingLabel("capture_quit"))
 	} else if backend == "SDL2" {
-		line += " | m toggle | F12 HUD | Shift-F12 hide | F11 render | Ctrl+G release | Ctrl+Q/F10 quit"
+		line += fmt.Sprintf(" | %s toggle | %s HUD | %s hide | %s render | %s release | %s quit",
+			doomSpec.PrimaryBindingLabel("mouse_toggle"), doomSpec.PrimaryBindingLabel("hud_cycle"),
+			doomSpec.PrimaryBindingLabel("hud_hide"), doomSpec.PrimaryBindingLabel("render_toggle"),
+			doomSpec.BindingLabel("grab_release"), doomSpec.BindingLabel("capture_quit"))
 	}
 	return line
 }

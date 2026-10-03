@@ -23,30 +23,28 @@ func main() {
 }
 
 func execute(args []string, out io.Writer) error {
+	loaded, err := spec.LoadDoomSpec()
+	if err != nil {
+		return err
+	}
 	var mode, renderMode, colorMode, scaleMode, wad, shim string
 	var fps int
 	var debug bool
 	root := &cobra.Command{Use: "loom-doom", Short: "Play Doom in Chocolate Doom or render its live framebuffer in the terminal", SilenceUsage: true, SilenceErrors: true, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
-		if mode != "choco" && mode != "terminal" && mode != "hybrid" && mode != "capture" {
-			return fmt.Errorf("invalid --mode %q: expected choco, terminal, hybrid, or capture", mode)
+		if !contains(loaded.Runtime.Mode.ChoiceNames(), mode) {
+			return fmt.Errorf("invalid --mode %q: expected %s", mode, strings.Join(loaded.Runtime.Mode.ChoiceNames(), ", "))
 		}
-		if renderMode != "half" && renderMode != "quad" && renderMode != "six" {
-			return fmt.Errorf("invalid --render-mode %q: expected half, quad, or six", renderMode)
+		if !contains(loaded.Runtime.RenderMode.ChoiceNames(), renderMode) {
+			return fmt.Errorf("invalid --render-mode %q: expected %s", renderMode, strings.Join(loaded.Runtime.RenderMode.ChoiceNames(), ", "))
 		}
-		if scaleMode != "scaled" && scaleMode != "safe" && scaleMode != "fullwidth" {
-			return fmt.Errorf("invalid --scale %q: expected scaled, safe, or fullwidth", scaleMode)
+		if !contains(loaded.Runtime.Scale.ChoiceNames(), scaleMode) {
+			return fmt.Errorf("invalid --scale %q: expected %s", scaleMode, strings.Join(loaded.Runtime.Scale.ChoiceNames(), ", "))
 		}
-		if fps < 1 || fps > 240 {
-			return fmt.Errorf("--fps must be between 1 and 240")
+		if fps < loaded.Runtime.FPS.Minimum || fps > loaded.Runtime.FPS.Maximum {
+			return fmt.Errorf("--fps must be between %d and %d", loaded.Runtime.FPS.Minimum, loaded.Runtime.FPS.Maximum)
 		}
-		switch doom.ColorMode(colorMode) {
-		case doom.ColorTrueColor, doom.ColorGray256, doom.ColorGray16, doom.ColorMono:
-		default:
-			return fmt.Errorf("invalid --color/--palette %q: expected truecolor, gray256, gray16, or mono", colorMode)
-		}
-		loaded, err := spec.LoadDoomSpec()
-		if err != nil {
-			return err
+		if !contains(loaded.Runtime.Palette.ChoiceNames(), colorMode) {
+			return fmt.Errorf("invalid --color/--palette %q: expected %s", colorMode, strings.Join(loaded.Runtime.Palette.ChoiceNames(), ", "))
 		}
 		if wad != "" {
 			wad, err = doom.ResolveIWAD(wad, loaded.IWADs)
@@ -63,34 +61,30 @@ func execute(args []string, out io.Writer) error {
 		return doom.RunSession(ctx, runner, doom.Renderer{Out: os.Stdout, Mode: doom.RenderMode(renderMode), Color: doom.ColorMode(colorMode), Scale: doom.ScaleMode(scaleMode), Debug: debug}, fps)
 	}}
 	root.SetOut(out)
-	root.Long = root.Short + "\n\nTerminal hotkeys: F12 cycles no HUD -> simple -> full -> no HUD; Shift-F12 hides immediately; F11 switches incremental/full row rendering. Full HUD reports changed-row percentage and capture/read/render/write timing. r/R cycle half -> quad -> six; v/V cycle viewport (scaled -> fullwidth -> safe); c/C cycle truecolor -> gray256 -> gray16 -> mono; m/M toggle mouse capture (SDL3 capture: m grabs again); i/I toggle render info; F10, q/Q or Ctrl-C quit. Capture mode uses SDL3's transparent display-bounds surface when libSDL3.so.0 is available and otherwise falls back to SDL2. Ctrl+G releases the grab; focus loss also releases. Ctrl+Q/F10 in the grabber quit the app. --debug shows the info bar from startup, including the selected capture backend and live helper, grab, focus, relative mouse, event counters, and controls. In terminal mode WASD, arrows, Space, Enter, Esc, Tab, 1-7, Y/N and modifiers go to Doom; s/S is gameplay input. Hybrid mode injects terminal mouse input and uses native window keyboard input. Capture mode raises its surface and requests input focus for desktop cursor hiding and fine-grained mouse steering."
+	root.Long = root.Short + "\n\n" + doomHelp(loaded)
 	root.SetArgs(args)
-	root.Flags().StringVar(&mode, "mode", "hybrid", "native window (choco), headless capture (terminal), native window and terminal (hybrid), or OS input capture surface (capture)")
-	root.Flags().IntVar(&fps, "fps", 35, "terminal frame rate")
+	root.Flags().StringVar(&mode, "mode", loaded.Runtime.Mode.Default, choiceFlagUsage(loaded.Runtime.Mode))
+	root.Flags().IntVar(&fps, "fps", loaded.Runtime.FPS.Default, fmt.Sprintf("engine and terminal frame rate (%d..%d)", loaded.Runtime.FPS.Minimum, loaded.Runtime.FPS.Maximum))
 	root.Flags().BoolVar(&debug, "debug", false, "show the info bar from startup, including capture backend and diagnostics")
-	root.Flags().StringVar(&renderMode, "render-mode", "six", "terminal pixel grouping: half, quad, or six")
-	root.Flags().StringVar(&scaleMode, "scale", string(doom.ScaleScaled), "viewport scaling: scaled, safe, or fullwidth")
-	root.Flags().StringVar(&colorMode, "color", string(doom.ColorTrueColor), "terminal palette: truecolor, gray256, gray16, or mono")
-	root.Flags().StringVar(&colorMode, "palette", string(doom.ColorTrueColor), "alias for --color")
+	root.Flags().StringVar(&renderMode, "render-mode", loaded.Runtime.RenderMode.Default, choiceFlagUsage(loaded.Runtime.RenderMode))
+	root.Flags().StringVar(&scaleMode, "scale", loaded.Runtime.Scale.Default, choiceFlagUsage(loaded.Runtime.Scale))
+	root.Flags().StringVar(&colorMode, "color", loaded.Runtime.Palette.Default, choiceFlagUsage(loaded.Runtime.Palette))
+	root.Flags().StringVar(&colorMode, "palette", loaded.Runtime.Palette.Default, "alias for --color")
 	root.Flags().StringVar(&wad, "wad", "", "IWAD path or known name")
 	root.Flags().StringVar(&shim, "shim", "", "path to libloomdoom.so capture shim")
 	for _, completion := range []struct {
 		flag    string
 		choices []string
 	}{
-		{"mode", []string{"choco\tNative Chocolate Doom window", "terminal\tHeadless capture in the terminal", "hybrid\tNative window and terminal", "capture\tOS input capture surface with cursor hiding and fine mouse steering"}},
-		{"render-mode", []string{"half\tHalf-block pixels", "quad\tQuadrant-block pixels", "six\tSextant-block pixels"}},
-		{"scale", []string{"scaled\tProportionally scaled viewport", "safe\tFixed integer-scaled safe display", "fullwidth\tStretch horizontally to full terminal width"}},
-		{"color", []string{"truecolor\tFull RGB", "gray256\t256 luminance levels", "gray16\t16 grayscale shades", "mono\tDithered black and white"}},
-		{"palette", []string{"truecolor\tFull RGB", "gray256\t256 luminance levels", "gray16\t16 grayscale shades", "mono\tDithered black and white"}},
+		{"mode", choiceCompletions(loaded.Runtime.Mode)},
+		{"render-mode", choiceCompletions(loaded.Runtime.RenderMode)},
+		{"scale", choiceCompletions(loaded.Runtime.Scale)},
+		{"color", choiceCompletions(loaded.Runtime.Palette)},
+		{"palette", choiceCompletions(loaded.Runtime.Palette)},
 		{"wad", nil},
 	} {
 		choices := completion.choices
 		if completion.flag == "wad" {
-			loaded, err := spec.LoadDoomSpec()
-			if err != nil {
-				return err
-			}
 			for _, entry := range loaded.IWADs {
 				choices = append(choices, entry.Name+"\tIWAD")
 			}
@@ -161,4 +155,40 @@ func execute(args []string, out io.Writer) error {
 	}})
 	root.AddCommand(wadCmd)
 	return root.Execute()
+}
+
+func contains(values []string, value string) bool {
+	for _, candidate := range values {
+		if candidate == value {
+			return true
+		}
+	}
+	return false
+}
+
+func choiceFlagUsage(choice spec.DoomChoiceSpec) string {
+	options := make([]string, 0, len(choice.Options))
+	for _, option := range choice.Options {
+		options = append(options, option.Name+" ("+option.Description+")")
+	}
+	return strings.Join(options, "; ")
+}
+
+func choiceCompletions(choice spec.DoomChoiceSpec) []string {
+	values := make([]string, 0, len(choice.Options))
+	for _, option := range choice.Options {
+		values = append(values, option.Name+"\t"+option.Description)
+	}
+	return values
+}
+
+func doomHelp(config spec.DoomSpec) string {
+	action := func(name string) string { return config.BindingLabel(name) }
+	return fmt.Sprintf("Terminal hotkeys: %s cycles no HUD -> simple -> full -> no HUD; %s hides immediately; %s switches incremental/full row rendering. Full HUD reports changed-row percentage and capture/read/render/write timing. %s cycles %s; %s cycles viewport (%s); %s cycles %s; %s toggles mouse capture (SDL3 capture: %s grabs again); %s toggles render info; %s quit. Capture mode uses SDL3's transparent display-bounds surface when libSDL3.so.0 is available and otherwise falls back to SDL2. %s releases the grab; focus loss also releases. Capture-helper quit keys are %s. --debug shows the info bar from startup, including the selected capture backend and live helper, grab, focus, relative mouse, event counters, and controls. In terminal mode WASD, arrows, Space, Enter, Esc, Tab, 1-7, Y/N and modifiers go to Doom; s/S is gameplay input. Hybrid mode injects terminal mouse input and uses native window keyboard input. Capture mode raises its surface and requests input focus for desktop cursor hiding and fine-grained mouse steering.",
+		action("hud_cycle"), action("hud_hide"), action("render_toggle"),
+		action("render_mode_cycle"), strings.Join(config.Runtime.RenderMode.ChoiceNames(), " -> "),
+		action("scale_cycle"), strings.Join(config.Runtime.Scale.ChoiceNames(), " -> "),
+		action("palette_cycle"), strings.Join(config.Runtime.Palette.ChoiceNames(), " -> "),
+		action("mouse_toggle"), config.PrimaryBindingLabel("mouse_toggle"), action("info_toggle"),
+		action("quit"), action("grab_release"), action("capture_quit"))
 }

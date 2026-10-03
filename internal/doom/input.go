@@ -67,14 +67,14 @@ func readKeys(ctx context.Context, fd int, keys chan<- int, cancel context.Cance
 			}
 		}
 		translator.shortcut = func(key int) error {
-			if key == 'q' || key == 'Q' || key == 3 {
+			if keyHasBinding("quit", key) {
 				cancel()
 				return nil
 			}
 			select {
 			case keys <- key:
 				regrab := translator.captureRegrab != nil && translator.captureRegrab()
-				if (translator.mode != "capture" || !regrab) && (key == 'm' || key == 'M') {
+				if (translator.mode != "capture" || !regrab) && keyHasBinding("mouse_toggle", key) {
 					return translator.toggleMouse()
 				}
 			default:
@@ -128,7 +128,7 @@ func readKeys(ctx context.Context, fd int, keys chan<- int, cancel context.Cance
 		}
 		key := buf[0]
 		// Interrupt remains immediate even inside an incomplete escape report.
-		if key == 3 {
+		if doomSpec.HasBinding("quit", "Ctrl-C") && key == 3 {
 			cancel()
 			return nil
 		}
@@ -137,7 +137,7 @@ func readKeys(ctx context.Context, fd int, keys chan<- int, cancel context.Cance
 			sequence = append(sequence, key)
 			if len(sequence) == 2 && key != '[' && key != 'O' {
 				sequence = nil
-				if translator != nil && translator.mode == "terminal" && key != 'q' && key != 'Q' {
+				if translator != nil && translator.mode == "terminal" && !keyHasBinding("quit", int(key)) {
 					if err := translator.key(int(key), 1, 2, false, time.Now()); err != nil {
 						return err
 					}
@@ -145,7 +145,7 @@ func readKeys(ctx context.Context, fd int, keys chan<- int, cancel context.Cance
 				}
 			} else {
 				if len(sequence) > 2 && key >= 0x40 && key <= 0x7e {
-					if string(sequence) == "\x1b[21~" {
+					if string(sequence) == "\x1b[21~" && doomSpec.HasBinding("quit", "F10") {
 						cancel()
 						return nil
 					}
@@ -163,12 +163,12 @@ func readKeys(ctx context.Context, fd int, keys chan<- int, cancel context.Cance
 			}
 		}
 		if translator != nil && key != 0x1b {
-			if key == 'm' || key == 'M' {
+			if keyHasBinding("mouse_toggle", int(key)) {
 				if err := translator.shortcut(int(key)); err != nil {
 					return err
 				}
 				continue
-			} else if translator.mode == "terminal" && !strings.ContainsRune("qQrRiIcCvV", rune(key)) {
+			} else if translator.mode == "terminal" && !localActionKey(int(key)) {
 				code, mods := int(key), 0
 				if code == 0 {
 					code, mods = 32, 4
@@ -190,14 +190,18 @@ func readKeys(ctx context.Context, fd int, keys chan<- int, cancel context.Cance
 		case 0x1b:
 			sequence = append(sequence, key)
 			sequenceAt = time.Now()
-		case 'q', 'Q':
-			cancel()
-			return nil
-		case 'r', 'R', 'v', 'V', 'm', 'M', 'i', 'I', 'c', 'C':
-			// Coalesce excessive key repeats rather than delaying a queued quit.
-			select {
-			case keys <- int(buf[0]):
-			default:
+		case 0:
+			// Ignore NUL from terminals that send an unsupported key report.
+		default:
+			if keyHasBinding("quit", int(key)) {
+				cancel()
+				return nil
+			}
+			if localActionKey(int(key)) {
+				select {
+				case keys <- int(key):
+				default:
+				}
 			}
 		}
 	}
@@ -266,6 +270,31 @@ const (
 const hudToggleKey = 1 << 8
 const hudHideKey = 1 << 9
 const renderModeToggleKey = 1 << 10
+
+func keyHasBinding(action string, code int) bool {
+	if code == hudToggleKey {
+		return action == "hud_cycle" && doomSpec.HasBinding(action, "F12")
+	}
+	if code == hudHideKey {
+		return action == "hud_hide" && doomSpec.HasBinding(action, "Shift-F12")
+	}
+	if code == renderModeToggleKey {
+		return action == "render_toggle" && doomSpec.HasBinding(action, "F11")
+	}
+	if code == 3 {
+		return doomSpec.HasBinding(action, "Ctrl-C")
+	}
+	return doomSpec.HasBinding(action, string(rune(code)))
+}
+
+func localActionKey(code int) bool {
+	for action := range doomSpec.Controls.Actions {
+		if keyHasBinding(action, code) {
+			return true
+		}
+	}
+	return false
+}
 
 type inputTranslator struct {
 	mode          string
@@ -404,12 +433,18 @@ func (p *inputTranslator) sequence(seq string, now time.Time) error {
 	if strings.HasPrefix(seq, "\x1b[") && strings.HasSuffix(seq, "~") {
 		parts := strings.Split(seq[2:len(seq)-1], ";")
 		if len(parts) >= 1 && (parts[0] == "23" || parts[0] == "24") {
-			key := renderModeToggleKey
-			if parts[0] == "24" {
+			var key int
+			if parts[0] == "24" && doomSpec.HasBinding("hud_cycle", "F12") {
 				key = hudToggleKey
 			}
-			if len(parts) > 1 && parts[1] == "2" && key == hudToggleKey {
+			if parts[0] == "23" && doomSpec.HasBinding("render_toggle", "F11") {
+				key = renderModeToggleKey
+			}
+			if len(parts) > 1 && parts[1] == "2" && key == hudToggleKey && doomSpec.HasBinding("hud_hide", "Shift-F12") {
 				key = hudHideKey
+			}
+			if key == 0 {
+				return nil
 			}
 			if p.shortcut != nil {
 				return p.shortcut(key)
@@ -506,7 +541,7 @@ func (p *inputTranslator) sequence(seq string, now time.Time) error {
 			}
 			return nil
 		}
-		if code < 128 && strings.ContainsRune("qQrRiIcCvVmM", rune(code)) || p.mode != "terminal" && code < 128 {
+		if code < 128 && localActionKey(code) || p.mode != "terminal" && code < 128 {
 			if action == 1 && p.shortcut != nil {
 				return p.shortcut(code)
 			}

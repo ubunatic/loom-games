@@ -10,13 +10,22 @@ import (
 )
 
 type cliOptions struct {
-	fps        int
-	tune       tuneOption
-	animation  int
-	paintMode  int
-	background int
-	clearEach  int
-	altScreen  int
+	fps            int
+	areaWidth      int
+	areaHeight     int
+	tune           tuneOption
+	animation      int
+	paintMode      int
+	background     int
+	clearEach      int
+	altScreen      int
+	altScreenSet   bool
+	outPath        string
+	paintSet       bool
+	backgroundSet  bool
+	clearSet       bool
+	incremental    bool
+	incrementalSet bool
 }
 
 type tuneOption struct {
@@ -53,7 +62,7 @@ func (o *tuneOption) Set(value string) error {
 func (*tuneOption) IsBoolFlag() bool { return true }
 
 func parseOptions(args []string) (cliOptions, error) {
-	options := cliOptions{fps: 30, paintMode: -1, background: -1, clearEach: -1, altScreen: -1}
+	options := cliOptions{fps: 30, areaWidth: minimumWidth, areaHeight: minimumHeight, animation: animationAstra, paintMode: -1, background: -1, clearEach: -1, altScreen: 1, incremental: true}
 	var animationName, paintName, backgroundName, clearName string
 	set := flag.NewFlagSet("repaint probe", flag.ContinueOnError)
 	set.Usage = func() {
@@ -61,12 +70,20 @@ func parseOptions(args []string) (cliOptions, error) {
 		set.PrintDefaults()
 	}
 	set.IntVar(&options.fps, "fps", options.fps, "target frame rate (1–120)")
+	set.IntVar(&options.areaWidth, "width", options.areaWidth, "starting rectangle width in columns")
+	set.IntVar(&options.areaWidth, "W", options.areaWidth, "alias for --width")
+	set.IntVar(&options.areaHeight, "height", options.areaHeight, "starting rectangle height in rows")
+	set.IntVar(&options.areaHeight, "H", options.areaHeight, "alias for --height")
 	set.Var(&options.tune, "tune", "benchmark each mode for this duration (default when omitted: 10s)")
-	set.StringVar(&animationName, "anim", "", "initial animation: off, astra, or rainbow")
-	set.StringVar(&animationName, "A", "", "alias for --anim")
-	set.IntVar(&options.altScreen, "altscreen", -1, "force alternate screen: 0 or 1 (locks t and excludes it from tuning)")
-	set.IntVar(&options.altScreen, "t", -1, "alias for --altscreen")
-	set.StringVar(&paintName, "paint", "", "initial paint mode: rows, spans, or cells")
+	set.StringVar(&animationName, "anim", "astra", "initial animation: astra, rainbow, or none")
+	set.StringVar(&animationName, "A", "astra", "alias for --anim")
+	set.IntVar(&options.altScreen, "altscreen", options.altScreen, "alternate screen: 0 or 1")
+	set.IntVar(&options.altScreen, "t", options.altScreen, "alias for --altscreen")
+	set.StringVar(&options.outPath, "out", "", "write --tune results to this file")
+	set.StringVar(&options.outPath, "o", "", "alias for --out")
+	set.BoolVar(&options.incremental, "incremental", true, "only write terminal rows that changed")
+	set.BoolVar(&options.incremental, "i", true, "alias for --incremental")
+	set.StringVar(&paintName, "paint", "", "initial paint mode: rows, spans, or cells (default rows)")
 	set.StringVar(&paintName, "p", "", "alias for --paint")
 	set.StringVar(&backgroundName, "background", "", "initial background mode: fill or clear")
 	set.StringVar(&backgroundName, "b", "", "alias for --background")
@@ -75,21 +92,39 @@ func parseOptions(args []string) (cliOptions, error) {
 	if err := set.Parse(normalizeTuneArgs(args)); err != nil {
 		return options, err
 	}
+	set.Visit(func(item *flag.Flag) {
+		switch item.Name {
+		case "paint", "p":
+			options.paintSet = true
+		case "background", "b":
+			options.backgroundSet = true
+		case "clear", "c":
+			options.clearSet = true
+		case "incremental", "i":
+			options.incrementalSet = true
+		case "altscreen", "t":
+			options.altScreenSet = true
+		}
+	})
 	if len(set.Args()) != 0 {
 		return options, fmt.Errorf("unexpected arguments: %s", strings.Join(set.Args(), " "))
 	}
 	if options.fps < 1 || options.fps > 120 {
 		return options, errors.New("fps must be between 1 and 120")
 	}
+	if options.areaWidth < 1 || options.areaHeight < 1 {
+		return options, errors.New("rectangle width and height must be positive")
+	}
 	if options.altScreen < -1 || options.altScreen > 1 {
 		return options, errors.New("altscreen must be 0 or 1")
 	}
+	if options.outPath != "" && !options.tune.enabled {
+		return options, errors.New("--out requires --tune")
+	}
 	var err error
-	if animationName != "" {
-		options.animation, err = parseAnimationMode(animationName)
-		if err != nil {
-			return options, fmt.Errorf("invalid animation: %w", err)
-		}
+	options.animation, err = parseAnimationMode(animationName)
+	if err != nil {
+		return options, fmt.Errorf("invalid animation: %w", err)
 	}
 	if paintName != "" {
 		options.paintMode, err = parsePaintMode(paintName)
@@ -128,16 +163,25 @@ func normalizeTuneArgs(args []string) []string {
 }
 
 func parseAnimationMode(value string) (int, error) {
-	switch strings.ToLower(value) {
-	case "off", "none", "0":
-		return animationNone, nil
-	case "astra", "1":
-		return animationAstra, nil
-	case "rainbow", "2":
-		return animationRainbow, nil
-	default:
-		return 0, fmt.Errorf("want off, astra, or rainbow")
+	value = strings.ToLower(value)
+	for index, mode := range animationModes {
+		if value == strings.ToLower(mode.name) {
+			return index, nil
+		}
+		for _, alias := range mode.aliases {
+			if value == strings.ToLower(alias) {
+				return index, nil
+			}
+		}
 	}
+	if index, err := strconv.Atoi(value); err == nil && index >= 0 && index < len(animationModes) {
+		return index, nil
+	}
+	names := make([]string, 0, len(animationModes))
+	for _, mode := range animationModes {
+		names = append(names, strings.ToLower(mode.name))
+	}
+	return 0, fmt.Errorf("want one of %s", strings.Join(names, ", "))
 }
 
 func parsePaintMode(value string) (int, error) {
@@ -180,8 +224,11 @@ func parseClearMode(value string) (int, error) {
 
 func (o cliOptions) apply(d *demo) {
 	d.fps = o.fps
+	d.areaWidth = o.areaWidth
+	d.areaHeight = o.areaHeight
 	d.animation = o.animation
-	d.altForced = o.altScreen >= 0
+	d.altForced = o.altScreenSet
+	d.incremental = o.incremental
 	if o.paintMode >= 0 {
 		d.paintMode = o.paintMode
 	}

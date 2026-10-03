@@ -1,12 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -53,7 +55,14 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("enable raw input: %w", err)
 	}
-	defer term.Restore(int(os.Stdin.Fd()), original)
+	rawMode := true
+	restoreRaw := func() {
+		if rawMode {
+			_ = term.Restore(int(os.Stdin.Fd()), original)
+			rawMode = false
+		}
+	}
+	defer restoreRaw()
 
 	app := newDemo(options.fps)
 	options.apply(app)
@@ -82,7 +91,8 @@ func run() error {
 	defer signal.Stop(interrupts)
 
 	if options.tune.enabled {
-		return runTune(app, options.tune.duration, options.altScreen >= 0, keys, resizes, interrupts)
+		constraints := tuneConstraints{paint: options.paintSet, background: options.backgroundSet, clear: options.clearSet, incremental: options.incrementalSet}
+		return runTune(app, options.tune.duration, options.altScreenSet, constraints, keys, resizes, interrupts, restoreRaw, options.outPath)
 	}
 	ticker := time.NewTicker(time.Second / time.Duration(app.fps))
 	defer ticker.Stop()
@@ -158,49 +168,55 @@ func readKeys(keys chan<- int) {
 }
 
 type demo struct {
-	width       int
-	height      int
+	width         int
+	height        int
+	areaWidth     int
+	areaHeight    int
+	fps           int
+	paintMode     int
+	background    int
+	clearEach     bool
+	clearOnResize bool
+	incremental   bool
+	lastRows      [][]byte
+	updatedRows   int
+	alternate     bool
+	altForced     bool
+	paused        bool
+	animation     int
+	frames        uint64
+	lastWrite     time.Duration
+	lastCompose   time.Duration
+	maxWrite      time.Duration
+	totalWrite    time.Duration
+	totalBuild    time.Duration
+	lastBytes     int
+	samples       []frameTiming
+	started       time.Time
+}
+
+type renderSettings struct {
+	fps         int
 	areaWidth   int
 	areaHeight  int
-	fps         int
 	paintMode   int
 	background  int
 	clearEach   bool
 	alternate   bool
-	altForced   bool
 	paused      bool
 	animation   int
-	frames      uint64
-	lastWrite   time.Duration
-	lastCompose time.Duration
-	maxWrite    time.Duration
-	totalWrite  time.Duration
-	totalBuild  time.Duration
-	lastBytes   int
-	samples     []frameTiming
-	started     time.Time
-}
-
-type renderSettings struct {
-	fps        int
-	areaWidth  int
-	areaHeight int
-	paintMode  int
-	background int
-	clearEach  bool
-	alternate  bool
-	paused     bool
-	animation  int
+	incremental bool
 }
 
 type frameTiming struct {
-	at      time.Time
-	compose time.Duration
-	write   time.Duration
+	at         time.Time
+	compose    time.Duration
+	write      time.Duration
+	rowPercent float64
 }
 
 func newDemo(fps int) *demo {
-	return &demo{fps: fps, areaWidth: minimumWidth, areaHeight: minimumHeight, clearEach: true, started: time.Now()}
+	return &demo{fps: fps, areaWidth: minimumWidth, areaHeight: minimumHeight, incremental: true, animation: animationAstra, started: time.Now()}
 }
 
 func (d *demo) resize() error {
@@ -210,11 +226,8 @@ func (d *demo) resize() error {
 	}
 	if width != d.width || height != d.height {
 		d.width, d.height = width, height
+		d.clearOnResize = true
 		d.resetMetrics()
-	}
-	if width < minimumWidth || height < minimumHeight {
-		message := fmt.Sprintf("Terminal is %dx%d; resize to at least %dx%d. Press q to quit.", width, height, minimumWidth, minimumHeight)
-		_, _ = fmt.Fprintf(os.Stdout, "\x1b[H\x1b[2J%s", message)
 	}
 	return nil
 }
@@ -250,8 +263,10 @@ func (d *demo) key(key int) bool {
 		d.background = (d.background + 1) % backgroundModeCount
 	case 'c', 'C':
 		d.clearEach = !d.clearEach
+	case 'i', 'I':
+		d.incremental = !d.incremental
 	case 'a', 'A':
-		d.animation = (d.animation + 1) % 3
+		d.animation = (d.animation + 1) % len(animationModes)
 	case 't', 'T':
 		if !d.altForced {
 			d.setAlternate(!d.alternate)
@@ -279,7 +294,7 @@ func (d *demo) renderSettings() renderSettings {
 	return renderSettings{
 		fps: d.fps, areaWidth: d.areaWidth, areaHeight: d.areaHeight,
 		paintMode: d.paintMode, background: d.background, clearEach: d.clearEach,
-		alternate: d.alternate, paused: d.paused, animation: d.animation,
+		alternate: d.alternate, paused: d.paused, animation: d.animation, incremental: d.incremental,
 	}
 }
 
@@ -292,6 +307,8 @@ func (d *demo) resetMetrics() {
 	d.totalBuild = 0
 	d.lastBytes = 0
 	d.samples = nil
+	d.lastRows = nil
+	d.updatedRows = d.height
 	d.started = time.Now()
 }
 
@@ -301,19 +318,127 @@ func (d *demo) paint() error {
 	d.lastBytes = len(frame)
 	d.lastCompose = time.Since(composeStart)
 	writeStart := time.Now()
-	for len(frame) > 0 {
-		n, err := os.Stdout.Write(frame)
-		if err != nil {
-			return fmt.Errorf("write frame: %w", err)
+	if d.incremental {
+		if err := d.writeIncremental(frame); err != nil {
+			return err
 		}
-		frame = frame[n:]
+	} else {
+		for len(frame) > 0 {
+			n, err := os.Stdout.Write(frame)
+			if err != nil {
+				return fmt.Errorf("write frame: %w", err)
+			}
+			frame = frame[n:]
+		}
 	}
+	d.clearOnResize = false
 	d.lastWrite = time.Since(writeStart)
 	d.maxWrite = max(d.maxWrite, d.lastWrite)
 	d.totalWrite += d.lastWrite
 	d.totalBuild += d.lastCompose
 	d.frames++
-	d.samples = append(d.samples, frameTiming{at: time.Now(), compose: d.lastCompose, write: d.lastWrite})
+	rowPercent := 100.0
+	if d.height > 0 {
+		rowPercent = float64(d.updatedRows) * 100 / float64(d.height)
+	}
+	d.samples = append(d.samples, frameTiming{at: time.Now(), compose: d.lastCompose, write: d.lastWrite, rowPercent: rowPercent})
+	return nil
+}
+
+func (d *demo) writeIncremental(frame []byte) error {
+	prefix, rows, ok := splitFrameRows(frame, d.height)
+	if !ok {
+		d.updatedRows = d.height
+		return writeAll(os.Stdout, frame)
+	}
+	full := d.lastRows == nil || bytes.Contains(prefix, []byte("\x1b[2J"))
+	if err := writeAll(os.Stdout, prefix); err != nil {
+		return err
+	}
+	updated := 0
+	for index, row := range rows {
+		if len(row) == 0 || !full && bytes.Equal(row, d.lastRows[index]) {
+			continue
+		}
+		updated++
+		if err := writeAll(os.Stdout, row); err != nil {
+			return err
+		}
+	}
+	if bytes.Contains(prefix, []byte("\x1b[2J")) {
+		updated = d.height
+	}
+	d.updatedRows = updated
+	d.lastRows = rows
+	return nil
+}
+
+func splitFrameRows(frame []byte, height int) ([]byte, [][]byte, bool) {
+	rows := make([][]byte, height)
+	firstCursor := -1
+	segmentStart := 0
+	activeRow := -1
+	for scan := 0; scan < len(frame); {
+		marker := bytes.Index(frame[scan:], []byte("\x1b["))
+		if marker < 0 {
+			break
+		}
+		marker += scan
+		row, end, ok := parseCursorRow(frame, marker)
+		if !ok {
+			scan = marker + 2
+			continue
+		}
+		if firstCursor < 0 {
+			firstCursor = marker
+		} else if activeRow >= 0 && activeRow < len(rows) {
+			rows[activeRow] = append(rows[activeRow], frame[segmentStart:marker]...)
+		}
+		activeRow = row - 1
+		segmentStart = marker
+		scan = end
+	}
+	if firstCursor < 0 {
+		return nil, nil, false
+	}
+	if activeRow >= 0 && activeRow < len(rows) {
+		rows[activeRow] = append(rows[activeRow], frame[segmentStart:]...)
+	}
+	return frame[:firstCursor], rows, true
+}
+
+func parseCursorRow(frame []byte, start int) (int, int, bool) {
+	index := start + 2
+	rowStart := index
+	for index < len(frame) && frame[index] >= '0' && frame[index] <= '9' {
+		index++
+	}
+	if index == rowStart || index >= len(frame) || frame[index] != ';' {
+		return 0, 0, false
+	}
+	index++
+	columnStart := index
+	for index < len(frame) && frame[index] >= '0' && frame[index] <= '9' {
+		index++
+	}
+	if index == columnStart || index >= len(frame) || frame[index] != 'H' {
+		return 0, 0, false
+	}
+	row, err := strconv.Atoi(string(frame[rowStart : columnStart-1]))
+	if err != nil {
+		return 0, 0, false
+	}
+	return row, index + 1, true
+}
+
+func writeAll(out *os.File, content []byte) error {
+	for len(content) > 0 {
+		written, err := out.Write(content)
+		if err != nil {
+			return fmt.Errorf("write frame: %w", err)
+		}
+		content = content[written:]
+	}
 	return nil
 }
 
@@ -337,6 +462,22 @@ func (d *demo) movingAverage(now time.Time) (time.Duration, time.Duration) {
 	}
 	count := time.Duration(len(d.samples))
 	return compose / count, write / count
+}
+
+func (d *demo) rowUpdateAverage(now time.Time) float64 {
+	cutoff := now.Add(-time.Second)
+	var total float64
+	var count int
+	for _, sample := range d.samples {
+		if !sample.at.Before(cutoff) {
+			total += sample.rowPercent
+			count++
+		}
+	}
+	if count == 0 {
+		return 100
+	}
+	return total / float64(count)
 }
 
 const (
@@ -363,11 +504,8 @@ func backgroundModeName(mode int) string {
 }
 
 func (d *demo) frame() []byte {
-	if d.width < minimumWidth || d.height < minimumHeight {
-		return []byte("\x1b[H\x1b[2JTerminal too small; resize to at least 160x67. Press q to quit.\r\n")
-	}
 	var out strings.Builder
-	if d.clearEach {
+	if d.clearEach || d.clearOnResize {
 		out.WriteString("\x1b[48;2;0;0;139m\x1b[2J")
 	}
 	areaWidth := min(d.areaWidth, d.width)
@@ -385,7 +523,7 @@ func (d *demo) frame() []byte {
 				start, end = left, left+areaWidth
 			}
 			for x := start; x < end; x++ {
-				inside := insideRow && x >= left && x < left+d.areaWidth
+				inside := insideRow && x >= left && x < left+areaWidth
 				out.WriteString(cursor(y+1, x+1))
 				out.WriteString(cellColor(inside))
 				out.WriteByte(' ')
@@ -415,11 +553,9 @@ func (d *demo) frame() []byte {
 	}
 	now := time.Now()
 	windowCompose, windowWrite := d.movingAverage(now)
-	switch d.animation {
-	case animationAstra:
-		writeAstra(&out, left, top, areaWidth, areaHeight, now)
-	case animationRainbow:
-		writeRainbow(&out, left, top, areaWidth, areaHeight, now)
+	windowRows := d.rowUpdateAverage(now)
+	if mode := animationMode(d.animation); mode.paint != nil {
+		mode.paint(&out, left, top, areaWidth, areaHeight, now)
 	}
 	if d.width >= 60 && d.height >= 8 {
 		elapsed := time.Since(d.started)
@@ -429,6 +565,10 @@ func (d *demo) frame() []byte {
 		clearStatus := "yes"
 		if !d.clearEach {
 			clearStatus = "no; outside retains previous contents"
+		}
+		incrementalStatus := "off"
+		if d.incremental {
+			incrementalStatus = fmt.Sprintf("on %d/%d rows (1s avg %.0f%%)", d.updatedRows, d.height, windowRows)
 		}
 		if d.frames > 0 {
 			averageWrite = d.totalWrite / time.Duration(d.frames)
@@ -443,9 +583,10 @@ func (d *demo) frame() []byte {
 			fmt.Sprintf("FPS target %d  measured %.1f  frames %d  elapsed %s", d.fps, measuredFPS, d.frames, elapsed.Truncate(time.Second)),
 			fmt.Sprintf("compose: %s (avg %s)  write %s (avg %s, max %s)  bytes %s", formatMillis(windowCompose), formatMillis(averageBuild), formatMillis(windowWrite), formatMillis(averageWrite), formatMillis(d.maxWrite), formatBytes(d.lastBytes)),
 			fmt.Sprintf("paint: %s  background: %s", paintModeName(d.paintMode), backgroundModeName(d.background)),
-			fmt.Sprintf("clear each frame: %s  alt screen: %t  paused: %t  animation: %s", clearStatus, d.alternate, d.paused, animationName(d.animation)),
+			fmt.Sprintf("clear each frame: %s", clearStatus),
+			fmt.Sprintf("incremental: %s  alt screen: %t  paused: %t  animation: %s", incrementalStatus, d.alternate, d.paused, animationName(d.animation)),
 			"q quit | space pause | PgUp/PgDn FPS | +/- area | w/W width | h/H height",
-			fmt.Sprintf("p paint | b background | c clear | a animation | %s", altHint),
+			fmt.Sprintf("p paint | b background | c clear | i incremental | a animation | %s", altHint),
 		}
 		for row, line := range hud {
 			out.WriteString(cursor(top+row+1, left+1))

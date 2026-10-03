@@ -4,15 +4,24 @@ import (
 	"fmt"
 	"os"
 	"sort"
+	"strings"
 	"time"
 )
 
 type tuneConfig struct {
-	paintMode  int
-	background int
-	clearEach  bool
-	animation  int
-	alternate  bool
+	paintMode   int
+	background  int
+	clearEach   bool
+	animation   int
+	alternate   bool
+	incremental bool
+}
+
+type tuneConstraints struct {
+	paint       bool
+	background  bool
+	clear       bool
+	incremental bool
 }
 
 type tuneResult struct {
@@ -27,12 +36,12 @@ type tuneResult struct {
 	valid      bool
 }
 
-func runTune(app *demo, duration time.Duration, forceAlt bool, keys <-chan int, resizes <-chan os.Signal, interrupts <-chan os.Signal) error {
+func runTune(app *demo, duration time.Duration, forceAlt bool, constraints tuneConstraints, keys <-chan int, resizes <-chan os.Signal, interrupts <-chan os.Signal, restoreRaw func(), outPath string) error {
 	base := tuneConfig{
 		paintMode: app.paintMode, background: app.background, clearEach: app.clearEach,
-		animation: app.animation, alternate: app.alternate,
+		animation: app.animation, alternate: app.alternate, incremental: app.incremental,
 	}
-	configs := tuneConfigs(base, forceAlt)
+	configs := tuneConfigs(base, forceAlt, constraints)
 	results := make([]tuneResult, 0, len(configs))
 	interval := time.Second / time.Duration(app.fps)
 	var runErr error
@@ -83,43 +92,53 @@ func runTune(app *demo, duration time.Duration, forceAlt bool, keys <-chan int, 
 	if app.alternate {
 		app.setAlternate(false)
 	}
+	restoreRaw()
 	_, _ = fmt.Fprint(os.Stdout, "\x1b[0m\x1b[?25h\r\n")
-	printTuneSummary(results, duration, interrupted)
+	summary := formatTuneSummary(results, duration, interrupted)
+	_, _ = fmt.Fprint(os.Stdout, summary)
+	if outPath != "" {
+		if err := os.WriteFile(outPath, []byte(summary), 0o644); err != nil {
+			return fmt.Errorf("write tune results to %q: %w", outPath, err)
+		}
+	}
 	return runErr
 }
 
-func tuneConfigs(base tuneConfig, forceAlt bool) []tuneConfig {
+func tuneConfigs(base tuneConfig, forceAlt bool, constraints tuneConstraints) []tuneConfig {
 	configs := []tuneConfig{base}
-	for mode := 0; mode < paintModeCount; mode++ {
-		if mode == base.paintMode {
-			continue
+	if !constraints.paint {
+		for mode := 0; mode < paintModeCount; mode++ {
+			if mode == base.paintMode {
+				continue
+			}
+			candidate := base
+			candidate.paintMode = mode
+			configs = append(configs, candidate)
 		}
-		candidate := base
-		candidate.paintMode = mode
-		configs = append(configs, candidate)
 	}
-	for mode := 0; mode < backgroundModeCount; mode++ {
-		if mode == base.background {
-			continue
+	if !constraints.background {
+		for mode := 0; mode < backgroundModeCount; mode++ {
+			if mode == base.background {
+				continue
+			}
+			candidate := base
+			candidate.background = mode
+			configs = append(configs, candidate)
 		}
-		candidate := base
-		candidate.background = mode
-		configs = append(configs, candidate)
 	}
-	for _, clear := range []bool{false, true} {
-		if clear == base.clearEach {
-			continue
+	if !constraints.clear {
+		for _, clear := range []bool{false, true} {
+			if clear == base.clearEach {
+				continue
+			}
+			candidate := base
+			candidate.clearEach = clear
+			configs = append(configs, candidate)
 		}
-		candidate := base
-		candidate.clearEach = clear
-		configs = append(configs, candidate)
 	}
-	for animation := 0; animation <= animationRainbow; animation++ {
-		if animation == base.animation {
-			continue
-		}
+	if !constraints.incremental {
 		candidate := base
-		candidate.animation = animation
+		candidate.incremental = !base.incremental
 		configs = append(configs, candidate)
 	}
 	if !forceAlt {
@@ -135,6 +154,7 @@ func (d *demo) applyTuneConfig(config tuneConfig) {
 	d.background = config.background
 	d.clearEach = config.clearEach
 	d.animation = config.animation
+	d.incremental = config.incremental
 	d.setAlternate(config.alternate)
 	d.resetMetrics()
 }
@@ -152,27 +172,29 @@ func (d *demo) tuneResult(config tuneConfig, now time.Time) tuneResult {
 	return result
 }
 
-func printTuneSummary(results []tuneResult, duration time.Duration, interrupted bool) {
+func formatTuneSummary(results []tuneResult, duration time.Duration, interrupted bool) string {
 	sort.SliceStable(results, func(i, j int) bool {
 		if results[i].valid != results[j].valid {
 			return results[i].valid
 		}
 		return results[i].compose1s+results[i].write1s < results[j].compose1s+results[j].write1s
 	})
-	fmt.Fprintf(os.Stdout, "Ranked tune results (1s compose + write average; %s per configuration):\n", duration)
+	var summary strings.Builder
+	fmt.Fprintf(&summary, "Ranked tune results (1s compose + write average; %s per configuration):\n", duration)
 	for index, result := range results {
 		if !result.valid {
-			fmt.Fprintf(os.Stdout, "%2d. %s | no frames recorded\n", index+1, result.config.String())
+			fmt.Fprintf(&summary, "%2d. %s | no frames recorded\n", index+1, result.config.String())
 			continue
 		}
-		fmt.Fprintf(os.Stdout, "%2d. %s | compose %s (avg %s)  write %s (avg %s, max %s)  frames %d  bytes %s\n",
+		fmt.Fprintf(&summary, "%2d. %s | compose %s (avg %s)  write %s (avg %s, max %s)  frames %d  bytes %s\n",
 			index+1, result.config.String(), formatMillis(result.compose1s), formatMillis(result.composeAvg),
 			formatMillis(result.write1s), formatMillis(result.writeAvg), formatMillis(result.writeMax),
 			result.frames, formatBytes(result.lastBytes))
 	}
 	if interrupted {
-		fmt.Fprintln(os.Stdout, "Tune stopped early.")
+		fmt.Fprintln(&summary, "Tune stopped early.")
 	}
+	return summary.String()
 }
 
 func (config tuneConfig) String() string {
@@ -184,7 +206,7 @@ func (config tuneConfig) String() string {
 	if config.alternate {
 		alt = 1
 	}
-	return fmt.Sprintf("paint=%s background=%s clear=%d anim=%s altscreen=%d",
+	return fmt.Sprintf("paint=%s background=%s clear=%d anim=%s altscreen=%d incremental=%t",
 		paintModeName(config.paintMode), backgroundModeName(config.background), clear,
-		animationName(config.animation), alt)
+		animationName(config.animation), alt, config.incremental)
 }

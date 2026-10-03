@@ -17,6 +17,26 @@ const (
 	rectSurface   = 64
 )
 
+type animationDefinition struct {
+	name       string
+	aliases    []string
+	paint      func(*strings.Builder, int, int, int, int, time.Time)
+	background func(int, int, time.Time) (uint8, uint8, uint8)
+}
+
+var animationModes = []animationDefinition{
+	{name: "none", aliases: []string{"off"}, background: rectBackground},
+	{name: "Astra", paint: writeAstra, background: rectBackground},
+	{name: "rainbow", paint: writeRainbow, background: rainbowBackground},
+}
+
+func animationMode(index int) animationDefinition {
+	if index < 0 || index >= len(animationModes) {
+		return animationModes[animationNone]
+	}
+	return animationModes[index]
+}
+
 func writeAstra(out *strings.Builder, left, top, width, height int, now time.Time) {
 	tick := now.UnixNano() / int64(astraInterval)
 	for y := 0; y < height; y++ {
@@ -47,7 +67,7 @@ func writeRainbow(out *strings.Builder, left, top, width, height int, now time.T
 	}
 	for y := 0; y < height; y++ {
 		for x := 0; x < width; x++ {
-			r, g, b := animationBackground(animationRainbow, x, width, now)
+			r, g, b := rainbowBackground(x, width, now)
 			out.WriteString(cursor(top+y+1, left+x+1))
 			out.WriteString(fmt.Sprintf("\x1b[48;2;%d;%d;%dm ", r, g, b))
 		}
@@ -55,7 +75,19 @@ func writeRainbow(out *strings.Builder, left, top, width, height int, now time.T
 }
 
 func animationBackground(animation, x, width int, now time.Time) (uint8, uint8, uint8) {
-	if animation != animationRainbow || width <= 0 {
+	mode := animationMode(animation)
+	if mode.background == nil {
+		return rectSurface, rectSurface, rectSurface
+	}
+	return mode.background(x, width, now)
+}
+
+func rectBackground(_, _ int, _ time.Time) (uint8, uint8, uint8) {
+	return rectSurface, rectSurface, rectSurface
+}
+
+func rainbowBackground(x, width int, now time.Time) (uint8, uint8, uint8) {
+	if width <= 0 {
 		return rectSurface, rectSurface, rectSurface
 	}
 	shift := int(now.UnixMilli()/30) % 1536
@@ -82,14 +114,7 @@ func rainbowColor(phase int) (uint8, uint8, uint8) {
 }
 
 func animationName(animation int) string {
-	switch animation {
-	case animationAstra:
-		return "Astra"
-	case animationRainbow:
-		return "rainbow"
-	default:
-		return "off"
-	}
+	return animationMode(animation).name
 }
 
 func astraHash(x, y int) uint32 {

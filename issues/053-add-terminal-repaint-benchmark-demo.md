@@ -1,6 +1,6 @@
 # 053 — Add terminal repaint benchmark demo
 
-**Status**: Open
+**Status**: Closed — standalone terminal repaint benchmark implemented and probe checks passed
 **Priority**: P2 (Medium)
 **Severity**: Moderate
 **Category**: Performance

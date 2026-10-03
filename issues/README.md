@@ -54,4 +54,4 @@
 | 050 | [050-audit-repository-hardcoded-values-against-embedded-specs.md](050-audit-repository-hardcoded-values-against-embedded-specs.md) | Audit repository hardcoded values against embedded specs | Open |
 | 051 | [051-move-doom-runtime-choices-and-hud-controls-into-embedded-spec.md](051-move-doom-runtime-choices-and-hud-controls-into-embedded-spec.md) | Move Doom runtime choices and HUD controls into embedded spec | Open |
 | 052 | [052-add-full-incremental-doom-rendering-outside-game-screen.md](052-add-full-incremental-doom-rendering-outside-game-screen.md) | Add full-incremental Doom rendering outside game screen | Open |
-| 053 | [053-add-terminal-repaint-benchmark-demo.md](053-add-terminal-repaint-benchmark-demo.md) | Add terminal repaint benchmark demo | Open |
+| 053 | [053-add-terminal-repaint-benchmark-demo.md](053-add-terminal-repaint-benchmark-demo.md) | Add terminal repaint benchmark demo | Closed — standalone terminal repaint benchmark implemented and probe checks passed |

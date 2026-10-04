@@ -44,7 +44,7 @@ Terminal (Tilix / Foot)
               │       ├── Writes "READY\n" to stdout → Go unblocks
               │       ├── Polls SDL events: KEYDOWN/KEYUP/MOUSEMOTION/BUTTONS
               │       ├── Writes SDL_Event structs into SHM input ring (sole writer)
-              │       ├── F12 / Shift-F12 / F11 write ordered UI actions to SHM; never reach Doom
+              │       ├── F12 / Shift-F12 / F11 / Shift-F11 write ordered UI actions to SHM; never reach Doom
               │       ├── SDL3: Ctrl+G or Esc (Esc reaches Doom first) releases grab; SDL2: Esc/M toggles it
               │       ├── Focus tracking: releases held keys on FOCUS_LOST
               │       └── Quit: F10 or Ctrl-Q → exits → Go cancel() propagates
@@ -76,7 +76,7 @@ Shared between the Go host process, the `doom-capture` C helper, and `libloomdoo
 | Last input time | 60 | 4 bytes | Monotonic milliseconds when the latest key/mouse event entered the ring; `uint32` wrap |
 | Ring slots | 64 | 256 × 56 bytes | `SDL_Event` union |
 | UI action indexes | 14,400 | 8 bytes | Atomic head and tail counters |
-| UI action slots | 14,408 | 56 bytes | Ordered F12, Shift-F12, and F11 actions consumed by the renderer |
+| UI action slots | 14,408 | 56 bytes | Ordered F12, Shift-F12, F11, and Shift-F11 actions consumed by the renderer |
 
 - **Path**: `/dev/shm/loom_doom_input_*` (unique suffix per session)
 - **Total size**: `64 + 256 × 56 + 64 = 14 464 bytes`
@@ -148,7 +148,7 @@ entering fullscreen state. Untinted pixels are zero RGBA; set `LOOM_DOOM_CAPTURE
 faint magenta tint with premultiplied alpha. It re-presents after expose and resize events, and
 forwards keys, relative motion, buttons, and wheel events through the existing input ring. Press
 `Ctrl+G` (not forwarded) or `Esc` (forwarded to Doom first) or move focus away to release and hide the surface. `F12` cycles no HUD → simple HUD → full
-HUD → no HUD, `Shift-F12` hides it immediately, and `F11` cycles row rendering mode. The helper
+HUD → no HUD, `Shift-F12` hides it immediately, `F11` cycles row rendering mode, and `Shift-F11` cycles the glyph render mode (terminal `r`). The helper
 consumes these keys and sends ordered actions through the appended SHM UI ring, so Doom never
 receives them. In the terminal, press
 `Enter`, `Ctrl+G` or `m`, or click, to grab again; `Esc`, the arrow keys and `WASD` are sent to Doom and then grab. `Ctrl+Q` or `F10` in the grabber quits the session. The SDL2 fallback keeps its small
@@ -172,6 +172,7 @@ Key behaviors:
 | `F12` | Cycle no HUD → simple HUD → full HUD → no HUD; consumed by helper |
 | `Shift-F12` | Hide HUD immediately; consumed by helper |
 | `F11` | Cycle row update mode (full-incremental, full, incremental); consumed by helper |
+| `Shift-F11` | Cycle render glyph density (`six`, `half`, `quad`); consumed by helper |
 | `Ctrl+G` | Releases grab (SDL3 also `Esc`, which is forwarded to Doom before the release); consumed even if already released; plain `g` is forwarded |
 | SDL2 `F10` or `Ctrl-Q` | Calls `SDL_Quit()` and exits with code 0 |
 | SDL3 `Ctrl+G` or `FOCUS_LOST` | Disables relative mode and hides the surface; helper stays available |

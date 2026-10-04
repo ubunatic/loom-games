@@ -148,6 +148,7 @@ _Static_assert(offsetof(SDL_SurfaceFormatPrefix, format) == 8, "SDL2 surface for
 #define UI_ACTION_HUD_CYCLE 1u
 #define UI_ACTION_HUD_HIDE 2u
 #define UI_ACTION_RENDER_TOGGLE 3u
+#define UI_ACTION_RENDER_MODE_CYCLE 4u
 #define CAPTURE_REQUEST_REGRAB 1u
 #define INPUT_LAST_INPUT_OFFSET 60u
 #define INPUT_ERROR_SIZE 36u
@@ -838,7 +839,7 @@ static int run_sdl3_capture(input_ring *ring, void *sdl, int test_mode) {
                 }
                 if (scancode == SDL_SCANCODE_F11) {
                     if (event.type == SDL3_EVENT_KEY_DOWN) {
-                        push_ui_action(ring, UI_ACTION_RENDER_TOGGLE);
+                        push_ui_action(ring, (modifiers & 0x0003) ? UI_ACTION_RENDER_MODE_CYCLE : UI_ACTION_RENDER_TOGGLE);
                     }
                     continue;
                 }
@@ -1225,7 +1226,7 @@ int main(int argc, char **argv) {
 
                 if (scancode == SDL_SCANCODE_F11) {
                     if (ev.type == SDL_KEYDOWN) {
-                        push_ui_action(ring, UI_ACTION_RENDER_TOGGLE);
+                        push_ui_action(ring, (mods & 0x0003) ? UI_ACTION_RENDER_MODE_CYCLE : UI_ACTION_RENDER_TOGGLE);
                     }
                     continue;
                 }

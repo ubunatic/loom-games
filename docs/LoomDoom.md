@@ -176,19 +176,20 @@ Benefits over terminal mode:
 | `F12` | Cycle no HUD → simple HUD → full HUD → no HUD; consumed by grabber |
 | `Shift-F12` | Hide HUD immediately; consumed by grabber |
 | `F11` | Cycle row update mode (full-incremental, full, incremental); consumed by grabber |
+| `Shift-F11` | Cycle render glyph density (`six` → `half` → `quad`), the grabber's equivalent of terminal `r`; consumed by grabber |
 | `Ctrl+G` | Release grab; consumed; harmless when already released |
 | SDL2 `F10` / `Ctrl-Q` | Quit capture helper → session ends |
 
 In SDL3 capture mode, losing window focus releases the grab and hides the surface; `Ctrl+G` does
 the same while consuming both key events (plain `g` still reaches Doom). The grabber consumes
-`F12`, `Shift-F12`, and `F11` and sends their actions to the terminal renderer without forwarding
+`F12`, `Shift-F12`, `F11`, and `Shift-F11` and sends their actions to the terminal renderer without forwarding
 them to Doom. Press `m` in the terminal to request another grab. `Ctrl+Q`
 or `F10` in the grabber quits the whole Doom session. The `--debug` info bar reports the selected SDL backend and
 lists these controls. Wayland requires the pointer to stay over the surface for relative pointer
 lock; its fullscreen state and SDL2 surfaces did not composite alpha correctly. The shared input
 header uses byte 20 for the atomic regrab request, bytes 24–59 for the 36-byte last-error field,
 and byte 60 for the monotonic input timestamp. Status bits 8–30 count HUD actions. The appended
-64-byte UI action ring preserves ordered F12, Shift-F12, and F11 actions for the Go renderer.
+64-byte UI action ring preserves ordered F12, Shift-F12, F11, and Shift-F11 actions for the Go renderer.
 
 For full architecture, ABI, C helper internals, and Wayland/X11 notes see
 **[`docs/InputCapture.md`](InputCapture.md)**.

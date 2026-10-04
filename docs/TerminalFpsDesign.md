@@ -60,7 +60,7 @@ Grabbed (focus in the helper):
 | `Esc` | Sent to the game, then release |
 | `Ctrl+G` | Release only; not sent to the game |
 | `Ctrl+Q`, `F10` | Quit |
-| `F11`, `F12`, `Shift-F12` | UI actions (render mode, HUD); never sent to the game |
+| `F11`, `F12`, `Shift-F12` | UI actions (row update mode, HUD); never sent to the game |
 | Focus lost | Release |
 
 Bindings live in the YAML spec (`controls.actions`), not in code; see `docs/Spec.md`.

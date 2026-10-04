@@ -176,6 +176,11 @@ func TestCaptureHUDActionsPreserveOrderAndInputLatencyLatches(t *testing.T) {
 	if state.incremental {
 		t.Fatal("capture F11 action did not switch to full rendering")
 	}
+	state.mode = "six"
+	state.handleUIAction(inputUIRenderModeCycle)
+	if state.mode != "half" {
+		t.Fatalf("capture Shift-F11 action mode = %q, want half", state.mode)
+	}
 
 	queue := &inputQueue{mapped: make([]byte, inputSHMSize)}
 	atomic.StoreUint32((*uint32)(unsafe.Pointer(&queue.mapped[inputLastInputOffset])), 1000)
@@ -462,10 +467,10 @@ func TestCaptureRegrabHotkey(t *testing.T) {
 		t.Fatalf("m request = %d, want regrab request %d", got, captureRequestRegrab)
 	}
 	line := state.infoLine(Frame{Width: FrameWidth, Height: FrameHeight}, 200, 30, 35, time.Now())
-	wantHelp := fmt.Sprintf("%s grab | %s HUD | %s hide | %s render | %s release | %s quit",
+	wantHelp := fmt.Sprintf("%s grab | %s HUD | %s hide | %s render | %s mode | %s release | %s quit",
 		doomSpec.BindingLabel("capture_mouse_regrab"), doomSpec.PrimaryBindingLabel("hud_cycle"),
 		doomSpec.PrimaryBindingLabel("hud_hide"), doomSpec.PrimaryBindingLabel("render_toggle"),
-		doomSpec.BindingLabel("grab_release"), doomSpec.BindingLabel("capture_quit"))
+		doomSpec.PrimaryBindingLabel("capture_render_mode_cycle"), doomSpec.BindingLabel("grab_release"), doomSpec.BindingLabel("capture_quit"))
 	if !strings.Contains(line, "[m] grab") || !strings.Contains(diagnostics.line(), wantHelp) {
 		t.Fatalf("capture help/status omitted regrab hint: %q / %q", line, diagnostics.line())
 	}

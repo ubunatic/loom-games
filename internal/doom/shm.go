@@ -37,6 +37,7 @@ const (
 	inputUIHUDCycle uint8 = iota + 1
 	inputUIHUDHide
 	inputUIRenderToggle
+	inputUIRenderModeCycle
 )
 
 const (

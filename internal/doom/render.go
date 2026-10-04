@@ -606,11 +606,7 @@ func (s *renderState) handleKey(key int) {
 		}
 		s.color = ColorMode(doomSpec.Runtime.Palette.NextChoiceName(current))
 	case keyHasBinding("render_mode_cycle", key):
-		current := string(s.mode)
-		if current == "" {
-			current = doomSpec.Runtime.RenderMode.Default
-		}
-		s.mode = RenderMode(doomSpec.Runtime.RenderMode.NextChoiceName(current))
+		s.cycleRenderMode()
 	case keyHasBinding("info_toggle", key):
 		s.info = !s.info
 	case keyHasBinding("scale_cycle", key):
@@ -634,6 +630,14 @@ func (s *renderState) cycleHUD() {
 	}
 }
 
+func (s *renderState) cycleRenderMode() {
+	current := string(s.mode)
+	if current == "" {
+		current = doomSpec.Runtime.RenderMode.Default
+	}
+	s.mode = RenderMode(doomSpec.Runtime.RenderMode.NextChoiceName(current))
+}
+
 func (s *renderState) hideHUD() { s.hud, s.fullHUD = false, false }
 
 func (s *renderState) handleUIAction(action uint8) {
@@ -644,6 +648,10 @@ func (s *renderState) handleUIAction(action uint8) {
 		s.hideHUD()
 	case inputUIRenderToggle:
 		s.cycleRowUpdateMode()
+	case inputUIRenderModeCycle:
+		if doomSpec.HasBinding("capture_render_mode_cycle", "Shift-F11") {
+			s.cycleRenderMode()
+		}
 	}
 }
 

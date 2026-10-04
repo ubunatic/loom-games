@@ -90,6 +90,7 @@ controls:
     hud_hide: ["Shift-F12"]
     render_toggle: ["F11"]
     render_mode_cycle: ["r", "R"]
+    capture_render_mode_cycle: ["Shift-F11"]
     scale_cycle: ["v", "V"]
     palette_cycle: ["c", "C"]
     info_toggle: ["i", "I"]

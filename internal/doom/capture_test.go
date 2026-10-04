@@ -280,7 +280,7 @@ func TestCaptureRegrabRequestHeader(t *testing.T) {
 		"offsetof(input_ring, ui_head) == 64u + INPUT_CAPACITY * 56u",
 		"scancode == SDL_SCANCODE_F12",
 		"scancode == SDL_SCANCODE_F11",
-		"push_ui_action(ring, UI_ACTION_RENDER_TOGGLE)",
+		"UI_ACTION_RENDER_MODE_CYCLE : UI_ACTION_RENDER_TOGGLE)",
 		"scancode == SDL_SCANCODE_G &&",
 		"if (grab_active)",
 		"push_event(ring, &translated)",

@@ -110,6 +110,11 @@ static void load_input(void) {
         const char *path = getenv("LOOM_DOOM_INPUT_SHM");
         if (path && *path) {
             int fd = open(path, O_RDWR | O_CLOEXEC);
+            if (fd >= 0 && fd < 3) {
+                int safe = fcntl(fd, F_DUPFD_CLOEXEC, 3);
+                close(fd);
+                fd = safe;
+            }
             struct stat st;
             if (fd >= 0 && fstat(fd, &st) == 0 && st.st_size == INPUT_BYTES) {
                 void *map = mmap(NULL, INPUT_BYTES, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
@@ -316,6 +321,13 @@ static void initialize(void) {
     if (!initialized) {
         initialized = 1;
         shm_fd = shm_open(SHM_NAME, O_CREAT | O_RDWR, 0600);
+        if (shm_fd >= 0 && shm_fd < 3) {
+            /* A closed stdio descriptor would make the lowest free fd our
+               framebuffer, so engine log output would overwrite the header. */
+            int safe = fcntl(shm_fd, F_DUPFD_CLOEXEC, 3);
+            close(shm_fd);
+            shm_fd = safe;
+        }
         if (shm_fd >= 0 && ftruncate(shm_fd, SHM_BYTES) == 0) {
             shm_map = mmap(NULL, SHM_BYTES, PROT_READ | PROT_WRITE, MAP_SHARED, shm_fd, 0);
             if (shm_map != MAP_FAILED) {

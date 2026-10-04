@@ -223,7 +223,8 @@ type SHMReader struct {
 func OpenSHM() (*SHMReader, error) { return OpenSHMPath(defaultSHMPath) }
 
 // invalidateSHMSequence prevents a prior run's stable frame from being read as
-// the first frame of a new session. Call before starting the current producer.
+// the first frame of a new session, and wipes any corrupt header bytes left in
+// the file. Call before starting the current producer.
 func invalidateSHMSequence(path string) error {
 	f, err := os.OpenFile(path, os.O_WRONLY, 0)
 	if errors.Is(err, os.ErrNotExist) {
@@ -232,13 +233,13 @@ func invalidateSHMSequence(path string) error {
 	if err != nil {
 		return fmt.Errorf("open Doom shared memory to invalidate prior frame: %w", err)
 	}
-	n, writeErr := f.WriteAt(make([]byte, 8), 0)
+	n, writeErr := f.WriteAt(make([]byte, shmHeaderSize), 0)
 	closeErr := f.Close()
 	if writeErr != nil {
 		return errors.Join(fmt.Errorf("invalidate prior Doom frame sequence: %w", writeErr), closeErr)
 	}
-	if n != 8 {
-		return errors.Join(fmt.Errorf("invalidate prior Doom frame sequence: wrote %d of 8 bytes", n), closeErr)
+	if n != shmHeaderSize {
+		return errors.Join(fmt.Errorf("invalidate prior Doom frame header: wrote %d of %d bytes", n, shmHeaderSize), closeErr)
 	}
 	if closeErr != nil {
 		return fmt.Errorf("close Doom shared memory after invalidation: %w", closeErr)

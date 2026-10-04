@@ -208,3 +208,24 @@ func TestReadFrameMetadata(t *testing.T) {
 		})
 	}
 }
+
+func TestInvalidateSHMSequenceClearsCorruptHeader(t *testing.T) {
+	r := makeSHM(t, 2)
+	f, err := os.OpenFile(r.file.Name(), os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if _, err := f.WriteAt(bytes.Repeat([]byte(" "), shmHeaderSize), 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := invalidateSHMSequence(r.file.Name()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.ReadFrame(); !errors.Is(err, ErrUninitialized) {
+		t.Fatalf("corrupt header survived invalidation: %v", err)
+	}
+	if !bytes.Equal(r.mapped[:shmHeaderSize], make([]byte, shmHeaderSize)) {
+		t.Fatal("header not zeroed")
+	}
+}

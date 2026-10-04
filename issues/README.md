@@ -57,3 +57,4 @@
 | 053 | [053-add-terminal-repaint-benchmark-demo.md](053-add-terminal-repaint-benchmark-demo.md) | Add terminal repaint benchmark demo | Closed — standalone repaint benchmark migrated to Loom as `cmd/loom-repaint-probe` |
 | 054 | [054-adopt-loom-v0-3-0-and-cati-v0-2-9-releases-in-loom-games.md](054-adopt-loom-v0-3-0-and-cati-v0-2-9-releases-in-loom-games.md) | Adopt Loom v0.3.0 and Cati v0.2.9 releases in loom-games | Closed — Loom v0.3.0 and Cati v0.2.9 adopted |
 | 055 | [055-clear-loom-doom-screen-before-incremental-rendering.md](055-clear-loom-doom-screen-before-incremental-rendering.md) | Clear loom-doom screen before incremental rendering | Open |
+| 056 | [056-add-optional-average-scene-color-for-offscreen-area.md](056-add-optional-average-scene-color-for-offscreen-area.md) | Add optional average scene color for offscreen area | Open |

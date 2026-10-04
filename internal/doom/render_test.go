@@ -1,12 +1,12 @@
 package doom
 
 import (
-	"io"
 	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"regexp"
 	"strconv"
@@ -1516,6 +1516,9 @@ func TestFullIncrementalDrawRows(t *testing.T) {
 
 	if len(outStr1) == 0 {
 		t.Fatal("first frame emitted 0 bytes")
+	}
+	if !strings.Contains(outStr1, "\x1b[2J\x1b[H") {
+		t.Fatalf("first full-incremental frame did not clear the screen: %q", outStr1)
 	}
 
 	// Frame 2 with changed image

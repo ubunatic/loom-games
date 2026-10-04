@@ -1122,7 +1122,7 @@ func drawRowsMode(out *os.File, screen *loom.RawScreen, rows []string, cols, hei
 
 	var buf strings.Builder
 
-	if updateMode == RowUpdateFullIncremental && sizeChanged && len(prev) > 0 {
+	if updateMode == RowUpdateFullIncremental && sizeChanged {
 		buf.WriteString("\x1b[2J\x1b[H")
 	}
 

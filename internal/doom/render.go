@@ -1123,7 +1123,19 @@ func drawRowsMode(out *os.File, screen *loom.RawScreen, rows []string, cols, hei
 	var buf strings.Builder
 
 	if updateMode == RowUpdateFullIncremental && sizeChanged {
-		buf.WriteString("\x1b[2J\x1b[H")
+		fillCols, fillHeight := cols, height
+		if term.IsTerminal(int(out.Fd())) {
+			if actualCols, actualHeight, err := term.GetSize(int(out.Fd())); err == nil && actualCols > 0 && actualHeight > 0 {
+				fillCols, fillHeight = actualCols, actualHeight
+			}
+		}
+		bg := doomSpec.HUD.InfoBar.Background
+		spaces := strings.Repeat(" ", fillCols)
+		fmt.Fprintf(&buf, "\x1b[0m\x1b[2J\x1b[48;2;%sm", rgbString(bg))
+		for row := 1; row <= fillHeight; row++ {
+			fmt.Fprintf(&buf, "\x1b[%d;1H%s", row, spaces)
+		}
+		buf.WriteString("\x1b[0m\x1b[H")
 	}
 
 	if updateMode == RowUpdateFull || sizeChanged {

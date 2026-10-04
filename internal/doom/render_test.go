@@ -1517,8 +1517,11 @@ func TestFullIncrementalDrawRows(t *testing.T) {
 	if len(outStr1) == 0 {
 		t.Fatal("first frame emitted 0 bytes")
 	}
-	if !strings.Contains(outStr1, "\x1b[2J\x1b[H") {
-		t.Fatalf("first full-incremental frame did not clear the screen: %q", outStr1)
+	background := fmt.Sprintf("\x1b[0m\x1b[2J\x1b[48;2;%sm", rgbString(doomSpec.HUD.InfoBar.Background))
+	firstRowFill := "\x1b[1;1H" + strings.Repeat(" ", cols)
+	lastRowFill := fmt.Sprintf("\x1b[%d;1H%s", height, strings.Repeat(" ", cols))
+	if !strings.Contains(outStr1, background+firstRowFill) || !strings.Contains(outStr1, lastRowFill) || !strings.Contains(outStr1, "\x1b[0m\x1b[H") {
+		t.Fatalf("first full-incremental frame did not paint and reset the full configured background: %q", outStr1)
 	}
 
 	// Frame 2 with changed image

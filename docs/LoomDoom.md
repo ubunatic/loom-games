@@ -78,6 +78,8 @@ boundaries used by multiple processes.
   * `src_width`, `src_height`, `win_width`, `win_height`, `capture_source`.
 * **Pixel Buffer** (256,000 bytes): $320 \times 200 \times 4$ bytes RGBA.
 
+The POSIX object persists in `/dev/shm` across runs; shim cleanup unmaps and closes it but does not unlink it. Before launching the next producer, the Go session sets `seq` to zero in any existing object. The shim also resets its local sequence and the shared header during initialization. The reader treats zero as uninitialized and waits until this run publishes a frame: publication sets an odd sequence while copying pixels and an even sequence once the frame is stable. Pixel bytes can remain from an earlier run, so consumers must never use them when `seq` is zero.
+
 ### Native Texture Tap vs. Render Readback
 * **Texture Tap (Source 0)**: Intercepts `SDL_UpdateTexture` when Doom writes its internal $320\times 200$ software surface. Captures the raw raster before any window or renderer scaling.
 * **Aspect Ratio Preservation**: In dummy video mode, Chocolate Doom's `aspect_ratio_correct` is disabled (`aspect_ratio_correct 0`) so the game engine does not pillarbox 266px inside the 320px buffer.

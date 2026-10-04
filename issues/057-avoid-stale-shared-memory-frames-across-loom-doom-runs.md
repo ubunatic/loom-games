@@ -12,7 +12,7 @@
 On startup, loom-doom appears to render stale framebuffer data left in shared memory by a previous run before showing the current run's frame.
 
 ## 2. Technical Specification / Findings
-The first displayed frame must be produced by the current loom-doom session, not residual shared-memory contents from an earlier run.
+The POSIX shared-memory object persists after the shim closes its mapping. Previously, shim initialization reused its old nonzero sequence, so the reader could accept old pixels before the current run published a frame. The host now invalidates the sequence before launching the producer; sequence zero means uninitialized until the current producer publishes a stable frame.
 
 ## 3. Implementation & Verification Plan
 **Goal**: Prevent previous-run framebuffer data from appearing in a new session and verify startup displays only current-session frames, or stop and report if blocked on user input or denied permission.

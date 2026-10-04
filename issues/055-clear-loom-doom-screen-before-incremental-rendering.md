@@ -1,6 +1,6 @@
 # 055 — Clear loom-doom screen before incremental rendering
 
-**Status**: In Progress — verification pending; Quota-1 requires a source change after its recorded test run
+**Status**: Closed — clear-mode transparent and resize clear implemented; make test-q1 passes
 **Priority**: P2 (Medium)
 **Severity**: Minor
 **Category**: Bug

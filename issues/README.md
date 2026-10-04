@@ -58,3 +58,4 @@
 | 054 | [054-adopt-loom-v0-3-0-and-cati-v0-2-9-releases-in-loom-games.md](054-adopt-loom-v0-3-0-and-cati-v0-2-9-releases-in-loom-games.md) | Adopt Loom v0.3.0 and Cati v0.2.9 releases in loom-games | Closed — Loom v0.3.0 and Cati v0.2.9 adopted |
 | 055 | [055-clear-loom-doom-screen-before-incremental-rendering.md](055-clear-loom-doom-screen-before-incremental-rendering.md) | Clear loom-doom screen before incremental rendering | In Progress — implementation committed; test run blocked by pre-existing untracked probes/053/ under Quota-1 clean-tree rule |
 | 056 | [056-add-optional-average-scene-color-for-offscreen-area.md](056-add-optional-average-scene-color-for-offscreen-area.md) | Add optional average scene color for offscreen area | Open |
+| 057 | [057-avoid-stale-shared-memory-frames-across-loom-doom-runs.md](057-avoid-stale-shared-memory-frames-across-loom-doom-runs.md) | Avoid stale shared-memory frames across loom-doom runs | Open |

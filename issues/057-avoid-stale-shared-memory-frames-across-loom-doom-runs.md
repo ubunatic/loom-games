@@ -1,6 +1,6 @@
 # 057 — Avoid stale shared-memory frames across loom-doom runs
 
-**Status**: In Progress — verification pending; Quota-1 requires a source change after its recorded test run
+**Status**: Closed — stale-frame fix verified by passing make test-q1 (header wipe added in 058)
 **Priority**: P2 (Medium)
 **Severity**: Moderate
 **Category**: Bug

@@ -83,9 +83,9 @@ runtime:
 controls:
   actions:
     quit: ["q", "Q", "F10", "Ctrl-C", "Ctrl+Q"]
-    grab_release: ["Ctrl+G"]
+    grab_release: ["Ctrl+G", "Esc"]
     capture_quit: ["Ctrl+Q", "F10"]
-    capture_mouse_regrab: ["m"]
+    capture_mouse_regrab: ["m", "Enter", "Ctrl+G"]
     hud_cycle: ["F12"]
     hud_hide: ["Shift-F12"]
     render_toggle: ["F11"]

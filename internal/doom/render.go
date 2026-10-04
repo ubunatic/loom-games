@@ -393,6 +393,12 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 		result = errors.Join(result, err)
 	}()
 	state := renderState{mode: r.Mode, color: r.Color, scale: r.Scale, clearMode: r.ClearMode, debug: r.Debug, info: r.Debug, capture: r.Capture, input: r.input, started: time.Now(), updateMode: RowUpdateFullIncremental, incremental: true, pipeline: [3]float64{-1, -1, -1}}
+	if r.Capture != nil {
+		// Report clicks (no motion) so a click in the terminal can regrab.
+		if _, err := io.WriteString(r.Out, "\x1b[?1000h\x1b[?1006h"); err != nil {
+			return err
+		}
+	}
 	if state.mode == "" {
 		state.mode = defaultRenderMode()
 	}
@@ -418,7 +424,7 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 				continue
 			}
 			state.handleKey(key)
-			if key == 'm' || key == 'M' {
+			if (key == 'm' || key == 'M') && !(state.capture != nil && state.capture.regrabEnabled()) {
 				if _, err := io.WriteString(r.Out, mouseTracking(state.mouse)); err != nil {
 					return err
 				}
@@ -583,6 +589,10 @@ func (s *renderState) cycleRowUpdateMode() {
 
 func (s *renderState) handleKey(key int) {
 	switch {
+	case key == grabKey:
+		if s.capture != nil {
+			s.capture.requestRegrab()
+		}
 	case keyHasBinding("hud_cycle", key):
 		s.cycleHUD()
 	case keyHasBinding("hud_hide", key):

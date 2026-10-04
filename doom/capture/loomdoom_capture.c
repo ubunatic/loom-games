@@ -849,10 +849,10 @@ static int run_sdl3_capture(input_ring *ring, void *sdl, int test_mode) {
                     }
                     continue;
                 }
-                if (scancode == SDL_SCANCODE_G &&
-                    ((modifiers & 0x00c0) || ctrl_g_consumed)) {
-                    if (event.type == SDL3_EVENT_KEY_DOWN && (modifiers & 0x00c0)) {
-                        ctrl_g_consumed = 1;
+                if ((scancode == SDL_SCANCODE_G && ((modifiers & 0x00c0) || ctrl_g_consumed)) ||
+                    scancode == SDL_SCANCODE_ESCAPE) {
+                    if (event.type == SDL3_EVENT_KEY_DOWN && (scancode == SDL_SCANCODE_ESCAPE || (modifiers & 0x00c0))) {
+                        if (scancode == SDL_SCANCODE_G) ctrl_g_consumed = 1;
                         if (grab_active) {
                             release_held_keys(ring);
                             if (!SetWindowRelativeMouseMode(window, false)) tracef("SDL3 Ctrl+G relative-mode error: %s", GetError());
@@ -863,8 +863,8 @@ static int run_sdl3_capture(input_ring *ring, void *sdl, int test_mode) {
                             status &= ~(STATUS_GRAB_ACTIVE | STATUS_FOCUSED | STATUS_RELATIVE);
                             set_status(ring, status);
                         }
-                        tracef("SDL3 capture released by=Ctrl+G");
-                    } else if (event.type == SDL3_EVENT_KEY_UP) {
+                        tracef("SDL3 capture released by=%s", scancode == SDL_SCANCODE_ESCAPE ? "Esc" : "Ctrl+G");
+                    } else if (event.type == SDL3_EVENT_KEY_UP && scancode == SDL_SCANCODE_G) {
                         ctrl_g_consumed = 0;
                     }
                     continue;

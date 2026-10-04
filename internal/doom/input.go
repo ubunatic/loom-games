@@ -162,6 +162,12 @@ func readKeys(ctx context.Context, fd int, keys chan<- int, cancel context.Cance
 				continue
 			}
 		}
+		if translator != nil && translator.mode == "capture" && (key == 7 || key == 13) {
+			if err := translator.shortcut(grabKey); err != nil {
+				return err
+			}
+			continue
+		}
 		if translator != nil && key != 0x1b {
 			if keyHasBinding("mouse_toggle", int(key)) {
 				if err := translator.shortcut(int(key)); err != nil {
@@ -270,6 +276,9 @@ const (
 const hudToggleKey = 1 << 8
 const hudHideKey = 1 << 9
 const renderModeToggleKey = 1 << 10
+
+// grabKey asks the capture helper to grab input again (Enter, Ctrl+G, or a click).
+const grabKey = 1 << 11
 
 func keyHasBinding(action string, code int) bool {
 	if code == hudToggleKey {
@@ -456,6 +465,17 @@ func (p *inputTranslator) sequence(seq string, now time.Time) error {
 		flags, err := strconv.Atoi(seq[3 : len(seq)-1])
 		if err == nil {
 			p.kittyReports = flags&2 != 0
+		}
+		return nil
+	}
+	if strings.HasPrefix(seq, "\x1b[<") && p.mode == "capture" {
+		// Terminal mouse reports only arrive while the grabber is released; a
+		// button press (not motion or wheel) takes the grab back.
+		parts := strings.Split(seq[3:len(seq)-1], ";")
+		if strings.HasSuffix(seq, "M") && len(parts) == 3 && p.shortcut != nil {
+			if b, err := strconv.Atoi(parts[0]); err == nil && b&(32|64) == 0 && b&3 != 3 {
+				return p.shortcut(grabKey)
+			}
 		}
 		return nil
 	}

@@ -463,7 +463,7 @@ func TestCaptureRegrabHotkey(t *testing.T) {
 	}
 	line := state.infoLine(Frame{Width: FrameWidth, Height: FrameHeight}, 200, 30, 35, time.Now())
 	wantHelp := fmt.Sprintf("%s grab | %s HUD | %s hide | %s render | %s release | %s quit",
-		doomSpec.PrimaryBindingLabel("mouse_toggle"), doomSpec.PrimaryBindingLabel("hud_cycle"),
+		doomSpec.BindingLabel("capture_mouse_regrab"), doomSpec.PrimaryBindingLabel("hud_cycle"),
 		doomSpec.PrimaryBindingLabel("hud_hide"), doomSpec.PrimaryBindingLabel("render_toggle"),
 		doomSpec.BindingLabel("grab_release"), doomSpec.BindingLabel("capture_quit"))
 	if !strings.Contains(line, "[m] grab") || !strings.Contains(diagnostics.line(), wantHelp) {
@@ -1604,5 +1604,32 @@ func TestTransparentClearModeClearsOnResizeWithoutBackground(t *testing.T) {
 	}
 	if strings.Contains(resized, "48;2;") {
 		t.Fatalf("transparent resize painted a background: %q", resized)
+	}
+}
+
+func TestCaptureGrabKeyAndClickRequestRegrab(t *testing.T) {
+	queue := &inputQueue{mapped: make([]byte, inputSHMSize)}
+	binary.LittleEndian.PutUint32(queue.mapped[inputStatusOffset:inputStatusOffset+4], inputStatusBackendSDL3)
+	state := renderState{capture: &CaptureDiagnostics{queue: queue}}
+	state.handleKey(grabKey)
+	if got := binary.LittleEndian.Uint32(queue.mapped[inputRequestOffset : inputRequestOffset+4]); got != captureRequestRegrab {
+		t.Fatalf("grab key request = %d, want %d", got, captureRequestRegrab)
+	}
+
+	var got []int
+	p := &inputTranslator{mode: "capture", shortcut: func(key int) error { got = append(got, key); return nil }}
+	for _, seq := range []string{"\x1b[<0;5;5m", "\x1b[<35;5;5M", "\x1b[<64;5;5M"} {
+		if err := p.sequence(seq, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(got) != 0 {
+		t.Fatalf("release, motion or wheel report requested grab: %v", got)
+	}
+	if err := p.sequence("\x1b[<0;5;5M", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0] != grabKey {
+		t.Fatalf("click requested %v, want [grabKey]", got)
 	}
 }

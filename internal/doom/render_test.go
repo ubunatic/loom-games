@@ -1633,3 +1633,34 @@ func TestCaptureGrabKeyAndClickRequestRegrab(t *testing.T) {
 		t.Fatalf("click requested %v, want [grabKey]", got)
 	}
 }
+
+func TestCaptureTerminalKeysReachGameAndGrab(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		send func(p *inputTranslator) error
+		scan int
+	}{
+		{"up arrow", func(p *inputTranslator) error { return p.sequence("\x1b[A", time.Now()) }, 82},
+		{"left arrow SS3", func(p *inputTranslator) error { return p.sequence("\x1bOD", time.Now()) }, 80},
+		{"modified right arrow", func(p *inputTranslator) error { return p.sequence("\x1b[1;5C", time.Now()) }, 79},
+		{"w", func(p *inputTranslator) error { return p.grabWith('w', 0, time.Now()) }, 26},
+		{"esc", func(p *inputTranslator) error { return p.grabWith(27, 0, time.Now()) }, 41},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var events []sdlEvent
+			var shortcuts []int
+			p := &inputTranslator{mode: "capture",
+				emit:     func(e sdlEvent) error { events = append(events, e); return nil },
+				shortcut: func(key int) error { shortcuts = append(shortcuts, key); return nil }}
+			if err := tc.send(p); err != nil {
+				t.Fatal(err)
+			}
+			if len(events) != 1 || int(binary.LittleEndian.Uint32(events[0][16:20])) != tc.scan {
+				t.Fatalf("emitted %v, want one key-down with scancode %d", events, tc.scan)
+			}
+			if len(shortcuts) != 1 || shortcuts[0] != grabKey {
+				t.Fatalf("shortcuts = %v, want [grabKey]", shortcuts)
+			}
+		})
+	}
+}

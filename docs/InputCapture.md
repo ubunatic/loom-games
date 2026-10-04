@@ -151,7 +151,7 @@ forwards keys, relative motion, buttons, and wheel events through the existing i
 HUD → no HUD, `Shift-F12` hides it immediately, and `F11` cycles row rendering mode. The helper
 consumes these keys and sends ordered actions through the appended SHM UI ring, so Doom never
 receives them. In the terminal, press
-`Enter`, `Ctrl+G` or `m`, or click, to grab again; `Esc` is sent to Doom and then grabs. `Ctrl+Q` or `F10` in the grabber quits the session. The SDL2 fallback keeps its small
+`Enter`, `Ctrl+G` or `m`, or click, to grab again; `Esc`, the arrow keys and `WASD` are sent to Doom and then grab. `Ctrl+Q` or `F10` in the grabber quits the session. The SDL2 fallback keeps its small
 visible window and existing controls.
 
 Wayland findings: SDL2 surface alpha was treated as opaque, and GNOME also made an SDL3 window

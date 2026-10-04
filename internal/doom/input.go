@@ -168,6 +168,12 @@ func readKeys(ctx context.Context, fd int, keys chan<- int, cancel context.Cance
 				continue
 			}
 		}
+		if translator != nil && translator.mode == "capture" && strings.IndexByte("wasdWASD", key) >= 0 {
+			if err := translator.grabWith(int(key), 0, time.Now()); err != nil {
+				return err
+			}
+			continue
+		}
 		if translator != nil && translator.mode == "capture" && (key == 7 || key == 13) {
 			if err := translator.shortcut(grabKey); err != nil {
 				return err
@@ -343,8 +349,19 @@ func (p *inputTranslator) sensitivity() int {
 	return scale
 }
 
+// grabWith sends one key press to the game, then asks the helper to grab input.
+func (p *inputTranslator) grabWith(code, mods int, now time.Time) error {
+	if err := p.key(code, 1, mods, false, now); err != nil {
+		return err
+	}
+	if p.shortcut == nil {
+		return nil
+	}
+	return p.shortcut(grabKey)
+}
+
 func (p *inputTranslator) key(code, action, mods int, kitty bool, now time.Time) error {
-	if p.mode != "terminal" {
+	if p.mode != "terminal" && p.mode != "capture" {
 		return nil
 	}
 	scan, sym := keyMapping(code)
@@ -473,6 +490,13 @@ func (p *inputTranslator) sequence(seq string, now time.Time) error {
 			p.kittyReports = flags&2 != 0
 		}
 		return nil
+	}
+	if p.mode == "capture" && len(seq) >= 3 && (seq[1] == '[' || seq[1] == 'O') {
+		// Arrow keys (plain or with modifiers) reach the game and grab input.
+		arrows := map[byte]int{'A': 57352, 'B': 57353, 'C': 57351, 'D': 57350}
+		if code, ok := arrows[seq[len(seq)-1]]; ok && !strings.ContainsAny(seq[2:len(seq)-1], "<?") {
+			return p.grabWith(code, 0, now)
+		}
 	}
 	if strings.HasPrefix(seq, "\x1b[<") && p.mode == "capture" {
 		// Terminal mouse reports only arrive while the grabber is released; a

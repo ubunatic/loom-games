@@ -1,6 +1,6 @@
 # 058 — Fix loom-doom startup failure from corrupted shared frame header
 
-**Status**: Open
+**Status**: Closed — shim fds kept off stdio; header wiped at startup
 **Priority**: P1 (High)
 **Severity**: Major
 **Category**: Bug

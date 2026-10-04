@@ -52,6 +52,13 @@ runtime:
         description: Quadrant-block pixels
       - name: six
         description: Sextant-block pixels
+  clear_mode:
+    default: paint
+    options:
+      - name: paint
+        description: Clear and paint the terminal with the configured background
+      - name: transparent
+        description: Clear to the terminal background and leave areas outside the game untouched
   scale:
     default: scaled
     cycle: [scaled, fullwidth, safe]

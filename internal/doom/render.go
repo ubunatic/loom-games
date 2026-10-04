@@ -107,14 +107,15 @@ func paletteRGB(r, g, b byte, mode ColorMode, x, y int) (byte, byte, byte) {
 type Renderer struct {
 	Out *os.File
 	// In supplies session hotkeys; nil uses terminal stdin.
-	In      *os.File
-	Mode    RenderMode
-	Color   ColorMode
-	Scale   ScaleMode
-	Debug   bool
-	Capture *CaptureDiagnostics
-	keys    <-chan int
-	input   *inputQueue
+	In        *os.File
+	Mode      RenderMode
+	Color     ColorMode
+	Scale     ScaleMode
+	ClearMode string
+	Debug     bool
+	Capture   *CaptureDiagnostics
+	keys      <-chan int
+	input     *inputQueue
 }
 
 type viewport struct {
@@ -391,7 +392,7 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 		_, err := io.WriteString(r.Out, mouseTracking(false))
 		result = errors.Join(result, err)
 	}()
-	state := renderState{mode: r.Mode, color: r.Color, scale: r.Scale, debug: r.Debug, info: r.Debug, capture: r.Capture, input: r.input, started: time.Now(), updateMode: RowUpdateFullIncremental, incremental: true, pipeline: [3]float64{-1, -1, -1}}
+	state := renderState{mode: r.Mode, color: r.Color, scale: r.Scale, clearMode: r.ClearMode, debug: r.Debug, info: r.Debug, capture: r.Capture, input: r.input, started: time.Now(), updateMode: RowUpdateFullIncremental, incremental: true, pipeline: [3]float64{-1, -1, -1}}
 	if state.mode == "" {
 		state.mode = defaultRenderMode()
 	}
@@ -400,6 +401,9 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 	}
 	if state.color == "" {
 		state.color = defaultColorMode()
+	}
+	if state.clearMode == "" {
+		state.clearMode = doomSpec.Runtime.ClearMode.Default
 	}
 	period := time.Second / time.Duration(fps)
 	ticker := time.NewTicker(period)
@@ -449,7 +453,7 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 			state.rowCount = len(canvas)
 			state.changedRows = int(math.Round(state.diffPercent * float64(state.rowCount) / 100))
 			outputStarted := monotonicNS()
-			if err := drawRowsMode(r.Out, screen, canvas, cols, rows, v, &state.lastRows, &state.lastV, state.getRowUpdateMode()); err != nil {
+			if err := drawRowsModeWithClearMode(r.Out, screen, canvas, cols, rows, v, &state.lastRows, &state.lastV, state.getRowUpdateMode(), state.clearMode); err != nil {
 				return err
 			}
 			state.outputMS = nsToMS(monotonicNS() - outputStarted)
@@ -465,6 +469,7 @@ type renderState struct {
 	lastV                 viewport
 	mode                  RenderMode
 	color                 ColorMode
+	clearMode             string
 	scale                 ScaleMode
 	updateMode            RowUpdateMode
 	debug                 bool
@@ -1102,6 +1107,10 @@ func drawRows(out *os.File, screen *loom.RawScreen, rows []string, cols, height 
 }
 
 func drawRowsMode(out *os.File, screen *loom.RawScreen, rows []string, cols, height int, v viewport, lastRows *[]string, lastV *viewport, updateMode RowUpdateMode) error {
+	return drawRowsModeWithClearMode(out, screen, rows, cols, height, v, lastRows, lastV, updateMode, doomSpec.Runtime.ClearMode.Default)
+}
+
+func drawRowsModeWithClearMode(out *os.File, screen *loom.RawScreen, rows []string, cols, height int, v viewport, lastRows *[]string, lastV *viewport, updateMode RowUpdateMode, clearMode string) error {
 	if !term.IsTerminal(int(out.Fd())) && screen != nil {
 		return screen.Draw(rows)
 	}
@@ -1122,7 +1131,7 @@ func drawRowsMode(out *os.File, screen *loom.RawScreen, rows []string, cols, hei
 
 	var buf strings.Builder
 
-	if updateMode == RowUpdateFullIncremental && sizeChanged {
+	if updateMode == RowUpdateFullIncremental && sizeChanged && clearMode != "transparent" {
 		fillCols, fillHeight := cols, height
 		if term.IsTerminal(int(out.Fd())) {
 			if actualCols, actualHeight, err := term.GetSize(int(out.Fd())); err == nil && actualCols > 0 && actualHeight > 0 {
@@ -1145,6 +1154,9 @@ func drawRowsMode(out *os.File, screen *loom.RawScreen, rows []string, cols, hei
 	for i, row := range rows {
 		if i >= height {
 			break
+		}
+		if clearMode == "transparent" && (v.rows == 0 || i < v.top || i >= v.top+v.rows) {
+			continue
 		}
 		if prev != nil && i < len(prev) && prev[i] == row {
 			continue

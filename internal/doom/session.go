@@ -104,6 +104,17 @@ func RunSession(ctx context.Context, runner Runner, renderer Renderer, fps int) 
 	if err := invalidateSHMSequence(defaultSHMPath); err != nil {
 		return err
 	}
+	if renderer.ClearMode == "transparent" {
+		out := renderer.Out
+		if out == nil {
+			out = os.Stdout
+		}
+		if term.IsTerminal(int(out.Fd())) {
+			if _, err := out.WriteString("\x1b[0m\x1b[2J\x1b[H"); err != nil {
+				return err
+			}
+		}
+	}
 	done := make(chan error, 1)
 	go func() {
 		err := runner.Run(ctx)

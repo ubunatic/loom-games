@@ -6,7 +6,7 @@
   "properties": {
     "runtime": {
       "type": "object",
-      "required": ["mode", "fps", "render_mode", "scale", "palette"],
+      "required": ["mode", "fps", "render_mode", "clear_mode", "scale", "palette"],
       "properties": {
         "mode": {"$ref": "#/definitions/choice"},
         "fps": {
@@ -20,6 +20,7 @@
           "additionalProperties": false
         },
         "render_mode": {"$ref": "#/definitions/choice"},
+        "clear_mode": {"$ref": "#/definitions/choice"},
         "scale": {"$ref": "#/definitions/choice"},
         "palette": {"$ref": "#/definitions/choice"}
       },

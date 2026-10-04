@@ -41,6 +41,7 @@ type DoomRuntimeSpec struct {
 	Mode       DoomChoiceSpec `yaml:"mode"`
 	FPS        FPSRangeSpec   `yaml:"fps"`
 	RenderMode DoomChoiceSpec `yaml:"render_mode"`
+	ClearMode  DoomChoiceSpec `yaml:"clear_mode"`
 	Scale      DoomChoiceSpec `yaml:"scale"`
 	Palette    DoomChoiceSpec `yaml:"palette"`
 }

@@ -27,7 +27,7 @@ func execute(args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	var mode, renderMode, colorMode, scaleMode, wad, shim string
+	var mode, renderMode, colorMode, scaleMode, clearMode, wad, shim string
 	var fps int
 	var debug bool
 	root := &cobra.Command{Use: "loom-doom", Short: "Play Doom in Chocolate Doom or render its live framebuffer in the terminal", SilenceUsage: true, SilenceErrors: true, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
@@ -36,6 +36,9 @@ func execute(args []string, out io.Writer) error {
 		}
 		if !contains(loaded.Runtime.RenderMode.ChoiceNames(), renderMode) {
 			return fmt.Errorf("invalid --render-mode %q: expected %s", renderMode, strings.Join(loaded.Runtime.RenderMode.ChoiceNames(), ", "))
+		}
+		if !contains(loaded.Runtime.ClearMode.ChoiceNames(), clearMode) {
+			return fmt.Errorf("invalid --clear-mode %q: expected %s", clearMode, strings.Join(loaded.Runtime.ClearMode.ChoiceNames(), ", "))
 		}
 		if !contains(loaded.Runtime.Scale.ChoiceNames(), scaleMode) {
 			return fmt.Errorf("invalid --scale %q: expected %s", scaleMode, strings.Join(loaded.Runtime.Scale.ChoiceNames(), ", "))
@@ -54,11 +57,13 @@ func execute(args []string, out io.Writer) error {
 		}
 		ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
-		runner := doom.Runner{Mode: mode, WAD: wad, Shim: shim, Stdout: os.Stderr, Stderr: os.Stderr}
+		// Doom writes startup diagnostics to both streams. Leave Runner's output
+		// writers unset so os/exec discards them instead of corrupting the game view.
+		runner := doom.Runner{Mode: mode, WAD: wad, Shim: shim}
 		if mode == "terminal" || mode == "capture" {
 			runner.Env = []string{"SDL_VIDEODRIVER=dummy", "SDL_RENDER_DRIVER=software"}
 		}
-		return doom.RunSession(ctx, runner, doom.Renderer{Out: os.Stdout, Mode: doom.RenderMode(renderMode), Color: doom.ColorMode(colorMode), Scale: doom.ScaleMode(scaleMode), Debug: debug}, fps)
+		return doom.RunSession(ctx, runner, doom.Renderer{Out: os.Stdout, Mode: doom.RenderMode(renderMode), Color: doom.ColorMode(colorMode), Scale: doom.ScaleMode(scaleMode), ClearMode: clearMode, Debug: debug}, fps)
 	}}
 	root.SetOut(out)
 	root.Long = root.Short + "\n\n" + doomHelp(loaded)
@@ -67,6 +72,7 @@ func execute(args []string, out io.Writer) error {
 	root.Flags().IntVar(&fps, "fps", loaded.Runtime.FPS.Default, fmt.Sprintf("engine and terminal frame rate (%d..%d)", loaded.Runtime.FPS.Minimum, loaded.Runtime.FPS.Maximum))
 	root.Flags().BoolVar(&debug, "debug", false, "show the info bar from startup, including capture backend and diagnostics")
 	root.Flags().StringVar(&renderMode, "render-mode", loaded.Runtime.RenderMode.Default, choiceFlagUsage(loaded.Runtime.RenderMode))
+	root.Flags().StringVar(&clearMode, "clear-mode", loaded.Runtime.ClearMode.Default, choiceFlagUsage(loaded.Runtime.ClearMode))
 	root.Flags().StringVar(&scaleMode, "scale", loaded.Runtime.Scale.Default, choiceFlagUsage(loaded.Runtime.Scale))
 	root.Flags().StringVar(&colorMode, "color", loaded.Runtime.Palette.Default, choiceFlagUsage(loaded.Runtime.Palette))
 	root.Flags().StringVar(&colorMode, "palette", loaded.Runtime.Palette.Default, "alias for --color")
@@ -78,6 +84,7 @@ func execute(args []string, out io.Writer) error {
 	}{
 		{"mode", choiceCompletions(loaded.Runtime.Mode)},
 		{"render-mode", choiceCompletions(loaded.Runtime.RenderMode)},
+		{"clear-mode", choiceCompletions(loaded.Runtime.ClearMode)},
 		{"scale", choiceCompletions(loaded.Runtime.Scale)},
 		{"color", choiceCompletions(loaded.Runtime.Palette)},
 		{"palette", choiceCompletions(loaded.Runtime.Palette)},

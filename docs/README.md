@@ -6,6 +6,7 @@
 |---|---|
 | [LoomDoom.md](LoomDoom.md) | loom-doom architecture: SHM frame lifecycle and protocol, renderer and scaling, color modes, hotkeys, HUD, IWADs, game-state limits |
 | [InputCapture.md](InputCapture.md) | `--mode capture`: SDL3 grab surface, input ring ABI, C helper lifecycle, Wayland/X11 notes |
+| [TerminalFpsDesign.md](TerminalFpsDesign.md) | Design for terminal-rendered FPS games: two-surface input model, grab bindings, pitfalls, checklist |
 | [Roadmap.md](Roadmap.md) | Now / Next / Later / Shipped, linked to `issues/` |
 | [design/](design/) | Approved ANSI mockups (`cat` in a 24-bit terminal): loom-doom HUD, Snake screens (v0, v1) |
 | [data/](data/) | ANSI reference captures: Doom hotkeys and render HUD, Snake settings |

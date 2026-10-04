@@ -1,6 +1,6 @@
 # 057 — Avoid stale shared-memory frames across loom-doom runs
 
-**Status**: Open
+**Status**: In Progress — implementation committed; test run blocked by pre-existing untracked probes/053/ under Quota-1 clean-tree rule
 **Priority**: P2 (Medium)
 **Severity**: Moderate
 **Category**: Bug

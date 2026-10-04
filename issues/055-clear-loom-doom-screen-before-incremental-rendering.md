@@ -1,6 +1,6 @@
 # 055 — Clear loom-doom screen before incremental rendering
 
-**Status**: Open
+**Status**: In Progress — implementation committed; test run blocked by pre-existing untracked probes/053/ under Quota-1 clean-tree rule
 **Priority**: P2 (Medium)
 **Severity**: Minor
 **Category**: Bug

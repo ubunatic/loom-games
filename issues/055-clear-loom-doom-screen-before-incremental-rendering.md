@@ -9,10 +9,10 @@
 ---
 
 ## 1. Problem & Motivation
-When loom-doom starts, incremental rendering can leave artifacts in offscreen areas because the initial screen contents have not been cleared.
+When loom-doom starts, incremental rendering can leave artifacts in offscreen areas because the initial screen contents have not been cleared and painted with the configured background color.
 
 ## 2. Technical Specification / Findings
-Clear the screen once at startup before incremental rendering begins.
+Before incremental rendering begins, clear the terminal and explicitly paint its cells with the configured `hud.info_bar.background` color.
 
 ## 3. Implementation & Verification Plan
-**Goal**: Implement the one-time startup clear before incremental rendering and verify that startup leaves no offscreen artifacts, or stop and report if blocked on user input or denied permission.
+**Goal**: Paint the terminal with the configured background before incremental rendering and verify that startup leaves no offscreen artifacts, or stop and report if blocked on user input or denied permission.

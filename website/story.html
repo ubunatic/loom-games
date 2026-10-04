@@ -1,0 +1,38 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: 2026 Uwe Jugel
+     SPDX-License-Identifier: AGPL-3.0-or-later -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>From a Snake prototype to Doom in the terminal</title>
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<main class="container story">
+<p><a href="index.html">← loom-games overview</a></p>
+<article>
+<h1>From a Snake prototype to Doom in the terminal</h1>
+<p>Loom Games started with a small ambition: make a Snake game that feels at home in a modern terminal. Its early work separated game rules from screen drawing, described the interface in ANSI mockups, and put tunable values in an embedded YAML specification. That foundation made a useful test bed for a larger question: how far could terminal rendering go?</p>
+<p>The answer became <code>loom-doom</code>, a Go program that runs Chocolate Doom and renders its live frames as terminal characters. A C shim intercepts the SDL2 rendering path and shares frames through POSIX shared memory. Go maps pixels into ANSI colors and Unicode glyphs, with half-block, quad, or sextant modes and terminal or hybrid input. Capture mode uses an SDL surface to grab desktop input while the game remains visible in the terminal.</p>
+<p>The codebase crosses Go game and terminal logic, C SDL helpers, shared-memory protocols, shell builds, YAML specs and JSON schemas. Documented desktop paths cover SDL2 and SDL3, GNOME Wayland, and X11. Doom&#x27;s 320×200 source frame must fit terminal cells with different width and height while keeping game controls responsive.</p>
+<h2>A hard bug at the desktop boundary</h2>
+<p>The capture surface initially looked simple: make a window, grab the mouse and keys, then forward events. On GNOME Wayland, the SDL2 surface&#x27;s alpha was treated as opaque. An SDL3 surface also became opaque in fullscreen. Early transparency attempts left a magenta glow because the compositor expected premultiplied color channels.</p>
+<p>The fix came from testing the desktop mechanism directly. Canaries probed focus, event delivery, transparency, and fullscreen behavior. The design uses an SDL3 borderless, windowed-fullscreen transparent surface with premultiplied pixels, and keeps an SDL2 fallback. Ticket 036 records live GNOME Wayland verification; later docs explain that Wayland pointer lock requires the pointer to remain over the capture surface.</p>
+<p>Unit tests can validate the shared-memory ring and control transitions, but only a real compositor exposed the opacity and pointer-lock behavior. Tickets 061 and 062 still track live checks for grab bindings and the Shift-F11 renderer cycle.</p>
+<h2>Work shaped as a trail of evidence</h2>
+<p>The repository links tickets, implementation commits, verification notes, and architecture docs. Issue 041 compared two ways to read Doom&#x27;s hidden state: patch and rebuild the game to publish exact values, or infer values from its captured frame. The matcher first had 0 misses on 19 synthetic cases, then failed on real frames because the captured image was narrower than expected. After fixing geometry and accounting for changing HUD regions, a later run recognized the status bar in 119 of 120 samples and health and ammo in 114 of 115. The single miss was a screen transition; the ticket preserves that limit instead of presenting the synthetic result as proof.</p>
+<p>The first benchmark was circular because test images used the same artwork the matcher knew. The workflow added real-frame fixtures and a ground-truth harness comparing images with values published by a game hook. The result makes uncertainty explicit and leaves a decision trail.</p>
+<h2>What agentic development contributed</h2>
+<p>Across the six weeks ending 4 October 2026, Git history contains 313 commits. The issue tracker has 63 numbered tickets, 41 closed at review time; 21 Go test files contain 170 test functions, and Go sources total about 13,000 lines. The project grew from Snake into a Doom rendering and capture system with performance probes, multiple render modes, specs, and tests.</p>
+<p>The harness keeps agent work legible: tickets define tasks, embedded specs hold tunable intent, ANSI captures anchor visual design, and canaries probe uncertain behavior. Verification notes distinguish unit tests from live checks; sprint rules call for review and hygiene. The evidence for agentic development is the volume of traceable steps and preserved corrections. The breadth across terminal rendering, game integration, desktop input capture, and verification would be difficult for one developer to build and maintain at this pace without agent assistance.</p>
+<p>Loom Games now shows a path from a compact terminal game to a demanding integration project. Its most reusable lesson is practical: keep the work small enough to inspect, test the boundary where the uncertainty lives, and write down what the measurement actually proved.</p>
+<h2>Facts</h2>
+<p>The project owner reports Doom tested and playable in Tilix, Foot, Kitty, Ptyxis, CRT, xfce4-terminal, and Alacritty. See [<code>../TestedTerminals.md</code>](../TestedTerminals.md) for the limits of the report. Git history also records performance contributions from Google Jules; see [<code>google-jules-performance-story.md</code>](google-jules-performance-story.md).</p>
+<table><thead><tr><th scope="col">Item</th><th scope="col">Verified detail</th></tr></thead><tbody><tr><td>Stack</td><td>Go 1.26, C, Loom TUI, Cati, Cobra, SDL2/SDL3, POSIX shared memory, YAML specs, JSON Schema</td></tr><tr><td>Scope</td><td>Snake and Chocolate Doom terminal rendering/input capture; Linux desktop paths include Wayland and X11</td></tr><tr><td>Size</td><td>313 commits in six weeks; 63 numbered issue files; 41 closed tickets; 21 Go test files, 170 test functions; about 13,000 Go lines</td></tr><tr><td>Dates</td><td>Repository work began 2026-09-27; this review covers through 2026-10-04</td></tr><tr><td>References</td><td><code>7cdeb39</code>, <code>092e2ff</code>, <code>dcb3f38</code>, <code>74f93c3</code>; issues 035-038, 041, 061-062</td></tr></tbody></table>
+</article>
+<p class="note">Review through October 4, 2026. Historical counts and open work reflect that review date.</p>
+<p><a href="https://codeberg.org/ubunatic/loom-games/src/branch/main/docs/studies/2026-10-04-terminal-doom-story.md">Read the original repository study</a></p>
+</main>
+</body>
+</html>

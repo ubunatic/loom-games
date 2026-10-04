@@ -34,6 +34,12 @@ Loom Games now shows a path from a compact terminal game to a demanding integrat
 
 ## Facts
 
+The project owner reports Doom tested and playable in Tilix, Foot, Kitty,
+Ptyxis, CRT, xfce4-terminal, and Alacritty. See
+[`../TestedTerminals.md`](../TestedTerminals.md) for the limits of the report.
+Git history also records performance contributions from Google Jules; see
+[`google-jules-performance-story.md`](google-jules-performance-story.md).
+
 | Item | Verified detail |
 |---|---|
 | Stack | Go 1.26, C, Loom TUI, Cati, Cobra, SDL2/SDL3, POSIX shared memory, YAML specs, JSON Schema |

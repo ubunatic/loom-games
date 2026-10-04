@@ -16,6 +16,9 @@
 | File | Topic |
 |------|-------|
 | [studies/SnakeV0Challenges.md](studies/SnakeV0Challenges.md) | Snake v0 Implementation Challenges & Retrospective |
+| [studies/2026-10-04-terminal-doom-story.md](studies/2026-10-04-terminal-doom-story.md) | From a Snake prototype to Doom in the terminal |
+| [studies/google-jules-performance-story.md](studies/google-jules-performance-story.md) | Google Jules performance work across Cati and Loom Games |
+| [TestedTerminals.md](TestedTerminals.md) | Doom terminal compatibility reported and tested by the project owner |
 
 
 ## Shared Practice Docs (managed by harnez, do not edit here)

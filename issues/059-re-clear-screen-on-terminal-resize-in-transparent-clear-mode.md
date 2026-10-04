@@ -1,6 +1,6 @@
 # 059 — Re-clear screen on terminal resize in transparent clear mode
 
-**Status**: Open
+**Status**: Closed — resize clears screen without background in transparent mode
 **Priority**: P2 (Medium)
 **Severity**: Minor
 **Category**: Bug

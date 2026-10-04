@@ -101,6 +101,9 @@ func RunSession(ctx context.Context, runner Runner, renderer Renderer, fps int) 
 	// The terminal reader is the sole consumer of stdin. Doom receives native
 	// window input through SDL, and must not steal our terminal hotkeys.
 	runner.Stdin = nil
+	if err := invalidateSHMSequence(defaultSHMPath); err != nil {
+		return err
+	}
 	done := make(chan error, 1)
 	go func() {
 		err := runner.Run(ctx)

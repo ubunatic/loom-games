@@ -58,6 +58,24 @@ func TestReadFrameRejectsChangedSequence(t *testing.T) {
 	}
 }
 
+func TestInvalidateSHMSequenceHidesPreviousRunFrame(t *testing.T) {
+	r := makeSHM(t, 2)
+	oldFrame, err := r.ReadFrame()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if oldFrame.Sequence != 2 || !bytes.Equal(oldFrame.Pixels[:4], []byte{10, 20, 30, 255}) {
+		t.Fatalf("baseline did not expose the old frame: seq=%d rgba=%v", oldFrame.Sequence, oldFrame.Pixels[:4])
+	}
+
+	if err := invalidateSHMSequence(r.file.Name()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.ReadFrame(); !errors.Is(err, ErrUninitialized) {
+		t.Fatalf("previous-run frame remained readable after invalidation: %v", err)
+	}
+}
+
 func TestReadFrameRejectsMalformedHeaders(t *testing.T) {
 	for _, tc := range []struct {
 		name   string

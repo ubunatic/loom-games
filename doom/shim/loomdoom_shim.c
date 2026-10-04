@@ -321,7 +321,8 @@ static void initialize(void) {
             if (shm_map != MAP_FAILED) {
                 header = (frame_header *)shm_map;
                 pixels = shm_map + HEADER_BYTES;
-                frame_seq = atomic_load_explicit(&header->seq, memory_order_relaxed);
+                frame_seq = 0;
+                atomic_store_explicit(&header->seq, 0, memory_order_release);
                 header->width = TARGET_W;
                 header->height = TARGET_H;
                 header->pitch = TARGET_W * 4u;

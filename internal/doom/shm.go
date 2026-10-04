@@ -15,11 +15,12 @@ import (
 )
 
 const (
-	FrameWidth    = 320
-	FrameHeight   = 200
-	shmHeaderSize = 64
-	shmPixelSize  = FrameWidth * FrameHeight * 4
-	shmSize       = shmHeaderSize + shmPixelSize
+	FrameWidth     = 320
+	FrameHeight    = 200
+	shmHeaderSize  = 64
+	shmPixelSize   = FrameWidth * FrameHeight * 4
+	shmSize        = shmHeaderSize + shmPixelSize
+	defaultSHMPath = "/dev/shm/loom_doom_shm"
 )
 
 // Input IPC is a single-producer/single-consumer queue. Counters are monotonic
@@ -219,7 +220,31 @@ type SHMReader struct {
 }
 
 // OpenSHM maps the default capture shim shared-memory object.
-func OpenSHM() (*SHMReader, error) { return OpenSHMPath("/dev/shm/loom_doom_shm") }
+func OpenSHM() (*SHMReader, error) { return OpenSHMPath(defaultSHMPath) }
+
+// invalidateSHMSequence prevents a prior run's stable frame from being read as
+// the first frame of a new session. Call before starting the current producer.
+func invalidateSHMSequence(path string) error {
+	f, err := os.OpenFile(path, os.O_WRONLY, 0)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("open Doom shared memory to invalidate prior frame: %w", err)
+	}
+	n, writeErr := f.WriteAt(make([]byte, 8), 0)
+	closeErr := f.Close()
+	if writeErr != nil {
+		return errors.Join(fmt.Errorf("invalidate prior Doom frame sequence: %w", writeErr), closeErr)
+	}
+	if n != 8 {
+		return errors.Join(fmt.Errorf("invalidate prior Doom frame sequence: wrote %d of 8 bytes", n), closeErr)
+	}
+	if closeErr != nil {
+		return fmt.Errorf("close Doom shared memory after invalidation: %w", closeErr)
+	}
+	return nil
+}
 
 // OpenSHMPath maps a shared-memory file path, primarily for controlled callers and tests.
 func OpenSHMPath(path string) (*SHMReader, error) {

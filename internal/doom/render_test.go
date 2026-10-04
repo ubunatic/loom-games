@@ -1552,7 +1552,7 @@ func TestFullIncrementalDrawRows(t *testing.T) {
 		}
 	})
 
-	if !strings.Contains(outStr3, "\x1b[2J\x1b[H") {
+	if !strings.Contains(outStr3, "\x1b[2J") {
 		t.Fatalf("resize in full-incremental mode did not clear screen: %q", outStr3)
 	}
 

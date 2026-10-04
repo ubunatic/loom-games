@@ -849,6 +849,12 @@ static int run_sdl3_capture(input_ring *ring, void *sdl, int test_mode) {
                     }
                     continue;
                 }
+                if (scancode == SDL_SCANCODE_ESCAPE && event.type == SDL3_EVENT_KEY_DOWN && grab_active) {
+                    /* Esc reaches Doom first; release_held_keys then sends its key-up. */
+                    held_scancodes[scancode] = 1;
+                    held_key_symbols[scancode] = (uint32_t)key->keycode;
+                    if (!push_event(ring, &translated)) set_capture_error(ring, "SDL3 input ring full; key event dropped");
+                }
                 if ((scancode == SDL_SCANCODE_G && ((modifiers & 0x00c0) || ctrl_g_consumed)) ||
                     scancode == SDL_SCANCODE_ESCAPE) {
                     if (event.type == SDL3_EVENT_KEY_DOWN && (scancode == SDL_SCANCODE_ESCAPE || (modifiers & 0x00c0))) {

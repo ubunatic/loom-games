@@ -97,6 +97,12 @@ func readKeys(ctx context.Context, fd int, keys chan<- int, cancel context.Cance
 				if err := translator.key(27, 1, 0, false, time.Now()); err != nil {
 					return err
 				}
+				if translator.mode == "capture" {
+					// Esc reaches the game, then takes the grab back.
+					if err := translator.shortcut(grabKey); err != nil {
+						return err
+					}
+				}
 			}
 			sequence = nil
 		}

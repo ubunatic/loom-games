@@ -147,11 +147,11 @@ The SDL3 surface is borderless and transparent, positioned and sized to display 
 entering fullscreen state. Untinted pixels are zero RGBA; set `LOOM_DOOM_CAPTURE_TINT=1` for a
 faint magenta tint with premultiplied alpha. It re-presents after expose and resize events, and
 forwards keys, relative motion, buttons, and wheel events through the existing input ring. Press
-`Ctrl+G` or `Esc` (neither reaches Doom) or move focus away to release and hide the surface. `F12` cycles no HUD → simple HUD → full
+`Ctrl+G` (not forwarded) or `Esc` (forwarded to Doom first) or move focus away to release and hide the surface. `F12` cycles no HUD → simple HUD → full
 HUD → no HUD, `Shift-F12` hides it immediately, and `F11` cycles row rendering mode. The helper
 consumes these keys and sends ordered actions through the appended SHM UI ring, so Doom never
 receives them. In the terminal, press
-`Enter`, `Ctrl+G` or `m`, or click, to grab again. `Ctrl+Q` or `F10` in the grabber quits the session. The SDL2 fallback keeps its small
+`Enter`, `Ctrl+G` or `m`, or click, to grab again; `Esc` is sent to Doom and then grabs. `Ctrl+Q` or `F10` in the grabber quits the session. The SDL2 fallback keeps its small
 visible window and existing controls.
 
 Wayland findings: SDL2 surface alpha was treated as opaque, and GNOME also made an SDL3 window
@@ -172,7 +172,7 @@ Key behaviors:
 | `F12` | Cycle no HUD → simple HUD → full HUD → no HUD; consumed by helper |
 | `Shift-F12` | Hide HUD immediately; consumed by helper |
 | `F11` | Cycle row update mode (full-incremental, full, incremental); consumed by helper |
-| `Ctrl+G` | Releases grab (SDL3 also `Esc`, consumed); consumed even if already released; plain `g` is forwarded |
+| `Ctrl+G` | Releases grab (SDL3 also `Esc`, which is forwarded to Doom before the release); consumed even if already released; plain `g` is forwarded |
 | SDL2 `F10` or `Ctrl-Q` | Calls `SDL_Quit()` and exits with code 0 |
 | SDL3 `Ctrl+G` or `FOCUS_LOST` | Disables relative mode and hides the surface; helper stays available |
 | SDL3 `F10` or `Ctrl-Q` | Exits helper and cancels the session |

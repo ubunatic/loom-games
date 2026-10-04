@@ -1131,6 +1131,11 @@ func drawRowsModeWithClearMode(out *os.File, screen *loom.RawScreen, rows []stri
 
 	var buf strings.Builder
 
+	if updateMode == RowUpdateFullIncremental && sizeChanged && clearMode == "transparent" && prev != nil {
+		// Erase stale content from the old layout without painting a background.
+		buf.WriteString("\x1b[0m\x1b[2J\x1b[H")
+	}
+
 	if updateMode == RowUpdateFullIncremental && sizeChanged && clearMode != "transparent" {
 		fillCols, fillHeight := cols, height
 		if term.IsTerminal(int(out.Fd())) {

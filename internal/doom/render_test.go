@@ -1572,3 +1572,37 @@ func TestFullIncrementalDrawRows(t *testing.T) {
 		t.Fatalf("frame 4 after resize emitted line clears outside game screen (len=%d): %q", len(outStr4), outStr4)
 	}
 }
+
+func TestTransparentClearModeClearsOnResizeWithoutBackground(t *testing.T) {
+	draw := func(rows []string, cols, height int, v viewport, lastRows *[]string, lastV *viewport) string {
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		done := make(chan struct{})
+		go func() { io.Copy(&out, r); r.Close(); close(done) }()
+		err = drawRowsModeWithClearMode(w, nil, rows, cols, height, v, lastRows, lastV, RowUpdateFullIncremental, "transparent")
+		w.Close()
+		<-done
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out.String()
+	}
+	var lastRows []string
+	var lastV viewport
+	v1 := viewport{top: 0, rows: 2, left: 0}
+	first := draw([]string{"a", "b"}, 10, 2, v1, &lastRows, &lastV)
+	if strings.Contains(first, "\x1b[2J") {
+		t.Fatalf("first frame cleared the screen again: %q", first)
+	}
+	v2 := viewport{top: 1, rows: 3, left: 0}
+	resized := draw([]string{"a", "b", "c", "d"}, 10, 4, v2, &lastRows, &lastV)
+	if !strings.Contains(resized, "\x1b[2J") {
+		t.Fatalf("resize did not clear screen: %q", resized)
+	}
+	if strings.Contains(resized, "48;2;") {
+		t.Fatalf("transparent resize painted a background: %q", resized)
+	}
+}

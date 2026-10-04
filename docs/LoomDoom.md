@@ -80,6 +80,11 @@ boundaries used by multiple processes.
 
 The POSIX object persists in `/dev/shm` across runs; shim cleanup unmaps and closes it but does not unlink it. Before launching the next producer, the Go session sets `seq` to zero in any existing object. The shim also resets its local sequence and the shared header during initialization. The reader treats zero as uninitialized and waits until this run publishes a frame: publication sets an odd sequence while copying pixels and an even sequence once the frame is stable. Pixel bytes can remain from an earlier run, so consumers must never use them when `seq` is zero.
 
+Startup hardening (issue 058): the Go session zeroes the whole 64-byte header, not only `seq`, so a corrupt header from an earlier run cannot surface as `invalid doom frame header`. The shim keeps its shared-memory and input-queue descriptors at fd 3 or higher (`F_DUPFD_CLOEXEC`): if the engine starts with a closed stdout, the lowest free descriptor would otherwise be the framebuffer and the engine's startup banner would overwrite the header. The runner leaves Doom's stdout and stderr unset (discarded) so engine logs never reach the terminal view.
+
+### Clear Mode (`--clear-mode`)
+The default mode clears the screen and fills the background when the layout changes. `transparent` clears once at session start and then only redraws the game rows, so the terminal background shows through; on a terminal resize it clears again without painting a background (issue 059). Choices live in the spec (`runtime.clear_mode`).
+
 ### Native Texture Tap vs. Render Readback
 * **Texture Tap (Source 0)**: Intercepts `SDL_UpdateTexture` when Doom writes its internal $320\times 200$ software surface. Captures the raw raster before any window or renderer scaling.
 * **Aspect Ratio Preservation**: In dummy video mode, Chocolate Doom's `aspect_ratio_correct` is disabled (`aspect_ratio_correct 0`) so the game engine does not pillarbox 266px inside the 320px buffer.
@@ -147,6 +152,8 @@ Standard monospace terminal character cells have an approximate **$1:2$ width-to
 ---
 
 ## 6. Capture Mode (`--mode capture`)
+
+For the terminal-versus-grabber binding model and the reasoning behind it, see `docs/TerminalFpsDesign.md`.
 
 `loom-doom --mode capture` replaces the terminal SGR/keyboard translator with an OS input capture
 surface (`doom-capture`) that captures raw keyboard and mouse events. It uses SDL3's transparent,

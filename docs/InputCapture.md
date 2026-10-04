@@ -45,7 +45,7 @@ Terminal (Tilix / Foot)
               │       ├── Polls SDL events: KEYDOWN/KEYUP/MOUSEMOTION/BUTTONS
               │       ├── Writes SDL_Event structs into SHM input ring (sole writer)
               │       ├── F12 / Shift-F12 / F11 write ordered UI actions to SHM; never reach Doom
-              │       ├── Ctrl+G releases grab; Esc/M toggles grab and restores cursor
+              │       ├── SDL3: Ctrl+G or Esc (Esc reaches Doom first) releases grab; SDL2: Esc/M toggles it
               │       ├── Focus tracking: releases held keys on FOCUS_LOST
               │       └── Quit: F10 or Ctrl-Q → exits → Go cancel() propagates
               ├── Runner.Run()           [internal/doom/runner.go]

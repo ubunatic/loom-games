@@ -64,3 +64,4 @@
 | 060 | [060-improve-grab-bindings-for-loom-doom-mode-capture.md](060-improve-grab-bindings-for-loom-doom-mode-capture.md) | Improve grab bindings for loom-doom --mode capture | Closed — bindings implemented and unit-tested; live grab not verified |
 | 061 | [061-verify-and-finish-capture-mode-grab-bindings-live-check-sdl2-parity-key-tests.md](061-verify-and-finish-capture-mode-grab-bindings-live-check-sdl2-parity-key-tests.md) | Verify and finish capture-mode grab bindings (live check, SDL2 parity, key tests) | Open |
 | 062 | [062-live-verify-shift-f11-render-mode-cycle-in-the-grabber.md](062-live-verify-shift-f11-render-mode-cycle-in-the-grabber.md) | Live-verify Shift-F11 render mode cycle in the grabber | Open |
+| 063 | [063-refresh-roadmap-priorities-and-shipped-work.md](063-refresh-roadmap-priorities-and-shipped-work.md) | Refresh roadmap priorities and shipped work | Open |

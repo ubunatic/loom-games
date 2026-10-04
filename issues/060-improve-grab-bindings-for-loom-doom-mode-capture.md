@@ -1,6 +1,6 @@
 # 060 — Improve grab bindings for loom-doom --mode capture
 
-**Status**: Open
+**Status**: Closed — bindings implemented and unit-tested; live grab not verified
 **Priority**: P2 (Medium)
 **Severity**: Minor
 **Category**: Feature

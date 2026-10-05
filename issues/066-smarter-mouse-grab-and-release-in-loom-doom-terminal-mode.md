@@ -12,7 +12,7 @@
 
 /goal In `--mode terminal` on Kitty, Foot and Alacritty (the terminals with real key-up, issue
 065), mouse steering is grabbed and released as smoothly as in capture mode: the mouse is taken when
-the player starts playing and given back when they leave, without stray clicks, stuck turning or a
+the player starts playing and given back when they leave, the pointer is hidden while grabbed, without stray clicks, stuck turning or a
 lost terminal; or stop and report when blocked on a terminal limit or an owner decision on bindings.
 
 ## 2. Problem
@@ -34,6 +34,11 @@ does not have.
 - Turning at the window edge: the terminal pointer cannot be re-centred, so edge behaviour needs a
   rule (e.g. keep turning while at the edge).
 - Held keys and buttons are released when the grab ends, as capture mode does on focus loss.
+- **Hide the mouse pointer while grabbed** (owner, 2026-10-05) and show it again on release.
+  Options to probe, all unverified: OSC 22 pointer shape (Kitty and Foot support it; whether a
+  hidden/`none` shape is accepted is unknown), and the terminals' own hide-while-typing settings
+  (Kitty `mouse_hide_wait`, Foot `hide-when-typing`, Alacritty `mouse.hide_when_typing`) as a
+  documented fallback.
 
 ## 4. Verification
 

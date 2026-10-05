@@ -196,21 +196,26 @@ func (v *View) drawSnake(c *loom.Canvas, snap snake.Snapshot) {
 			headStyle := v.style("snake_head")
 			if snake.RenderMode(mode.Name) == snake.RenderModeHalfBlock {
 				mask := grid.MaskAt(head.X, head.Y)
-				maskBit := uint8(2)
-				if headPoint.Y*mode.geometry.LogicalCellHeight%mode.geometry.TerminalPointsHeight != 0 {
-					maskBit = 1
+				if headPoint.Y*mode.geometry.LogicalCellHeight%mode.geometry.TerminalPointsHeight == 0 {
+					glyph = v.spec.Symbols.HalfBlockUpper
+					if mask&2 != 0 {
+						headStyle.BG = v.style("snake_body").FG
+					}
+				} else {
+					glyph = v.spec.Symbols.HalfBlockLower
+					if mask&1 != 0 {
+						headStyle.BG = v.style("snake_body").FG
+					}
 				}
-				if mask&maskBit != 0 {
-					headStyle.BG = v.style("snake_body").FG
+			} else {
+				switch snap.Direction {
+				case snake.DirUp:
+					glyph = v.spec.Symbols.SnakeHeadUp
+				case snake.DirDown:
+					glyph = v.spec.Symbols.SnakeHeadDown
+				case snake.DirLeft:
+					glyph = v.spec.Symbols.SnakeHeadLeft
 				}
-			}
-			switch snap.Direction {
-			case snake.DirUp:
-				glyph = v.spec.Symbols.SnakeHeadUp
-			case snake.DirDown:
-				glyph = v.spec.Symbols.SnakeHeadDown
-			case snake.DirLeft:
-				glyph = v.spec.Symbols.SnakeHeadLeft
 			}
 			c.Write(1+head.X, 2+head.Y, glyph, headStyle)
 		}

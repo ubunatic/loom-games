@@ -140,8 +140,8 @@ ui:
     start_prompt: {fg: 51, bold: true}
     dim_help: {fg: 244, bold: false}
     high_score: {fg: 240, bold: false}
-    snake_head: {fg: 226, bold: true}
-    snake_body: {fg: 46, bold: false}
+    snake_head: {fg: 46, bold: true}
+    snake_body: {fg: 22, bold: false}
     food: {fg: 196, bold: true}
     game_over_border: {fg: 196, bold: false}
     game_over_title: {fg: 196, bold: true}

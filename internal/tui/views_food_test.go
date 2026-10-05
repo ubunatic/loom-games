@@ -101,8 +101,8 @@ func TestDrawSnakeUsesSpecHeadSymbolAndTheme(t *testing.T) {
 	mode := view.renderingMode()
 	cell := snake.CanvasPoint(mode.geometry, engine.Snapshot().Body[0])
 	got := canvas.Get(1+cell.X, 2+cell.Y)
-	if got.Text != "^" {
-		t.Fatalf("head symbol = %q, want configured arrow ^", got.Text)
+	if got.Text != s.Symbols.HalfBlockUpper {
+		t.Fatalf("head symbol = %q, want half-block upper symbol %q", got.Text, s.Symbols.HalfBlockUpper)
 	}
 	if got.Style.FG != view.style("snake_head").FG {
 		t.Fatalf("head foreground = %v, want spec theme %v", got.Style.FG, view.style("snake_head").FG)

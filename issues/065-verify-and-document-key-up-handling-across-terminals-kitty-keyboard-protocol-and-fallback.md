@@ -25,8 +25,9 @@ or stop and report when blocked on a terminal that needs a live owner test.
   (80 ms timer)" without the Kitty case.
 - Pi's Doom plugin gets key releases from Pi's TUI (opts into key-release events); whether that is
   the Kitty protocol underneath is not verified (see the study `docs/studies/2026-10-05-pi-doom-research.md`).
-- Owner guess: real key-up needs the Kitty protocol. Likely true for terminals; VTE-based ones
-  (Tilix, Ptyxis, xfce4-terminal) may not support it.
+- Owner, 2026-10-05: real key-up works only in **Kitty, Foot and Alacritty**; the other tested
+  terminals (Tilix, Ptyxis, xfce4-terminal, CRT) use the 75 ms fallback. Mouse steering in terminal
+  mode still needs a smarter grab and release (issue 066).
 
 ## 3. Approach & Verification
 

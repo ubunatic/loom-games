@@ -67,3 +67,4 @@
 | 063 | [063-refresh-roadmap-priorities-and-shipped-work.md](063-refresh-roadmap-priorities-and-shipped-work.md) | Refresh roadmap priorities and shipped work | Open |
 | 064 | [064-webassembly-mode-for-loom-doom-without-chocolate-doom.md](064-webassembly-mode-for-loom-doom-without-chocolate-doom.md) | WebAssembly mode for loom-doom without Chocolate Doom | Open |
 | 065 | [065-verify-and-document-key-up-handling-across-terminals-kitty-keyboard-protocol-and-fallback.md](065-verify-and-document-key-up-handling-across-terminals-kitty-keyboard-protocol-and-fallback.md) | Verify and document key-up handling across terminals (Kitty keyboard protocol and fallback) | Open |
+| 066 | [066-smarter-mouse-grab-and-release-in-loom-doom-terminal-mode.md](066-smarter-mouse-grab-and-release-in-loom-doom-terminal-mode.md) | Smarter mouse grab and release in loom-doom terminal mode | Open |

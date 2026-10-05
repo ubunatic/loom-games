@@ -1,0 +1,43 @@
+# 066 — Smarter mouse grab and release in loom-doom terminal mode
+
+**Status**: Open
+**Priority**: P2 (Medium)
+**Severity**: Minor
+**Category**: Feature
+**Related**: [065](065-verify-and-document-key-up-handling-across-terminals-kitty-keyboard-protocol-and-fallback.md) (key-up in Kitty, Foot, Alacritty), [035](035-add-hardware-input-capture-mode-loom-doom-mode-capture-for-fine-grained-mouse-and-raw-key-events.md), [060](060-improve-grab-bindings-for-loom-doom-mode-capture.md) (capture-mode grab), [LoomDoom](../docs/LoomDoom.md), `internal/doom/render.go` (mouse tracking), `internal/doom/input.go`
+
+---
+
+## 1. Goal
+
+/goal In `--mode terminal` on Kitty, Foot and Alacritty (the terminals with real key-up, issue
+065), mouse steering is grabbed and released as smoothly as in capture mode: the mouse is taken when
+the player starts playing and given back when they leave, without stray clicks, stuck turning or a
+lost terminal; or stop and report when blocked on a terminal limit or an owner decision on bindings.
+
+## 2. Problem
+
+Owner, 2026-10-05: with real key-up working in Kitty, Foot and Alacritty, terminal mode is close to
+playable without the SDL capture helper, but it "still needs smarter mouse grab/release".
+
+Today terminal mode only toggles SGR mouse tracking with `m` (`render.go`: `?1000h ?1003h ?1006h`).
+The terminal reports absolute cell positions; the desktop pointer stays visible and can leave the
+window. Capture mode (035, 060) solves grab and release with an SDL surface, which terminal mode
+does not have.
+
+## 3. Open Questions / Ideas (verify before building)
+
+- Grab and release triggers: click to grab, a release key (as `Ctrl+G` in capture mode), release on
+  focus loss via focus events (`?1004h`), release when the pointer leaves the window.
+- Finer motion: SGR pixel mode (`?1016h`) where supported; which of the three terminals support it
+  is unverified.
+- Turning at the window edge: the terminal pointer cannot be re-centred, so edge behaviour needs a
+  rule (e.g. keep turning while at the edge).
+- Held keys and buttons are released when the grab ends, as capture mode does on focus loss.
+
+## 4. Verification
+
+- Unit tests for the grab state machine (grab, release on key, focus loss and leave; held input
+  cleared on release).
+- Live check by the owner in Kitty, Foot and Alacritty; record results in
+  [TestedTerminals](../docs/TestedTerminals.md).

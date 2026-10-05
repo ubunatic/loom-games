@@ -38,3 +38,13 @@ or stop and report when blocked on a terminal that needs a live owner test.
 - Add a test that a Kitty release sequence ends the held key, and that without flag 2 the timer path
   is used, if not already covered.
 - Fix the two docs above.
+
+## 4. Progress (2026-10-06)
+
+- Done: per-terminal key-up column in [TestedTerminals](../docs/TestedTerminals.md) (owner report);
+  the stale "terminals report no key-up" statements in TerminalFpsDesign, InputCapture and LoomDoom
+  are corrected; tests already cover both paths (`TestInputTranslationTimingKittyAndModes` in
+  `internal/doom/input_linux_test.go`).
+- Open: a better fallback for terminals without release reports (Tilix, Ptyxis, xfce4-terminal,
+  CRT), e.g. a release timer tuned to the terminal's key-repeat rate, or pointing users to
+  `--mode capture`. Mouse grab in terminal mode moved to issue 066.

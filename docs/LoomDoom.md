@@ -91,7 +91,7 @@ The default mode clears the screen and fills the background when the layout chan
 
 ### Input Ring Buffer (`LOOM_DOOM_INPUT_SHM`)
 * Lock-free atomic ring buffer holding up to 256 `SDL_Event` structs (56 bytes each).
-* Translates terminal stdin escape sequences into SDL scancodes with automatic release timers (80ms key hold window).
+* Translates terminal stdin escape sequences into SDL scancodes with real key-up via the Kitty keyboard protocol where supported, else automatic release timers (75 ms key hold window).
 
 ---
 
@@ -163,7 +163,7 @@ pixels are transparent black; `LOOM_DOOM_CAPTURE_TINT=1` enables a faint premult
 
 Benefits over terminal mode:
 
-- True `SDL_KEYUP` events (no synthetic 80 ms release timer)
+- True `SDL_KEYUP` events in every terminal (terminal mode has them only with the Kitty keyboard protocol: Kitty, Foot, Alacritty)
 - Sub-pixel `SDL_MOUSEMOTION` xrel/yrel deltas
 - OS cursor hidden at compositor level (Wayland `zwp_pointer_constraints` or X11 `XGrabPointer`)
 - No `root` or `/dev/input` group membership required

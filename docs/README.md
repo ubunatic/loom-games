@@ -7,6 +7,7 @@
 | [LoomDoom.md](LoomDoom.md) | loom-doom architecture: SHM frame lifecycle and protocol, renderer and scaling, color modes, hotkeys, HUD, IWADs, game-state limits |
 | [InputCapture.md](InputCapture.md) | `--mode capture`: SDL3 grab surface, input ring ABI, C helper lifecycle, Wayland/X11 notes |
 | [TerminalFpsDesign.md](TerminalFpsDesign.md) | Design for terminal-rendered FPS games: two-surface input model, grab bindings, pitfalls, checklist |
+| [TestedTerminals.md](TestedTerminals.md) | Doom terminal compatibility reported by the owner, incl. which terminals deliver real key-up |
 | [Roadmap.md](Roadmap.md) | Now / Next / Later / Shipped, linked to `issues/` |
 | [design/](design/) | Approved ANSI mockups (`cat` in a 24-bit terminal): loom-doom HUD, Snake screens (v0, v1) |
 | [data/](data/) | ANSI reference captures: Doom hotkeys and render HUD, Snake settings |
@@ -15,10 +16,10 @@
 
 | File | Topic |
 |------|-------|
-| [studies/SnakeV0Challenges.md](studies/SnakeV0Challenges.md) | Snake v0 Implementation Challenges & Retrospective |
 | [studies/2026-10-04-terminal-doom-story.md](studies/2026-10-04-terminal-doom-story.md) | From a Snake prototype to Doom in the terminal |
+| [studies/2026-10-05-pi-doom-research.md](studies/2026-10-05-pi-doom-research.md) | Pi Doom: a WebAssembly game inside a terminal agent |
+| [studies/SnakeV0Challenges.md](studies/SnakeV0Challenges.md) | Snake v0 Implementation Challenges & Retrospective |
 | [studies/google-jules-performance-story.md](studies/google-jules-performance-story.md) | Google Jules performance work across Cati and Loom Games |
-| [TestedTerminals.md](TestedTerminals.md) | Doom terminal compatibility reported and tested by the project owner |
 
 
 ## Shared Practice Docs (managed by harnez, do not edit here)

@@ -2,8 +2,8 @@
 
 `loom-doom --mode capture` replaces the terminal-based SGR/keyboard translator with a
 small visible SDL2 grab surface that captures raw OS-level key and mouse events. This mode
-delivers sub-frame latency, true key-up events (solving the synthetic-release limitation of
-terminal input), and sub-pixel mouse delta accuracy — all without requiring `root`,
+delivers sub-frame latency, true key-up events in every terminal (terminal mode has them only where the Kitty keyboard
+protocol is supported), and sub-pixel mouse delta accuracy — all without requiring `root`,
 `/dev/input` access, or exotic kernel drivers.
 
 ---
@@ -12,7 +12,7 @@ terminal input), and sub-pixel mouse delta accuracy — all without requiring `r
 
 | Concern | Terminal Mode | Capture Mode |
 | :--- | :--- | :--- |
-| Key-up events | Synthetic (80 ms timer) | True SDL `SDL_KEYUP` |
+| Key-up events | Kitty keyboard protocol where supported (Kitty, Foot, Alacritty), else synthetic 75 ms release | True SDL `SDL_KEYUP` |
 | Mouse delta | SGR pixel approximation | `SDL_MOUSEMOTION` xrel/yrel |
 | Cursor visibility | Visible in host terminal | Hidden (grab surface) |
 | Distro requirements | None | SDL2 (already present) |

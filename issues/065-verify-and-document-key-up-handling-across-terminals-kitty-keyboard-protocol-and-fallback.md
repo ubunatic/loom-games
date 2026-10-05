@@ -1,0 +1,39 @@
+# 065 — Verify and document key-up handling across terminals (Kitty keyboard protocol and fallback)
+
+**Status**: Open
+**Priority**: P2 (Medium)
+**Severity**: Minor
+**Category**: Investigation
+**Related**: [020](020-implement-choco-terminal-and-hybrid-input-modes-in-loom-doom.md), [035](035-add-hardware-input-capture-mode-loom-doom-mode-capture-for-fine-grained-mouse-and-raw-key-events.md), [064](064-webassembly-mode-for-loom-doom-without-chocolate-doom.md), [InputCapture](../docs/InputCapture.md), [TerminalFpsDesign](../docs/TerminalFpsDesign.md), [TestedTerminals](../docs/TestedTerminals.md), `internal/doom/input.go`, `internal/doom/session.go`
+
+---
+
+## 1. Goal
+
+/goal Holding a key in terminal mode moves continuously wherever the terminal can report key
+releases; for every tested terminal we know whether real key-up events arrive, and the docs say so;
+or stop and report when blocked on a terminal that needs a live owner test.
+
+## 2. Findings so far (2026-10-05)
+
+- The code already uses the Kitty keyboard protocol: `session.go:96` pushes flags `11`
+  (disambiguate, report event types, all keys as escape codes) and queries them; `input.go` sets
+  `kittyReports` from the reply (flag 2) and handles press/repeat/release. Without it, a key becomes
+  a press plus a synthetic release after about 75–80 ms.
+- The docs disagree with this: [TerminalFpsDesign](../docs/TerminalFpsDesign.md) says "a terminal
+  reports no key-up", [InputCapture](../docs/InputCapture.md) lists terminal key-up as "synthetic
+  (80 ms timer)" without the Kitty case.
+- Pi's Doom plugin gets key releases from Pi's TUI (opts into key-release events); whether that is
+  the Kitty protocol underneath is not verified (see the study `docs/studies/2026-10-05-pi-doom-research.md`).
+- Owner guess: real key-up needs the Kitty protocol. Likely true for terminals; VTE-based ones
+  (Tilix, Ptyxis, xfce4-terminal) may not support it.
+
+## 3. Approach & Verification
+
+- Per terminal in [TestedTerminals](../docs/TestedTerminals.md): does the `CSI ? u` query get an
+  answer with flag 2, and do release events arrive? Record a yes/no column there.
+- Where releases are missing, evaluate fallbacks: tuned synthetic release using key-repeat timing,
+  or pointing users to `--mode capture` (real SDL key-up).
+- Add a test that a Kitty release sequence ends the held key, and that without flag 2 the timer path
+  is used, if not already covered.
+- Fix the two docs above.

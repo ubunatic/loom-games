@@ -65,3 +65,5 @@
 | 061 | [061-verify-and-finish-capture-mode-grab-bindings-live-check-sdl2-parity-key-tests.md](061-verify-and-finish-capture-mode-grab-bindings-live-check-sdl2-parity-key-tests.md) | Verify and finish capture-mode grab bindings (live check, SDL2 parity, key tests) | Open |
 | 062 | [062-live-verify-shift-f11-render-mode-cycle-in-the-grabber.md](062-live-verify-shift-f11-render-mode-cycle-in-the-grabber.md) | Live-verify Shift-F11 render mode cycle in the grabber | Open |
 | 063 | [063-refresh-roadmap-priorities-and-shipped-work.md](063-refresh-roadmap-priorities-and-shipped-work.md) | Refresh roadmap priorities and shipped work | Open |
+| 064 | [064-webassembly-mode-for-loom-doom-without-chocolate-doom.md](064-webassembly-mode-for-loom-doom-without-chocolate-doom.md) | WebAssembly mode for loom-doom without Chocolate Doom | Open |
+| 065 | [065-verify-and-document-key-up-handling-across-terminals-kitty-keyboard-protocol-and-fallback.md](065-verify-and-document-key-up-handling-across-terminals-kitty-keyboard-protocol-and-fallback.md) | Verify and document key-up handling across terminals (Kitty keyboard protocol and fallback) | Open |

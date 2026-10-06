@@ -1,6 +1,6 @@
 # 066 — Smarter mouse grab and release in loom-doom terminal mode
 
-**Status**: In Progress — awaiting owner live checks in Kitty, Foot and Alacritty
+**Status**: In Progress — terminal input-mode fix needs owner recheck in Kitty, Foot and Alacritty
 **Priority**: P2 (Medium)
 **Severity**: Minor
 **Category**: Feature
@@ -35,10 +35,10 @@ does not have.
   rule (e.g. keep turning while at the edge).
 - Held keys and buttons are released when the grab ends, as capture mode does on focus loss.
 - **Hide the mouse pointer while grabbed** (owner, 2026-10-05) and show it again on release.
-  Options to probe, all unverified: OSC 22 pointer shape (Kitty and Foot support it; whether a
-  hidden/`none` shape is accepted is unknown), and the terminals' own hide-while-typing settings
-  (Kitty `mouse_hide_wait`, Foot `hide-when-typing`, Alacritty `mouse.hide_when_typing`) as a
-  documented fallback.
+  Kitty and Foot support OSC 22 pointer shapes, but the documented standard shapes do not
+  include a hidden/`none` cursor. Do not send an unsupported shape value. Kitty's
+  `mouse_hide_wait`, Foot's `hide-when-typing`, and Alacritty's `mouse.hide_when_typing` are
+  terminal settings for typing behavior, not verified mouse-only grab controls.
 
 ## 4. Verification
 
@@ -58,3 +58,14 @@ does not have.
 - Pointer hiding and automatic release on leave remain unsupported: the terminal input protocol
   has no pointer-hide/confinement control or reliable pointer-leave event. Live owner checks in
   Kitty, Foot and Alacritty remain open.
+- Owner live checks on 2026-10-06 (terminal versions unavailable): Foot and Kitty both failed
+  click-to-grab; `m` successfully grabbed; `Ctrl+G` released but a second press did not regrab;
+  the pointer remained visible. Alacritty mouse behavior remains unchecked. See
+  [TestedTerminals](../docs/TestedTerminals.md).
+- The live findings traced to renderer conditions comparing input mode against the glyph-mode
+  field. Keep glyph mode and input mode separate; make `Ctrl+G` toggle while `Esc` and focus loss
+  remain release-only.
+- Remaining owner checks after this fix: repeat click-to-grab, `m` on/off, and two-way `Ctrl+G`
+  toggling in Foot, Kitty and Alacritty; confirm the initiating click is consumed, focus loss
+  releases held input, and record pointer visibility. No pointer-hide escape is sent because a
+  supported hidden shape has not been established.

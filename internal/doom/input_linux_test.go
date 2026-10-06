@@ -314,6 +314,33 @@ func TestTerminalClickToGrabConsumesInitiatingPress(t *testing.T) {
 	}
 }
 
+func TestTerminalCtrlGtogglesMouseGrab(t *testing.T) {
+	var shortcuts []int
+	p := inputTranslator{mode: "terminal", clickToGrab: true, emit: func(sdlEvent) error { return nil }}
+	p.shortcut = func(key int) error {
+		shortcuts = append(shortcuts, key)
+		if keyHasBinding("mouse_toggle", key) {
+			return p.toggleMouse()
+		}
+		return nil
+	}
+	if err := p.sequence("\x1b[103;5u", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if !p.mouse || p.clickToGrab {
+		t.Fatalf("Ctrl+G while released: mouse=%v clickToGrab=%v, want grabbed", p.mouse, p.clickToGrab)
+	}
+	if err := p.sequence("\x1b[103;5u", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if p.mouse || !p.clickToGrab {
+		t.Fatalf("Ctrl+G while grabbed: mouse=%v clickToGrab=%v, want released", p.mouse, p.clickToGrab)
+	}
+	if len(shortcuts) != 2 || shortcuts[0] != int('m') || shortcuts[1] != int('m') {
+		t.Fatalf("Ctrl+G shortcuts = %v, want two mouse toggles", shortcuts)
+	}
+}
+
 func TestTerminalReleasedMouseTrackingRetainsButtonsOnly(t *testing.T) {
 	got := terminalMouseTracking(false)
 	for _, want := range []string{"\x1b[?1003l", "\x1b[?1000h", "\x1b[?1006h", "\x1b[?1004h"} {

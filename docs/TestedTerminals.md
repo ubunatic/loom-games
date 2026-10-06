@@ -23,3 +23,21 @@ for true key-up and continuous holds.
 This compatibility report does not mean every terminal is supported. Doom game
 data is not included; use a legally obtained IWAD. Chocolate Doom is GPL
 licensed.
+
+## Issue #066 terminal mouse spot checks
+
+Owner-reported on 2026-10-06; terminal versions were unavailable.
+
+| Terminal | Click to grab | `m` toggle | `Ctrl+G` | Pointer while grabbed |
+|---|---|---|---|---|
+| Foot | Did not grab | Grabbed | Released; second press did not regrab | Visible |
+| Kitty | Did not grab | Grabbed | Released; second press did not regrab | Visible |
+| Alacritty | Not checked | Not checked | Not checked | Not checked |
+
+These checks exposed a renderer bug: glyph mode was used where input mode should be
+checked. Pointer hiding remains unverified and is not claimed. [Kitty's OSC 22 pointer
+shape list](https://sw.kovidgoyal.net/kitty/pointer-shapes/) and [Foot's supported
+OSCs](https://github.com/DanteAlighierin/foot) do not establish a hidden cursor shape;
+no unsupported shape value is sent. Their hide-while-typing settings, and [Alacritty's
+equivalent](https://alacritty.org/config-alacritty.html), are not evidence that the
+pointer can be hidden during mouse-only play.

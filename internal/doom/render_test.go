@@ -40,6 +40,20 @@ func TestRenderRowsTrueColorAndFit(t *testing.T) {
 	}
 }
 
+func TestRendererMouseTrackingUsesInputMode(t *testing.T) {
+	r := Renderer{Mode: RenderSix, InputMode: "terminal"}
+	if got, want := r.mouseTracking(false), terminalMouseTracking(false); got != want {
+		t.Fatalf("released terminal tracking = %q, want %q", got, want)
+	}
+	if got, want := r.mouseTracking(true), terminalMouseTracking(true); got != want {
+		t.Fatalf("grabbed terminal tracking = %q, want %q", got, want)
+	}
+	other := Renderer{Mode: RenderSix, InputMode: "capture"}
+	if got, want := other.mouseTracking(false), mouseTracking(false); got != want {
+		t.Fatalf("capture tracking = %q, want %q", got, want)
+	}
+}
+
 func TestHotkeyModeCycleAndInfoToggle(t *testing.T) {
 	for _, keys := range []string{"rrriix", "RRRIIZ"} {
 		s := renderState{mode: RenderHalf}

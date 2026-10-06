@@ -185,6 +185,12 @@ func readKeys(ctx context.Context, fd int, keys chan<- int, cancel context.Cance
 			}
 			continue
 		}
+		if translator != nil && translator.mode == "terminal" && key == 7 && doomSpec.HasBinding("grab_release", "Ctrl+G") {
+			if err := translator.toggleMouseGrab(); err != nil {
+				return err
+			}
+			continue
+		}
 		if translator != nil && key != 0x1b {
 			if keyHasBinding("mouse_toggle", int(key)) {
 				if err := translator.shortcut(int(key)); err != nil {
@@ -371,7 +377,7 @@ func (p *inputTranslator) key(code, action, mods int, kitty bool, now time.Time)
 		return nil
 	}
 	if p.mode == "terminal" && action == 1 && code == 'g' && mods&4 != 0 && doomSpec.HasBinding("grab_release", "Ctrl+G") {
-		return p.releaseInput()
+		return p.toggleMouseGrab()
 	}
 	scan, sym := keyMapping(code)
 	if scan == 0 {
@@ -640,7 +646,7 @@ func (p *inputTranslator) sequence(seq string, now time.Time) error {
 			}
 		}
 		if action == 1 && code == 'g' && mods&4 != 0 && doomSpec.HasBinding("grab_release", "Ctrl+G") && p.mode == "terminal" {
-			return p.releaseInput()
+			return p.toggleMouseGrab()
 		}
 		if code == 57373 || code == 99 && mods&4 != 0 {
 			if action != 3 && p.shortcut != nil {
@@ -732,4 +738,22 @@ func (p *inputTranslator) releaseInput() error {
 	p.mouse = false
 	p.clickToGrab = true
 	return nil
+}
+
+func (p *inputTranslator) toggleMouseGrab() error {
+	if p.mouse {
+		return p.releaseInput()
+	}
+	if p.shortcut == nil {
+		return nil
+	}
+	bindings := doomSpec.Controls.Actions["mouse_toggle"]
+	if len(bindings) == 0 {
+		return nil
+	}
+	binding := []rune(bindings[0])
+	if len(binding) == 0 {
+		return nil
+	}
+	return p.shortcut(int(binding[0]))
 }

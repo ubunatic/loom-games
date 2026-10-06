@@ -107,8 +107,10 @@ func paletteRGB(r, g, b byte, mode ColorMode, x, y int) (byte, byte, byte) {
 type Renderer struct {
 	Out *os.File
 	// In supplies session hotkeys; nil uses terminal stdin.
-	In        *os.File
-	Mode      RenderMode
+	In   *os.File
+	Mode RenderMode
+	// InputMode selects terminal protocol behavior independently of glyph rendering.
+	InputMode string
 	Color     ColorMode
 	Scale     ScaleMode
 	ClearMode string
@@ -401,7 +403,7 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 		if _, err := io.WriteString(r.Out, "\x1b[?1000h\x1b[?1006h"); err != nil {
 			return err
 		}
-	} else if state.mode == "terminal" && r.input != nil {
+	} else if r.InputMode == "terminal" && r.input != nil {
 		// Click reports stay in SGR format while all-motion reporting is released.
 		if _, err := io.WriteString(r.Out, terminalMouseTracking(false)); err != nil {
 			return err
@@ -430,10 +432,7 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 			}
 			state.handleKey(key)
 			if (key == 'm' || key == 'M' || key == grabKey) && !(state.capture != nil && state.capture.regrabEnabled()) {
-				tracking := mouseTracking(state.mouse)
-				if state.mode == "terminal" {
-					tracking = terminalMouseTracking(state.mouse)
-				}
+				tracking := r.mouseTracking(state.mouse)
 				if _, err := io.WriteString(r.Out, tracking); err != nil {
 					return err
 				}
@@ -727,6 +726,13 @@ func mouseTracking(enabled bool) string {
 		return "\x1b[?1000h\x1b[?1003h\x1b[?1006h\x1b[?1004h"
 	}
 	return "\x1b[?1000l\x1b[?1003l\x1b[?1006l\x1b[?1004l"
+}
+
+func (r Renderer) mouseTracking(enabled bool) string {
+	if r.InputMode == "terminal" {
+		return terminalMouseTracking(enabled)
+	}
+	return mouseTracking(enabled)
 }
 
 func terminalMouseTracking(enabled bool) string {

@@ -29,6 +29,7 @@ func RunSession(ctx context.Context, runner Runner, renderer Renderer, fps int) 
 	if !doomSpec.Runtime.Mode.HasChoice(mode) {
 		return fmt.Errorf("invalid Doom input mode %q", mode)
 	}
+	renderer.InputMode = mode
 	// Chocolate Doom's simulation clock normally advances at 35 tics per
 	// second. The preload shim scales SDL_GetTicks so the engine and renderer
 	// can run at the requested rate.

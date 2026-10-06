@@ -74,3 +74,5 @@ does not have.
   toggling in Foot, Kitty and Alacritty; confirm the initiating click is consumed, focus loss
   releases held input, retest the OSC 22 default pointer shape, and record pointer visibility. No
   pointer-hide escape is sent because the documented shape list has no hidden shape.
+- See the [Terminal Input Sprint study](../docs/studies/2026-10-06-terminal-input-sprint.md)
+  for the root causes, architecture changes, and workflow learnings.

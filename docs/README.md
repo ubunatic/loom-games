@@ -18,6 +18,7 @@
 |------|-------|
 | [studies/2026-10-04-terminal-doom-story.md](studies/2026-10-04-terminal-doom-story.md) | From a Snake prototype to Doom in the terminal |
 | [studies/2026-10-05-pi-doom-research.md](studies/2026-10-05-pi-doom-research.md) | Pi Doom: a WebAssembly game inside a terminal agent |
+| [studies/2026-10-06-terminal-input-sprint.md](studies/2026-10-06-terminal-input-sprint.md) | Terminal key release and mouse-grab fixes, their architecture, and live-verification lessons |
 | [studies/SnakeV0Challenges.md](studies/SnakeV0Challenges.md) | Snake v0 Implementation Challenges & Retrospective |
 | [studies/google-jules-performance-story.md](studies/google-jules-performance-story.md) | Google Jules performance work across Cati and Loom Games |
 

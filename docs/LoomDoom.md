@@ -40,6 +40,11 @@
 * **`internal/doom/input.go`**: Raw terminal keyboard and SGR mouse event translator that converts terminal stdin into SDL2 keyboard and mouse motion/button events.
 * **`internal/doom/shm.go`**: Reader for the atomic shared memory frame protocol.
 
+The renderer's glyph mode (`Renderer.Mode`: half, quad, or six) and input protocol
+(`Renderer.InputMode`: terminal, capture, or choco) are separate settings. Terminal mouse
+tracking and pointer-shape behavior must branch on the input mode; conflating these fields
+silently skips terminal-only setup while glyph rendering continues to work.
+
 The rendered frame includes a compact HUD: **F12** cycles no HUD → simple HUD → full HUD → no HUD;
 **Shift-F12** hides it immediately. **F11** switches between full-incremental, full, and incremental row rendering modes. The simple HUD reports grab state,
 FPS and frame time, recent frame times, input rates, measurable event-to-terminal latency,
@@ -157,9 +162,9 @@ keys and mouse buttons; focus return does not recapture automatically. The termi
 protocol reports cell positions and button events, but provides no pointer confinement,
 visibility control, or reliable pointer-leave event. Terminal mode pushes the documented OSC 22
 `default` pointer shape during a grab and pops it on release where supported; this requests the
-normal pointer shape but does not hide the pointer. The documented shape list has no hidden value. Hiding the
-desktop pointer and releasing on leave therefore require terminal-specific support and live
-validation; terminal mode does not claim either behavior.
+normal pointer shape but does not hide the pointer. The documented shape list has no hidden value.
+Hiding the desktop pointer and releasing on leave therefore require terminal-specific support and
+live validation; terminal mode does not claim either behavior.
 
 ---
 

@@ -1,6 +1,6 @@
 # 068 — Discover and support Loom Doom capture mode in containers
 
-**Status**: Open
+**Status**: Closed — Container capture not pursued; image retained for install and headless-frame smoke checks
 **Priority**: P2 (Medium)
 **Severity**: Moderate
 **Category**: Architecture
@@ -15,27 +15,27 @@ mouse input while running in the container.
 
 ## 2. Technical Specification / Findings
 Capture mode starts the embedded `doom-capture` helper, which prefers SDL3 and falls back
-to SDL2. The current image supplies SDL2. The helper needs a host display connection; on
-this Wayland host, `/run/user/1000/wayland-0` exists. The existing design uses compositor
-input capture rather than `/dev/input`, but container access to the display socket,
-surface focus, and relative mouse behavior have not been tested. Docker Desktop's Linux
-VM adds a separate host-display forwarding question.
+to SDL2. The current image supplies SDL2, but the helper needs an SDL video backend as well
+as a host display connection. The existing design uses compositor input capture rather
+than `/dev/input`. This host has `/run/user/1000/wayland-0`; bounded Wayland and X11 probes
+reached SDL initialization but failed because the corresponding video drivers were
+unavailable. They did not reach surface focus or relative mouse verification. Podman on
+macOS and Windows runs its Linux containers in a VM.
 
 Bounded probes on the current Linux Wayland host mounted the Wayland socket and then the
 X11 socket plus Xauthority file into the image. In both cases the embedded helper selected
 its SDL2 fallback but `SDL_Init` failed with `wayland not available` or `x11 not available`,
 respectively. This image's SDL2 runtime therefore has no usable video backend; socket
 mounts alone are insufficient. Both probes used container `timeout` plus Podman's `--rm`,
-and left no probe container or child process behind. The next discovery step is to identify
-the SDL2 runtime/build configuration needed for Wayland and X11, then repeat the bounded
-probe before documenting host-specific run commands.
+and left no probe container or child process behind. Research in
+[the container/native capture report](../docs/studies/2026-10-06-container-and-native-capture-research.md)
+found no reusable SDL recipe in `../conreel` or `../wayreel`. Podman on macOS and Windows
+runs Linux containers in a VM; a streamed VNC/noVNC desktop is a separate desktop session,
+not a native host window/input path.
 
 ## 3. Implementation & Verification Plan
-/goal Discover the supported display-socket and runtime setup for container capture mode,
-then enable and verify capture on supported hosts or stop and report when host display
-access or safe live verification is unavailable.
-
-Probe Linux Wayland and X11 access first, record required mounts and environment, and
-assess Docker Desktop on macOS/Windows separately. Verify the host-visible surface,
-focus/grab state, key transitions, relative mouse events, and reliable process cleanup.
-Document supported configurations and limitations.
+Decision: keep this image limited to published installation, IWAD download, and
+headless-frame smoke checks. Do not build a generic Podman desktop runner. Native,
+cross-platform input capture without a visible window is tracked in
+[issue 069](069-native-cross-platform-mouse-and-keyboard-capture-for-loom-doom.md), with
+platform canaries and eventual extraction into Loom Grab.

@@ -1,6 +1,6 @@
 # 067 — Add modern movement bindings to Doom in the container
 
-**Status**: Open
+**Status**: Closed — Superseded by container scope; interactive movement bindings are not a container goal
 **Priority**: P2 (Medium)
 **Severity**: Minor
 **Category**: Feature

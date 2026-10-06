@@ -6,6 +6,7 @@ title_lead: loom-games
 title_main: Doom in any Terminal
 lead: loom-doom renders live Chocolate Doom frames as ANSI colors and Unicode glyphs, with half-block,
   quad, or sextant modes.
+go_package: true
 sections:
 - id: why
   tag: Why loom-games

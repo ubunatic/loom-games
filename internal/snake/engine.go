@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"loom-games/internal/spec"
+	"ubunatic.com/loom-games/internal/spec"
 )
 
 // Engine manages the pure state machine and physics for the Snake game.

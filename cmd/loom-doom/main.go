@@ -11,8 +11,8 @@ import (
 	"syscall"
 
 	"github.com/spf13/cobra"
-	"loom-games/internal/doom"
-	"loom-games/internal/spec"
+	"ubunatic.com/loom-games/internal/doom"
+	"ubunatic.com/loom-games/internal/spec"
 )
 
 func main() {

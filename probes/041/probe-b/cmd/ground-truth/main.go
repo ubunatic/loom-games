@@ -13,9 +13,9 @@ import (
 	"syscall"
 	"time"
 
-	"loom-games/internal/doom"
-	probea "loom-games/probes/041/probe-a"
-	probeb "loom-games/probes/041/probe-b"
+	"ubunatic.com/loom-games/internal/doom"
+	probea "ubunatic.com/loom-games/probes/041/probe-a"
+	probeb "ubunatic.com/loom-games/probes/041/probe-b"
 )
 
 const statePath = "/dev/shm/loom_doom_state_041"

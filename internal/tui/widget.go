@@ -4,10 +4,10 @@ import (
 	"strings"
 	"time"
 
-	"loom-games/internal/snake"
-	"loom-games/internal/spec"
-	"loom-games/internal/storage"
 	"ubunatic.com/loom"
+	"ubunatic.com/loom-games/internal/snake"
+	"ubunatic.com/loom-games/internal/spec"
+	"ubunatic.com/loom-games/internal/storage"
 )
 
 // GameWidget implements loom.Widget and loom.Ticker to host the Snake game.

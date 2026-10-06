@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"loom-games/internal/spec"
+	"ubunatic.com/loom-games/internal/spec"
 )
 
 func TestResolveIWAD(t *testing.T) {

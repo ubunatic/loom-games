@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"os"
 
-	"loom-games/probes/041/probe-b"
+	"ubunatic.com/loom-games/probes/041/probe-b"
 )
 
 func main() {

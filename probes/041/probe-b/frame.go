@@ -6,7 +6,7 @@ import (
 	"image/png"
 	"os"
 
-	"loom-games/internal/doom"
+	"ubunatic.com/loom-games/internal/doom"
 )
 
 // CopyCurrentFrame writes one currently published 320x200 RGBA frame as PNG.

@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"loom-games/internal/spec"
+	"ubunatic.com/loom-games/internal/spec"
 )
 
 // ResolveIWAD resolves paths directly and known names through standard IWAD directories.

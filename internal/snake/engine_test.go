@@ -4,8 +4,8 @@ import (
 	"math/rand"
 	"testing"
 
-	"loom-games/internal/snake"
-	"loom-games/internal/spec"
+	"ubunatic.com/loom-games/internal/snake"
+	"ubunatic.com/loom-games/internal/spec"
 )
 
 func newTestEngine() (*snake.Engine, spec.SnakeSpec) {

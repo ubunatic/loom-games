@@ -1,8 +1,8 @@
 package tui
 
 import (
-	"loom-games/internal/snake"
 	"ubunatic.com/loom"
+	"ubunatic.com/loom-games/internal/snake"
 )
 
 const (

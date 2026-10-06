@@ -3,7 +3,7 @@ package snake_test
 import (
 	"testing"
 
-	"loom-games/internal/snake"
+	"ubunatic.com/loom-games/internal/snake"
 )
 
 func TestEffectiveGridSizeFitsConfiguredAndRenderedViewport(t *testing.T) {

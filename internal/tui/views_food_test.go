@@ -3,9 +3,9 @@ package tui
 import (
 	"testing"
 
-	"loom-games/internal/snake"
-	"loom-games/internal/spec"
 	"ubunatic.com/loom"
+	"ubunatic.com/loom-games/internal/snake"
+	"ubunatic.com/loom-games/internal/spec"
 )
 
 func TestFoodUsesActiveRendererGeometry(t *testing.T) {

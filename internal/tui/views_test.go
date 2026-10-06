@@ -4,10 +4,10 @@ import (
 	"strings"
 	"testing"
 
-	"loom-games/internal/snake"
-	"loom-games/internal/spec"
-	"loom-games/internal/tui"
 	"ubunatic.com/loom"
+	"ubunatic.com/loom-games/internal/snake"
+	"ubunatic.com/loom-games/internal/spec"
+	"ubunatic.com/loom-games/internal/tui"
 )
 
 func TestViewsRendering(t *testing.T) {

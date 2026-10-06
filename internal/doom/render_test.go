@@ -17,7 +17,7 @@ import (
 	"unicode/utf8"
 	"unsafe"
 
-	"loom-games/internal/spec"
+	"ubunatic.com/loom-games/internal/spec"
 )
 
 func TestRenderRowsTrueColorAndFit(t *testing.T) {

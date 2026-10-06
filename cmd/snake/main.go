@@ -8,10 +8,10 @@ import (
 	"github.com/spf13/cobra"
 	"ubunatic.com/loom"
 
-	"loom-games/internal/snake"
-	"loom-games/internal/spec"
-	"loom-games/internal/storage"
-	"loom-games/internal/tui"
+	"ubunatic.com/loom-games/internal/snake"
+	"ubunatic.com/loom-games/internal/spec"
+	"ubunatic.com/loom-games/internal/storage"
+	"ubunatic.com/loom-games/internal/tui"
 )
 
 func main() {

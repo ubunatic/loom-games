@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"loom-games/internal/storage"
+	"ubunatic.com/loom-games/internal/storage"
 )
 
 func TestStorageSaveAndLoad(t *testing.T) {

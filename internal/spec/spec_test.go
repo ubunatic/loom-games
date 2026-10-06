@@ -3,8 +3,8 @@ package spec_test
 import (
 	"testing"
 
-	"loom-games/internal/snake"
-	"loom-games/internal/spec"
+	"ubunatic.com/loom-games/internal/snake"
+	"ubunatic.com/loom-games/internal/spec"
 )
 
 func TestLoadSnakeSpec(t *testing.T) {

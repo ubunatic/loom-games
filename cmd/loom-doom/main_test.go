@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/spf13/cobra"
-	"loom-games/internal/spec"
+	"ubunatic.com/loom-games/internal/spec"
 )
 
 func TestHelpAndFlagValidation(t *testing.T) {

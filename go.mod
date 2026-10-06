@@ -1,4 +1,4 @@
-module loom-games
+module ubunatic.com/loom-games
 
 go 1.26.0
 

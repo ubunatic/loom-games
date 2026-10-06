@@ -18,12 +18,12 @@ import (
 
 	"golang.org/x/sys/unix"
 	"golang.org/x/term"
-	"loom-games/internal/spec"
 	"ubunatic.com/cati/v1/core"
 	"ubunatic.com/cati/v1/halfblock"
 	"ubunatic.com/cati/v1/quadblock"
 	"ubunatic.com/cati/v1/sextant"
 	"ubunatic.com/loom"
+	"ubunatic.com/loom-games/internal/spec"
 )
 
 // RenderMode selects how source pixels are grouped into a terminal cell.

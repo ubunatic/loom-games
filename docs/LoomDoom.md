@@ -230,6 +230,10 @@ Pitfalls:
   `5b2e249b9c5133ec987b3ea77596381dc0d6bc1d`, 4196020 bytes).
 - Freedoom comes from the Fedora `freedoom` packages and has no fetch metadata; `wad fetch freedoom1` errors.
 
+The container install flow uses `loom-doom wad fetch doom1` to populate its user data
+directory during image build; see [ContainerInstall.md](ContainerInstall.md) for the engine
+runtime requirements and the tested frame-capture setup.
+
 ### Reading game state (041)
 The Fedora `chocolate-doom` binary is stripped and exports no data symbols, so the LD_PRELOAD shim cannot read
 `gamestate`, `menuactive` or `players[]` by name. Game state and HUD values need either an own Doom build with a

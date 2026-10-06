@@ -5,6 +5,7 @@
 | Doc | What it covers |
 |---|---|
 | [LoomDoom.md](LoomDoom.md) | loom-doom architecture: SHM frame lifecycle and protocol, renderer and scaling, color modes, hotkeys, HUD, IWADs, game-state limits |
+| [ContainerInstall.md](ContainerInstall.md) | Published `go install` image, Loom Doom IWAD download, runtime requirements, live-frame check, and Podman cleanup |
 | [InputCapture.md](InputCapture.md) | `--mode capture`: SDL3 grab surface, input ring ABI, C helper lifecycle, Wayland/X11 notes |
 | [TerminalFpsDesign.md](TerminalFpsDesign.md) | Design for terminal-rendered FPS games: two-surface input model, grab bindings, pitfalls, checklist |
 | [TestedTerminals.md](TestedTerminals.md) | Doom terminal compatibility reported by the owner, incl. which terminals deliver real key-up |

@@ -1,8 +1,9 @@
 FROM golang:1.26-bookworm AS build
 
-ARG LOOM_GAMES_REF=main
+ARG LOOM_GAMES_REF=v0.1.4
+ARG GONOSUMDB=ubunatic.com/loom-games
 
-RUN GOWORK=off go install \
+RUN GONOSUMDB="$GONOSUMDB" GOWORK=off go install \
         "ubunatic.com/loom-games/cmd/snake@${LOOM_GAMES_REF}" \
         "ubunatic.com/loom-games/cmd/loom-doom@${LOOM_GAMES_REF}" \
     && install -D -m 0755 /go/bin/snake /out/snake \

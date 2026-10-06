@@ -70,3 +70,4 @@
 | 066 | [066-smarter-mouse-grab-and-release-in-loom-doom-terminal-mode.md](066-smarter-mouse-grab-and-release-in-loom-doom-terminal-mode.md) | Smarter mouse grab and release in loom-doom terminal mode | In Progress — terminal input-mode fix needs owner recheck in Kitty, Foot and Alacritty |
 | 067 | [067-add-modern-movement-bindings-to-doom-in-the-container.md](067-add-modern-movement-bindings-to-doom-in-the-container.md) | Add modern movement bindings to Doom in the container | Open |
 | 068 | [068-discover-and-support-loom-doom-capture-mode-in-containers.md](068-discover-and-support-loom-doom-capture-mode-in-containers.md) | Discover and support Loom Doom capture mode in containers | Open |
+| 069 | [069-native-cross-platform-mouse-and-keyboard-capture-for-loom-doom.md](069-native-cross-platform-mouse-and-keyboard-capture-for-loom-doom.md) | Native cross-platform mouse and keyboard capture for Loom Doom | Open |

@@ -132,7 +132,7 @@ func (s *terminalPointerShape) transition(inputMode string, grabbed bool) string
 	}
 	if grabbed {
 		s.pushed = true
-		return "\x1b]22;>grabbing\x1b\\"
+		return "\x1b]22;>default\x1b\\"
 	}
 	s.pushed = false
 	return "\x1b]22;<\x1b\\"

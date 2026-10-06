@@ -55,7 +55,7 @@ func TestRendererMouseTrackingUsesInputMode(t *testing.T) {
 }
 
 func TestTerminalPointerShapeGrabReleaseBalance(t *testing.T) {
-	const push = "\x1b]22;>grabbing\x1b\\"
+	const push = "\x1b]22;>default\x1b\\"
 	const pop = "\x1b]22;<\x1b\\"
 	var shape terminalPointerShape
 	if got := shape.transition("terminal", true); got != push {

@@ -35,7 +35,7 @@ Owner-reported on 2026-10-06; terminal versions were unavailable.
 | Alacritty | Not checked | Not checked | Not checked | Not checked |
 
 These checks exposed a renderer bug: glyph mode was used where input mode should be
-checked. Terminal grabs now request the documented OSC 22 `grabbing` pointer shape and
+checked. Terminal grabs now request the documented OSC 22 `default` pointer shape and
 pop it on release, focus loss, or shutdown, restoring the prior shape on terminals that
 support OSC 22. The owner should retest pointer shape behavior in each terminal. The
 pointer may remain visible: the documented shape list has no hidden shape, and no

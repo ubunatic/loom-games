@@ -259,3 +259,22 @@ The following alternatives were evaluated and ruled out during the design phase:
   cursor hidden at compositor level; clean release via hotkey.
 - **Cons**: visible window in `wmctrl -l` (but invisible to user); requires a display
   connection (cannot run in SSH-only headless).
+
+## 10. Platform Scope and Container Findings
+
+The capture path is verified on Linux Wayland and X11 hosts. This does not establish
+native, windowless capture on macOS or Windows. The SDL2 fallback creates a small focusable
+surface; SDL3's transparent display-bounds surface still needs per-platform verification
+for permissions, focus, keyboard events, relative motion, and teardown.
+
+The install-test container remains for published `go install`, IWAD download, and
+headless-frame smoke checks. Bounded Wayland and X11 container probes failed in SDL
+initialization because the image had no usable SDL2 video backend. Podman on macOS and
+Windows runs Linux containers in a VM, so socket forwarding is not a portable way to
+attach an SDL Linux window to the native host desktop. See
+[`ContainerInstall.md`](ContainerInstall.md) and [the container/native capture research](studies/2026-10-06-container-and-native-capture-research.md).
+
+Cross-platform native input capture without a visible capture surface is tracked in
+[issue 069](../issues/069-native-cross-platform-mouse-and-keyboard-capture-for-loom-doom.md).
+Use platform canaries before selecting native APIs, then move the stable reusable capture
+backends into Loom Grab. The container-capture investigation is closed in [issue 068](../issues/068-discover-and-support-loom-doom-capture-mode-in-containers.md).

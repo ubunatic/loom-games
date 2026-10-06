@@ -43,6 +43,13 @@ The image was run with `--mode terminal --wad doom1`. The sequence counter advan
 308 to 716 while the container remained running, confirming that the engine loaded the
 IWAD and the shim published live frames.
 
+A bounded rerun on 2026-10-06 read a frame sequence of 200 after three seconds. A host-side
+pseudo-terminal was required for Loom Doom's terminal renderer; the Doom engine itself
+still ran with SDL's dummy video driver and no host display. The container is an install
+and headless-frame smoke fixture, not a cross-platform desktop runner. See
+[`studies/2026-10-06-container-and-native-capture-research.md`](studies/2026-10-06-container-and-native-capture-research.md)
+for the platform findings and capture direction.
+
 ## Container process hygiene
 
 `--rm` only removes a container after its process exits. It does not stop a still-running

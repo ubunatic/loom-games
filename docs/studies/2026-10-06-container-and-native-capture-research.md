@@ -34,7 +34,9 @@ and read the shared framebuffer sequence counter from `/dev/shm/loom_doom_shm` w
 was running. The measured counter was **200**, confirming that Chocolate Doom published
 frames. The engine's SDL display remains headless; the pseudo-terminal is needed for the
 terminal output path. A run without a pseudo-terminal produced terminal control bytes but
-did not establish that the game rendered frames.
+did not establish that the game rendered frames. In retrospect, the probe should have
+started with a dedicated pseudo-terminal and checked the shared frame counter; terminal
+escape output alone is not evidence that frames are being published.
 
 The probe used a named Podman container with `--rm`, a six-second in-container timeout as
 a guard, and a cleanup trap for the Doom process. The container was removed afterward.
@@ -89,6 +91,7 @@ the supported behavior and permission requirements to applications.
 - [Loom Doom container installation and live-frame verification](ContainerInstall.md)
 - [Loom Doom input capture architecture](InputCapture.md)
 - [Issue 068: container capture discovery](../issues/068-discover-and-support-loom-doom-capture-mode-in-containers.md)
+- [Issue 069: native cross-platform input capture](../issues/069-native-cross-platform-mouse-and-keyboard-capture-for-loom-doom.md)
 - [Podman Desktop: creating a Podman machine](https://podman-desktop.io/docs/podman/creating-a-podman-machine)
 - [Podman: `podman machine`](https://docs.podman.io/en/stable/markdown/podman-machine.1.html)
 - [SDL3 Wayland notes](https://wiki.libsdl.org/SDL3/README-wayland)

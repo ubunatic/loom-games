@@ -120,6 +120,32 @@ type Renderer struct {
 	input     *inputQueue
 }
 
+// terminalPointerShape tracks the one OSC 22 shape pushed for a terminal grab.
+// Push/pop preserves the user's configured pointer shape when supported.
+type terminalPointerShape struct {
+	pushed bool
+}
+
+func (s *terminalPointerShape) transition(inputMode string, grabbed bool) string {
+	if inputMode != "terminal" || grabbed == s.pushed {
+		return ""
+	}
+	if grabbed {
+		s.pushed = true
+		return "\x1b]22;>grabbing\x1b\\"
+	}
+	s.pushed = false
+	return "\x1b]22;<\x1b\\"
+}
+
+func (s *terminalPointerShape) cleanup(inputMode string) string {
+	if inputMode != "terminal" || !s.pushed {
+		return ""
+	}
+	s.pushed = false
+	return "\x1b]22;<\x1b\\"
+}
+
 type viewport struct {
 	width, height, cols, rows, left, top int
 }
@@ -389,9 +415,10 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 		r.Out = os.Stdout
 	}
 	screen := loom.OpenRawScreen(r.Out)
+	var pointerShape terminalPointerShape
 	defer func() { result = errors.Join(result, screen.Close()) }()
 	defer func() {
-		_, err := io.WriteString(r.Out, mouseTracking(false))
+		_, err := io.WriteString(r.Out, mouseTracking(false)+pointerShape.cleanup(r.InputMode))
 		result = errors.Join(result, err)
 	}()
 	state := renderState{mode: r.Mode, color: r.Color, scale: r.Scale, clearMode: r.ClearMode, debug: r.Debug, info: r.Debug, capture: r.Capture, input: r.input, started: time.Now(), updateMode: RowUpdateFullIncremental, incremental: true, pipeline: [3]float64{-1, -1, -1}}
@@ -432,7 +459,7 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 			}
 			state.handleKey(key)
 			if (key == 'm' || key == 'M' || key == grabKey) && !(state.capture != nil && state.capture.regrabEnabled()) {
-				tracking := r.mouseTracking(state.mouse)
+				tracking := r.mouseTracking(state.mouse) + pointerShape.transition(r.InputMode, state.mouse)
 				if _, err := io.WriteString(r.Out, tracking); err != nil {
 					return err
 				}

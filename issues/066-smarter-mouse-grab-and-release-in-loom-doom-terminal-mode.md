@@ -34,9 +34,10 @@ does not have.
 - Turning at the window edge: the terminal pointer cannot be re-centred, so edge behaviour needs a
   rule (e.g. keep turning while at the edge).
 - Held keys and buttons are released when the grab ends, as capture mode does on focus loss.
-- **Hide the mouse pointer while grabbed** (owner, 2026-10-05) and show it again on release.
-  Kitty and Foot support OSC 22 pointer shapes, but the documented standard shapes do not
-  include a hidden/`none` cursor. Do not send an unsupported shape value. Kitty's
+- **Request a grabbing pointer shape while grabbed** and restore the prior shape on release.
+  Terminal mode uses OSC 22 push/pop with the documented `grabbing` shape where supported.
+  The documented shape list has no hidden/`none` cursor, so pointer visibility remains
+  unresolved; do not send an unsupported shape value. Kitty's
   `mouse_hide_wait`, Foot's `hide-when-typing`, and Alacritty's `mouse.hide_when_typing` are
   terminal settings for typing behavior, not verified mouse-only grab controls.
 
@@ -65,7 +66,11 @@ does not have.
 - The live findings traced to renderer conditions comparing input mode against the glyph-mode
   field. Keep glyph mode and input mode separate; make `Ctrl+G` toggle while `Esc` and focus loss
   remain release-only.
+- Terminal mouse grabs now push the documented OSC 22 `grabbing` shape and pop it on release,
+  focus loss, and renderer shutdown. This requests a hand cursor but does not hide it; the
+  documented shape list has no hidden value. The owner should retest the requested pointer shape
+  and visibility in Kitty, Foot, and Alacritty.
 - Remaining owner checks after this fix: repeat click-to-grab, `m` on/off, and two-way `Ctrl+G`
   toggling in Foot, Kitty and Alacritty; confirm the initiating click is consumed, focus loss
-  releases held input, and record pointer visibility. No pointer-hide escape is sent because a
-  supported hidden shape has not been established.
+  releases held input, retest the OSC 22 grabbing shape, and record pointer visibility. No
+  pointer-hide escape is sent because the documented shape list has no hidden shape.

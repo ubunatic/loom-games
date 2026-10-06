@@ -155,9 +155,11 @@ released, it keeps button-only SGR tracking active; an eligible click grabs moti
 and its initiating press is consumed. Losing focus, or using `Ctrl+G` / `Esc`, releases held
 keys and mouse buttons; focus return does not recapture automatically. The terminal input
 protocol reports cell positions and button events, but provides no pointer confinement,
-visibility control, or reliable pointer-leave event. Hiding the desktop pointer and releasing
-on leave therefore require terminal-specific support and live validation; terminal mode does
-not claim either behavior.
+visibility control, or reliable pointer-leave event. Terminal mode pushes the documented OSC 22
+`grabbing` pointer shape during a grab and pops it on release where supported; this changes the
+shape but does not hide the pointer. The documented shape list has no hidden value. Hiding the
+desktop pointer and releasing on leave therefore require terminal-specific support and live
+validation; terminal mode does not claim either behavior.
 
 ---
 

@@ -54,6 +54,67 @@ func TestRendererMouseTrackingUsesInputMode(t *testing.T) {
 	}
 }
 
+func TestTerminalPointerShapeGrabReleaseBalance(t *testing.T) {
+	const push = "\x1b]22;>grabbing\x1b\\"
+	const pop = "\x1b]22;<\x1b\\"
+	var shape terminalPointerShape
+	if got := shape.transition("terminal", true); got != push {
+		t.Fatalf("grab shape = %q, want %q", got, push)
+	}
+	if got := shape.transition("terminal", true); got != "" {
+		t.Fatalf("duplicate grab shape = %q, want no output", got)
+	}
+	if got := shape.transition("terminal", false); got != pop {
+		t.Fatalf("release shape = %q, want %q", got, pop)
+	}
+	if got := shape.transition("terminal", false); got != "" {
+		t.Fatalf("duplicate release shape = %q, want no output", got)
+	}
+	if got := shape.cleanup("terminal"); got != "" {
+		t.Fatalf("shutdown after release = %q, want no output", got)
+	}
+}
+
+func TestTerminalPointerShapeFocusLossAndShutdownCleanup(t *testing.T) {
+	const pop = "\x1b]22;<\x1b\\"
+	shape := terminalPointerShape{}
+	shape.transition("terminal", true)
+	var shortcut int
+	translator := inputTranslator{mode: "terminal", mouse: true, shortcut: func(key int) error {
+		shortcut = key
+		return nil
+	}}
+	if err := translator.sequence("\x1b[O", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	state := renderState{mouse: true}
+	state.handleKey(shortcut)
+	if state.mouse {
+		t.Fatal("focus-loss shortcut did not release renderer grab")
+	}
+	if got := shape.transition("terminal", state.mouse); got != pop {
+		t.Fatalf("focus-loss shape = %q, want %q", got, pop)
+	}
+
+	shape.transition("terminal", true)
+	if got := shape.cleanup("terminal"); got != pop {
+		t.Fatalf("shutdown cleanup = %q, want %q", got, pop)
+	}
+	if got := shape.cleanup("terminal"); got != "" {
+		t.Fatalf("duplicate shutdown cleanup = %q, want no output", got)
+	}
+}
+
+func TestTerminalPointerShapeDoesNotAffectCapture(t *testing.T) {
+	var shape terminalPointerShape
+	if got := shape.transition("capture", true); got != "" {
+		t.Fatalf("capture grab shape = %q, want no output", got)
+	}
+	if got := shape.cleanup("capture"); got != "" {
+		t.Fatalf("capture shutdown shape = %q, want no output", got)
+	}
+}
+
 func TestHotkeyModeCycleAndInfoToggle(t *testing.T) {
 	for _, keys := range []string{"rrriix", "RRRIIZ"} {
 		s := renderState{mode: RenderHalf}

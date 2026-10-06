@@ -35,9 +35,11 @@ Owner-reported on 2026-10-06; terminal versions were unavailable.
 | Alacritty | Not checked | Not checked | Not checked | Not checked |
 
 These checks exposed a renderer bug: glyph mode was used where input mode should be
-checked. Pointer hiding remains unverified and is not claimed. [Kitty's OSC 22 pointer
+checked. Terminal grabs now request the documented OSC 22 `grabbing` pointer shape and
+pop it on release, focus loss, or shutdown, restoring the prior shape on terminals that
+support OSC 22. The owner should retest pointer shape behavior in each terminal. The
+pointer may remain visible: the documented shape list has no hidden shape, and no
+undocumented value is sent. Visibility remains unresolved. [Kitty's OSC 22 pointer
 shape list](https://sw.kovidgoyal.net/kitty/pointer-shapes/) and [Foot's supported
-OSCs](https://github.com/DanteAlighierin/foot) do not establish a hidden cursor shape;
-no unsupported shape value is sent. Their hide-while-typing settings, and [Alacritty's
-equivalent](https://alacritty.org/config-alacritty.html), are not evidence that the
-pointer can be hidden during mouse-only play.
+OSCs](https://github.com/DanteAlighierin/foot) document shape support, not a hidden
+cursor value; their hide-while-typing settings, and [Alacritty's equivalent](https://alacritty.org/config-alacritty.html), do not establish mouse-only hiding.

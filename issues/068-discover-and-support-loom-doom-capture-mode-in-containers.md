@@ -21,6 +21,15 @@ input capture rather than `/dev/input`, but container access to the display sock
 surface focus, and relative mouse behavior have not been tested. Docker Desktop's Linux
 VM adds a separate host-display forwarding question.
 
+Bounded probes on the current Linux Wayland host mounted the Wayland socket and then the
+X11 socket plus Xauthority file into the image. In both cases the embedded helper selected
+its SDL2 fallback but `SDL_Init` failed with `wayland not available` or `x11 not available`,
+respectively. This image's SDL2 runtime therefore has no usable video backend; socket
+mounts alone are insufficient. Both probes used container `timeout` plus Podman's `--rm`,
+and left no probe container or child process behind. The next discovery step is to identify
+the SDL2 runtime/build configuration needed for Wayland and X11, then repeat the bounded
+probe before documenting host-specific run commands.
+
 ## 3. Implementation & Verification Plan
 /goal Discover the supported display-socket and runtime setup for container capture mode,
 then enable and verify capture on supported hosts or stop and report when host display

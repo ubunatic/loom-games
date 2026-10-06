@@ -46,3 +46,15 @@ does not have.
   cleared on release).
 - Live check by the owner in Kitty, Foot and Alacritty; record results in
   [TestedTerminals](../docs/TestedTerminals.md).
+
+## 5. Implementation Progress (2026-10-06)
+
+- Terminal mode now requests focus reports. Focus loss and the configured `Ctrl+G` / `Esc`
+  release keys clear held key and mouse-button events and disable mouse motion tracking; focus
+  return does not recapture automatically. A unit test covers cleanup on focus loss.
+- While motion is released, terminal mode retains button-only SGR tracking. An eligible
+  left/right click enables motion tracking and consumes its initiating press; wheel, motion,
+  and unsupported buttons do not initiate a grab.
+- Pointer hiding and automatic release on leave remain unsupported: the terminal input protocol
+  has no pointer-hide/confinement control or reliable pointer-leave event. Live owner checks in
+  Kitty, Foot and Alacritty remain open.

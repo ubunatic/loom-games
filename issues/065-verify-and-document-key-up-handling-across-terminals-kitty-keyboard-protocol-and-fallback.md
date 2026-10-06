@@ -26,17 +26,18 @@ or stop and report when blocked on a terminal that needs a live owner test.
 - Pi's Doom plugin gets key releases from Pi's TUI (opts into key-release events); whether that is
   the Kitty protocol underneath is not verified (see the study `docs/studies/2026-10-05-pi-doom-research.md`).
 - Owner, 2026-10-05: real key-up works only in **Kitty, Foot and Alacritty**; the other tested
-  terminals (Tilix, Ptyxis, xfce4-terminal, CRT) use the 75 ms fallback. Mouse steering in terminal
-  mode still needs a smarter grab and release (issue 066).
+  terminals (Tilix, Ptyxis, xfce4-terminal, CRT) use the bounded 75 ms tap fallback. Legacy
+  keydown reports cannot safely distinguish autorepeat from a separate press or reveal physical
+  release. Mouse steering in terminal mode still needs a smarter grab and release (issue 066).
 
 ## 3. Approach & Verification
 
 - Per terminal in [TestedTerminals](../docs/TestedTerminals.md): does the `CSI ? u` query get an
   answer with flag 2, and do release events arrive? Record a yes/no column there.
-- Where releases are missing, evaluate fallbacks: tuned synthetic release using key-repeat timing,
-  or pointing users to `--mode capture` (real SDL key-up).
-- Add a test that a Kitty release sequence ends the held key, and that without flag 2 the timer path
-  is used, if not already covered.
+- Where releases are missing, use bounded taps and point users to `--mode capture` (real SDL
+  key-up); legacy press-only input does not contain enough information to infer physical holds.
+- Cover the bounded fallback and Kitty negotiation, including unsupported flags, ambiguous repeat
+  timing, and invalid event sequences.
 - Fix the two docs above.
 
 ## 4. Progress (2026-10-06)
@@ -45,6 +46,9 @@ or stop and report when blocked on a terminal that needs a live owner test.
   the stale "terminals report no key-up" statements in TerminalFpsDesign, InputCapture and LoomDoom
   are corrected; tests already cover both paths (`TestInputTranslationTimingKittyAndModes` in
   `internal/doom/input_linux_test.go`).
-- Open: a better fallback for terminals without release reports (Tilix, Ptyxis, xfce4-terminal,
-  CRT), e.g. a release timer tuned to the terminal's key-repeat rate, or pointing users to
-  `--mode capture`. Mouse grab in terminal mode moved to issue 066.
+- Done: legacy keydown repeats are forwarded without extending the initial bounded tap deadline.
+  The first press is released after 75 ms; tests cover the timing boundary, repeat
+  ambiguity, and Kitty negotiation replies without flag 2 or with near-miss flags. Documentation
+  states that this fallback cannot provide continuous movement and points users to `--mode capture`.
+  Terminal-specific key-up facts remain the owner's 2026-10-05 report. Mouse grab in terminal mode
+  moved to issue 066.

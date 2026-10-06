@@ -12,7 +12,7 @@ protocol is supported), and sub-pixel mouse delta accuracy — all without requi
 
 | Concern | Terminal Mode | Capture Mode |
 | :--- | :--- | :--- |
-| Key-up events | Kitty keyboard protocol where supported (Kitty, Foot, Alacritty), else synthetic 75 ms release | True SDL `SDL_KEYUP` |
+| Key-up events | Kitty keyboard protocol where supported (Kitty, Foot, Alacritty), else a bounded 75 ms tap; legacy repeats cannot safely infer a hold | True SDL `SDL_KEYUP` |
 | Mouse delta | SGR pixel approximation | `SDL_MOUSEMOTION` xrel/yrel |
 | Cursor visibility | Visible in host terminal | Hidden (grab surface) |
 | Distro requirements | None | SDL2 (already present) |

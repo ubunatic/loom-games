@@ -75,7 +75,7 @@ func RunSession(ctx context.Context, runner Runner, renderer Renderer, fps int) 
 				cols, rows = w, h
 			}
 		}
-		translator = &inputTranslator{mode: mode, emit: queue.push, cols: cols, rows: rows}
+		translator = &inputTranslator{mode: mode, emit: queue.push, cols: cols, rows: rows, clickToGrab: mode == "terminal"}
 		if captureDiagnostics != nil {
 			translator.captureRegrab = captureDiagnostics.regrabEnabled
 		}
@@ -93,10 +93,10 @@ func RunSession(ctx context.Context, runner Runner, renderer Renderer, fps int) 
 		}
 		// Request disambiguation and press/repeat/release reports. Terminals
 		// without Kitty support ignore this and use bounded legacy presses.
-		if _, err := out.WriteString("\x1b[>11u\x1b[?u"); err != nil {
+		if _, err := out.WriteString("\x1b[>11u\x1b[?u\x1b[?1004h"); err != nil {
 			return err
 		}
-		defer func() { _, err := out.WriteString("\x1b[<u"); result = errors.Join(result, err) }()
+		defer func() { _, err := out.WriteString("\x1b[?1004l\x1b[<u"); result = errors.Join(result, err) }()
 	}
 	// The terminal reader is the sole consumer of stdin. Doom receives native
 	// window input through SDL, and must not steal our terminal hotkeys.

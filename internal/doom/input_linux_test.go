@@ -118,14 +118,33 @@ func TestInputTranslationTimingKittyAndModes(t *testing.T) {
 			if len(events) != 1 || events[0][12] != 1 || binary.LittleEndian.Uint32(events[0][16:20]) != 22 {
 				t.Fatal("keydown missing")
 			}
-			p.key('s', 1, 0, false, now.Add(50*time.Millisecond))
-			p.expire(now.Add(100 * time.Millisecond))
-			if len(events) != 2 || events[1][13] != 1 {
-				t.Fatal("repeat did not extend press")
+			// A legacy report cannot distinguish autorepeat from a fresh tap.
+			// Emit it as a repeat, but preserve the original bounded deadline.
+			if err := p.key('s', 1, 0, false, now.Add(50*time.Millisecond)); err != nil {
+				t.Fatal(err)
 			}
-			p.expire(now.Add(125 * time.Millisecond))
+			p.expire(now.Add(74 * time.Millisecond))
+			if len(events) != 2 || events[1][13] != 1 {
+				t.Fatal("legacy repeat was not emitted as a repeat")
+			}
+			p.expire(now.Add(75 * time.Millisecond))
 			if len(events) != 3 || binary.LittleEndian.Uint32(events[2][:4]) != 0x301 || events[2][12] != 0 {
-				t.Fatal("release missing")
+				t.Fatal("bounded tap release missing")
+			}
+			events = nil
+			p.sequence("\x1b[?1u", now) // Kitty protocol reply without event-type flag.
+			p.sequence("\x1b[119u", now)
+			p.expire(now.Add(75 * time.Millisecond))
+			if p.kittyReports || len(events) != 2 || events[1][12] != 0 {
+				t.Fatal("reply without flag 2 did not use bounded legacy tap")
+			}
+			events = nil
+			p.sequence("\x1b[?11u", now)
+			p.sequence("\x1b[?1u", now) // A later reply without flag 2 clears negotiation.
+			p.sequence("\x1b[119u", now)
+			p.expire(now.Add(75 * time.Millisecond))
+			if p.kittyReports || len(events) != 2 || events[1][12] != 0 {
+				t.Fatal("near-miss reply retained Kitty release mode")
 			}
 			events = nil
 			p.sequence("\x1b[119;1:1u", now)
@@ -160,6 +179,35 @@ func TestInputTranslationTimingKittyAndModes(t *testing.T) {
 			p.sequence("\x1b[1;1:3A", now)
 			if len(events) != 2 || events[1][12] != 0 {
 				t.Fatal("negotiated arrow not released")
+			}
+			for _, nearMiss := range []string{"\x1b[?111u", "\x1b[?2;11u", "\x1b[?u", "\x1b[?31u"} {
+				probe := inputTranslator{mode: "terminal", emit: func(sdlEvent) error { return nil }}
+				if err := probe.sequence(nearMiss, now); err != nil {
+					t.Fatal(err)
+				}
+				if probe.kittyReports {
+					t.Fatalf("near-miss Kitty reply %q enabled release reporting", nearMiss)
+				}
+			}
+			for _, validReply := range []struct {
+				seq  string
+				want bool
+			}{{"\x1b[?1u", false}, {"\x1b[?3u", true}, {"\x1b[?11u", true}, {"\x1b[?15u", true}} {
+				probe := inputTranslator{mode: "terminal", emit: func(sdlEvent) error { return nil }}
+				if err := probe.sequence(validReply.seq, now); err != nil {
+					t.Fatal(err)
+				}
+				if probe.kittyReports != validReply.want {
+					t.Fatalf("Kitty reply %q enabled release reporting = %v, want %v", validReply.seq, probe.kittyReports, validReply.want)
+				}
+			}
+			probeEvents := 0
+			probe := inputTranslator{mode: "terminal", emit: func(sdlEvent) error { probeEvents++; return nil }}
+			if err := probe.sequence("\x1b[119;1:4u", now); err != nil {
+				t.Fatal(err)
+			}
+			if probeEvents != 0 {
+				t.Fatal("invalid Kitty event action emitted input")
 			}
 		})
 	}
@@ -198,6 +246,80 @@ func TestInputMouseTranslation(t *testing.T) {
 				t.Fatal("toggle left button held")
 			}
 		})
+	}
+}
+
+func TestTerminalReleaseClearsHeldKeysAndMouseButtons(t *testing.T) {
+	var events []sdlEvent
+	var shortcuts []int
+	p := inputTranslator{mode: "terminal", emit: func(e sdlEvent) error { events = append(events, e); return nil }}
+	p.shortcut = func(key int) error {
+		shortcuts = append(shortcuts, key)
+		if keyHasBinding("mouse_toggle", key) {
+			return p.toggleMouse()
+		}
+		return nil
+	}
+	now := time.Now()
+	if err := p.key('w', 1, 0, true, now); err != nil {
+		t.Fatal(err)
+	}
+	p.mouse = true
+	if err := p.sequence("\x1b[<0;10;10M", now); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.sequence("\x1b[<2;10;10M", now); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.sequence("\x1b[O", now); err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 6 || binary.LittleEndian.Uint32(events[3][:4]) != 0x301 || binary.LittleEndian.Uint32(events[4][:4]) != 0x402 || binary.LittleEndian.Uint32(events[5][:4]) != 0x402 {
+		t.Fatalf("focus loss events = %v, want key up and both button ups", len(events))
+	}
+	if len(p.held) != 0 || p.buttons != 0 || p.mouse || p.position {
+		t.Fatalf("focus loss left input active: held=%d buttons=%d mouse=%v position=%v", len(p.held), p.buttons, p.mouse, p.position)
+	}
+	if len(shortcuts) != 1 || shortcuts[0] != int('m') {
+		t.Fatalf("focus loss shortcuts = %v, want [mouse toggle]", shortcuts)
+	}
+}
+
+func TestTerminalClickToGrabConsumesInitiatingPress(t *testing.T) {
+	var events []sdlEvent
+	var shortcuts []int
+	p := inputTranslator{mode: "terminal", emit: func(e sdlEvent) error { events = append(events, e); return nil }}
+	p.clickToGrab = true
+	p.shortcut = func(key int) error {
+		shortcuts = append(shortcuts, key)
+		if keyHasBinding("mouse_toggle", key) {
+			return p.toggleMouse()
+		}
+		return nil
+	}
+	now := time.Now()
+	for _, seq := range []string{"\x1b[<32;10;10M", "\x1b[<64;10;10M", "\x1b[<0;10;10M"} {
+		if err := p.sequence(seq, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(shortcuts) != 1 || shortcuts[0] != int('m') {
+		t.Fatalf("grab shortcuts = %v, want [mouse toggle]", shortcuts)
+	}
+	if len(events) != 0 {
+		t.Fatalf("initiating and ineligible clicks emitted %d gameplay events", len(events))
+	}
+	if p.clickToGrab || !p.mouse {
+		t.Fatalf("click-to-grab state after eligible press: armed=%v mouse=%v", p.clickToGrab, p.mouse)
+	}
+}
+
+func TestTerminalReleasedMouseTrackingRetainsButtonsOnly(t *testing.T) {
+	got := terminalMouseTracking(false)
+	for _, want := range []string{"\x1b[?1003l", "\x1b[?1000h", "\x1b[?1006h", "\x1b[?1004h"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("released tracking %q missing %q", got, want)
+		}
 	}
 }
 

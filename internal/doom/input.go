@@ -103,6 +103,11 @@ func readKeys(ctx context.Context, fd int, keys chan<- int, cancel context.Cance
 						return err
 					}
 				}
+				if translator.mode == "terminal" && doomSpec.HasBinding("grab_release", "Esc") {
+					if err := translator.releaseInput(); err != nil {
+						return err
+					}
+				}
 			}
 			sequence = nil
 		}
@@ -323,6 +328,7 @@ type inputTranslator struct {
 	emit          func(sdlEvent) error
 	held          map[int]heldKey
 	mouse         bool
+	clickToGrab   bool
 	x, y          int
 	position      bool
 	buttons       uint32
@@ -363,6 +369,9 @@ func (p *inputTranslator) grabWith(code, mods int, now time.Time) error {
 func (p *inputTranslator) key(code, action, mods int, kitty bool, now time.Time) error {
 	if p.mode != "terminal" && p.mode != "capture" {
 		return nil
+	}
+	if p.mode == "terminal" && action == 1 && code == 'g' && mods&4 != 0 && doomSpec.HasBinding("grab_release", "Ctrl+G") {
+		return p.releaseInput()
 	}
 	scan, sym := keyMapping(code)
 	if scan == 0 {
@@ -412,7 +421,8 @@ func (p *inputTranslator) key(code, action, mods int, kitty bool, now time.Time)
 		delete(p.held, scan)
 		return nil
 	}
-	if _, exists := p.held[scan]; exists {
+	previous, exists := p.held[scan]
+	if exists {
 		e[13] = 1
 	}
 	if err := p.emit(e); err != nil {
@@ -421,6 +431,11 @@ func (p *inputTranslator) key(code, action, mods int, kitty bool, now time.Time)
 	deadline := time.Time{}
 	if !kitty {
 		deadline = now.Add(75 * time.Millisecond)
+		if exists && !previous.deadline.IsZero() {
+			// A legacy repeat can keep an unknowable physical hold alive forever.
+			// Emit the repeat but keep the first press's bounded tap deadline.
+			deadline = previous.deadline
+		}
 	}
 	p.held[scan] = heldKey{e, deadline}
 	return nil
@@ -443,6 +458,7 @@ func (p *inputTranslator) expire(now time.Time) error {
 
 func (p *inputTranslator) toggleMouse() error {
 	p.mouse = !p.mouse
+	p.clickToGrab = !p.mouse
 	p.position = false
 	if !p.mouse {
 		for _, button := range []int{1, 3} {
@@ -484,9 +500,22 @@ func (p *inputTranslator) sequence(seq string, now time.Time) error {
 			return nil
 		}
 	}
+	if seq == "\x1b[I" {
+		return nil // Focus gained; grabbing remains an explicit user action.
+	}
+	if seq == "\x1b[O" {
+		return p.releaseInput()
+	}
 	if strings.HasPrefix(seq, "\x1b[?") && strings.HasSuffix(seq, "u") {
-		flags, err := strconv.Atoi(seq[3 : len(seq)-1])
-		if err == nil {
+		// A Kitty query response has exactly one decimal flag field. Accept
+		// only supported flag combinations so unrelated private CSI replies
+		// cannot accidentally turn on event-type handling.
+		fields := strings.Split(seq[3:len(seq)-1], ";")
+		if len(fields) != 1 || fields[0] == "" {
+			return nil
+		}
+		flags, err := strconv.Atoi(fields[0])
+		if err == nil && flags >= 0 && (flags == 0 || flags == 1 || flags == 3 || flags == 7 || flags == 11 || flags == 15) {
 			p.kittyReports = flags&2 != 0
 		}
 		return nil
@@ -510,6 +539,31 @@ func (p *inputTranslator) sequence(seq string, now time.Time) error {
 		return nil
 	}
 	if strings.HasPrefix(seq, "\x1b[<") {
+		if p.mode == "terminal" && !p.mouse && p.clickToGrab {
+			if len(seq) < len("\x1b[<0M") || seq[len(seq)-1] != 'M' && seq[len(seq)-1] != 'm' {
+				return nil
+			}
+			parts := strings.Split(seq[3:len(seq)-1], ";")
+			if len(parts) == 3 && seq[len(seq)-1] == 'M' {
+				b, err := strconv.Atoi(parts[0])
+				if err == nil && b >= 0 && b&(32|64) == 0 && b&3 != 3 {
+					button := (b & 3) + 1
+					if button == 1 || button == 3 {
+						p.clickToGrab = false
+						if p.shortcut != nil {
+							bindings := doomSpec.Controls.Actions["mouse_toggle"]
+							if len(bindings) > 0 {
+								binding := []rune(bindings[0])
+								if len(binding) > 0 {
+									return p.shortcut(int(binding[0]))
+								}
+							}
+						}
+					}
+				}
+			}
+			return nil
+		}
 		if !p.mouse || p.mode == "choco" || p.mode == "capture" {
 			return nil
 		}
@@ -585,6 +639,9 @@ func (p *inputTranslator) sequence(seq string, now time.Time) error {
 				}
 			}
 		}
+		if action == 1 && code == 'g' && mods&4 != 0 && doomSpec.HasBinding("grab_release", "Ctrl+G") && p.mode == "terminal" {
+			return p.releaseInput()
+		}
 		if code == 57373 || code == 99 && mods&4 != 0 {
 			if action != 3 && p.shortcut != nil {
 				return p.shortcut(3)
@@ -635,5 +692,44 @@ func (p *inputTranslator) sequence(seq string, now time.Time) error {
 		}
 		return p.key(code, action, mods, kitty, now)
 	}
+	return nil
+}
+
+// releaseInput pairs every terminal-mode press with a release when focus or
+// the explicit grab-release binding ends input capture.
+func (p *inputTranslator) releaseInput() error {
+	for scan, held := range p.held {
+		e := held.event
+		e.put(0, 0x301)
+		e[12], e[13] = 0, 0
+		if err := p.emit(e); err != nil {
+			return err
+		}
+		delete(p.held, scan)
+	}
+	for _, button := range []int{1, 3} {
+		if p.buttons&(1<<uint(button-1)) == 0 {
+			continue
+		}
+		e := sdlEvent{}
+		e.put(0, 0x402)
+		e[16] = byte(button)
+		if err := p.emit(e); err != nil {
+			return err
+		}
+	}
+	p.buttons = 0
+	p.position = false
+	if p.mode == "terminal" && p.mouse && p.shortcut != nil {
+		bindings := doomSpec.Controls.Actions["mouse_toggle"]
+		if len(bindings) > 0 {
+			binding := []rune(bindings[0])
+			if len(binding) > 0 {
+				return p.shortcut(int(binding[0]))
+			}
+		}
+	}
+	p.mouse = false
+	p.clickToGrab = true
 	return nil
 }

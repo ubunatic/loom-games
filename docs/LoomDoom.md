@@ -91,7 +91,7 @@ The default mode clears the screen and fills the background when the layout chan
 
 ### Input Ring Buffer (`LOOM_DOOM_INPUT_SHM`)
 * Lock-free atomic ring buffer holding up to 256 `SDL_Event` structs (56 bytes each).
-* Translates terminal stdin escape sequences into SDL scancodes with real key-up via the Kitty keyboard protocol where supported, else automatic release timers (75 ms key hold window).
+* Translates terminal stdin escape sequences into SDL scancodes with real key-up via the Kitty keyboard protocol where supported; otherwise each press is a bounded 75 ms tap. Legacy terminal reports cannot safely distinguish autorepeat from a separate press or indicate physical release. Use `--mode capture` for continuous held-key input.
 
 ---
 
@@ -137,6 +137,7 @@ Standard monospace terminal character cells have an approximate **$1:2$ width-to
 | **`v` / `V`** | Cycle scaling mode (`scaled` $\rightarrow$ `fullwidth` $\rightarrow$ `safe` $\rightarrow$ `scaled`) | UI Overlay |
 | **`c` / `C`** | Cycle color palette (`truecolor` $\rightarrow$ `gray256` $\rightarrow$ `gray16` $\rightarrow$ `mono`) | UI Overlay |
 | **`m` / `M`** | Toggle SGR mouse tracking capture | UI / Input |
+| **`Ctrl+G` / `Esc`** | Release terminal mouse capture and clear held input | UI / Input |
 | **`i` / `I`** | Toggle bottom telemetry status bar | UI Overlay |
 | **`F12`** | Cycle no HUD → simple HUD → full HUD → no HUD | UI Overlay |
 | **`Shift-F12`** | Hide HUD immediately | UI Overlay |
@@ -148,6 +149,15 @@ Standard monospace terminal character cells have an approximate **$1:2$ width-to
 | **`1` – `7`** | Switch weapons (Fist/Chainsaw, Pistol, Shotgun, Chaingun, Rocket, Plasma, BFG) | Game Input |
 | **Mouse Motion** | Turn left/right (scaled sensitivity) + walk forward/backward (`novert 0`) | Game Input |
 | **Mouse Left / Right** | Fire weapon / Forward walk | Game Input |
+
+Terminal mode requests focus reports while it owns the keyboard. While mouse motion is
+released, it keeps button-only SGR tracking active; an eligible click grabs motion tracking
+and its initiating press is consumed. Losing focus, or using `Ctrl+G` / `Esc`, releases held
+keys and mouse buttons; focus return does not recapture automatically. The terminal input
+protocol reports cell positions and button events, but provides no pointer confinement,
+visibility control, or reliable pointer-leave event. Hiding the desktop pointer and releasing
+on leave therefore require terminal-specific support and live validation; terminal mode does
+not claim either behavior.
 
 ---
 

@@ -1,6 +1,6 @@
 # 066 — Smarter mouse grab and release in loom-doom terminal mode
 
-**Status**: Open
+**Status**: In Progress — awaiting owner live checks in Kitty, Foot and Alacritty
 **Priority**: P2 (Medium)
 **Severity**: Minor
 **Category**: Feature

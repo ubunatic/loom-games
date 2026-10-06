@@ -1,6 +1,6 @@
 # 065 — Verify and document key-up handling across terminals (Kitty keyboard protocol and fallback)
 
-**Status**: Open
+**Status**: Closed — verified in b5b152c
 **Priority**: P2 (Medium)
 **Severity**: Minor
 **Category**: Investigation

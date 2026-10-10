@@ -18,14 +18,26 @@ SDL_VIDEODRIVER=x11 make run-doom-capture-canary ARGS=--duration=15
 ```
 
 On Windows, ensure `SDL3.dll` is beside the canary or on `PATH`; on macOS, provide
-`libSDL3.dylib` or `SDL3.framework`. A normal run requests a borderless shown window and
-relative mouse mode. `--duration=seconds` (1 through 3600) ends the probe cleanly after a
-bounded run, which is useful for build and teardown checks; it is not a substitute for the
-interactive input procedure. `--transparent` tests a transparent shown window; `--hidden` tests a hidden window and
-intentionally does not request relative mode. Surface flags and focus
-state are printed, but compositor/OS visibility must also be observed and recorded by the
-operator. Transparency is not proof that a window is invisible, focused, or allowed to
-receive global input.
+`libSDL3.dylib` or `SDL3.framework`. A normal run requests a borderless shown window, SDL
+relative mouse mode, and a window mouse grab while focused. Relative mode hides the cursor
+and requests relative pointer input; the grab confines the pointer to the window. Both are
+released on focus loss and requested again on focus gain. They do not prevent the OS from
+removing focus or trap Alt+Tab; normal focus loss and OS focus switching remain available.
+A successful API request is not proof that input is delivered.
+
+`--duration=seconds` (1 through 3600) ends the probe cleanly after a bounded run, useful for
+startup/teardown checks but not a substitute for interactive input. `--transparent` requests
+a transparent shown window; `--hidden` requests a hidden window and does not request relative
+mode. Flags and focus are reported, but do not prove actual visibility or capture. The
+operator must observe and report actual surface visibility. Transparency does not grant
+focus or global input access.
+
+When the SDL window is focused, input is received there and event/quit/teardown logs appear
+in the launching terminal (or its redirected log), not as text in the window. To test the
+focused-window Ctrl+C or F10 shortcut, keep focus on the SDL window. To test terminal Ctrl+C,
+focus the launching terminal and send Ctrl+C so the process receives SIGINT. Both routes log
+a `QUIT reason=...` and end with `TEARDOWN complete`. Ctrl+C and F10 SDL key events are
+consumed as quit shortcuts, not logged as ordinary keys.
 
 ## Procedure
 
@@ -38,15 +50,21 @@ receive global input.
 3. With the shown window focused, physically press and release an ordinary key, then move
    the physical mouse while relative mode is enabled. Confirm the `KEY down` and `KEY up`
    lines and nonzero `MOTION xrel`/`yrel` output. Label these results **physical**.
-4. Move focus to another application, verify `FOCUS lost`, and note whether input stops.
-   Refocus the canary; verify `FOCUS gained` and `RELATIVE_MODE regrab-requested`, then
-   repeat physical key and motion checks.
-5. Close the window, press Ctrl+C, or use `--duration=seconds`. Verify `TEARDOWN complete`
-   and that the process exits.
+4. Move focus to another application, verify `FOCUS lost` and mouse-grab/relative-mode
+   disable requests, and note whether input stops. Refocus the canary; verify `FOCUS gained`
+   and mouse-grab/relative-mode enable requests, then repeat physical key and motion checks.
+   Focus can be removed by the OS/compositor; the canary does not block Alt+Tab or guarantee
+   persistent focus.
+5. With the SDL window focused, press Ctrl+C and separately F10. Verify the expected
+   `QUIT reason=focused ... shortcut`, that the shortcut is not printed as an ordinary key,
+   and `TEARDOWN complete`. Then focus the terminal and press Ctrl+C; verify
+   `QUIT reason=terminal SIGINT` and completed teardown. Close-window and
+   `--duration=seconds` exits should also log their quit reason and teardown.
 6. Repeat with `--hidden` and, separately, `--transparent`. Record the actual visibility
    and focus behavior; do not infer them from the requested flags.
-7. If synthetic input is used (for example, an OS automation tool), report it separately
-   from physical input. Synthetic input alone does not establish physical input behavior.
+7. Do not use automated or synthetic input for this procedure. If an independently obtained
+   synthetic-input result is recorded, label it **synthetic** and report it separately;
+   synthetic input does not establish physical input behavior.
 
 A report must not mark a check passed merely because SDL initialized or the relative-mode
 request returned success. Include both the observed event and whether the stimulus was

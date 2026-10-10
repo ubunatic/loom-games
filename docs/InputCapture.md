@@ -287,8 +287,13 @@ with `make doom-capture-canary`; run with an explicit `SDL_VIDEODRIVER` using
 `make run-doom-capture-canary`. See [`doom/canary/README.md`](../doom/canary/README.md) for
 the physical-input procedure, synthetic-input distinction, visibility/permission notes, and
 evidence template. The canary prints key down/up, relative motion, focus transitions,
-relative-mode requests, window flags, SDL version/backend, and teardown status. Its bounded
-`--duration=N` option is for controlled startup/teardown checks only.
+relative-mode and mouse-grab request/release results, quit reasons, SDL version/backend, and
+teardown status. While shown and focused, it requests SDL relative mode and a window mouse
+grab. It explicitly releases both on focus loss and requests them again on focus gain. SDL
+cannot promise the OS will never remove focus; Alt+Tab and normal OS focus switching are not
+trapped.
+Flags and successful API requests are diagnostics, not proof of visibility or delivered input.
+Its bounded `--duration=N` option is for controlled startup/teardown checks only.
 
 ### Recorded Linux tool checks (2026-10-10)
 
@@ -310,11 +315,17 @@ the bounded run. `--duration=1` completed with `TEARDOWN complete`.
   relative-mode request; `--transparent` reported `transparent=yes`, `focused=yes`, and a
   regrab request. Their physical visibility and input events were not assessed.
 
-This establishes that the standalone canary builds, initializes against both installed
-Linux SDL video backends, reports backend/focus state, and tears down on this host. It does
-not establish key down/up, relative mouse delivery, focus-loss/regrab behavior, physical
-input capture, or permission policy on either display backend. Existing Xvfb/frame tests
-are not evidence for those behaviors. Native Windows and macOS hosts were unavailable;
-permissions, visibility, focus, input, and teardown remain unverified there. Issue #069
-remains open, and M1 still needs the omitted live Linux input checks plus native Windows and
-macOS runs before it can be called verified.
+These bounded results establish startup, backend/focus reporting, and teardown, but do not
+establish physical relative mouse delivery or permission policy on Linux. Existing Xvfb/frame
+tests are not evidence for those behaviors.
+
+An owner-supplied SDL X11 log from before the focus-control refinement showed ordinary
+key-down and key-up events after focus gain, then focus loss while returning to the terminal;
+Ctrl+C completed teardown. That log contained no `MOTION` events. It is focused-window
+keyboard evidence only, not mouse evidence. The current canary additionally requests and
+releases mouse grab and relative mode with focus transitions. This control behavior has not
+been physically checked; no automated input checks were run for this refinement.
+
+Native Windows and macOS hosts were unavailable; permissions, visibility, focus, input, and
+teardown remain unverified there. Issue #069 remains open; owner-run Linux mouse-motion
+evidence and native Windows/macOS runs are still required before M1 can be called verified.

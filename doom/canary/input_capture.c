@@ -63,6 +63,7 @@ typedef int (*SDL_Init_fn)(uint32_t);
 typedef void (*SDL_Quit_fn)(void);
 typedef SDL_Window *(*SDL_CreateWindow_fn)(const char *, int, int, uint64_t);
 typedef void (*SDL_DestroyWindow_fn)(SDL_Window *);
+typedef bool (*SDL_SetWindowMouseGrab_fn)(SDL_Window *, bool);
 typedef bool (*SDL_SetWindowRelativeMouseMode_fn)(SDL_Window *, bool);
 typedef uint64_t (*SDL_GetWindowFlags_fn)(SDL_Window *);
 typedef bool (*SDL_PollEvent_fn)(SDL_Event *);
@@ -83,8 +84,11 @@ enum {
     SDL_EVENT_KEY_UP = 0x301,
     SDL_EVENT_MOUSE_MOTION = 0x400,
     SDL_EVENT_WINDOW_CLOSE_REQUESTED = 0x210,
-    SDL_EVENT_KEYBOARD_ADDED = 0x305,
-    SDL_EVENT_KEYBOARD_REMOVED = 0x306,
+    SDL_SCANCODE_C = 6,
+    SDL_SCANCODE_LCTRL = 224,
+    SDL_SCANCODE_RCTRL = 228,
+    SDL_SCANCODE_F10 = 67,
+    SDL_KMOD_CTRL = 0x00c0,
 };
 
 typedef struct {
@@ -92,6 +96,7 @@ typedef struct {
     SDL_Quit_fn Quit;
     SDL_CreateWindow_fn CreateWindow;
     SDL_DestroyWindow_fn DestroyWindow;
+    SDL_SetWindowMouseGrab_fn SetWindowMouseGrab;
     SDL_SetWindowRelativeMouseMode_fn SetWindowRelativeMouseMode;
     SDL_GetWindowFlags_fn GetWindowFlags;
     SDL_PollEvent_fn PollEvent;
@@ -110,15 +115,38 @@ typedef struct {
         } \
     } while (0)
 
-static volatile sig_atomic_t stop_requested;
+static volatile sig_atomic_t stop_signal;
 
 static void request_stop(int signal_number) {
-    (void)signal_number;
-    stop_requested = 1;
+    stop_signal = signal_number;
 }
 
 static void print_error(SDL_API *sdl, const char *operation) {
     fprintf(stderr, "%s failed: %s\n", operation, sdl->GetError());
+}
+
+static bool set_relative_mouse_mode(SDL_API *sdl, SDL_Window *window, bool enabled, const char *phase) {
+    if (!sdl->SetWindowRelativeMouseMode(window, enabled)) {
+        fprintf(stderr, "RELATIVE_MODE request=%s phase=%s result=failed error=%s\n",
+                enabled ? "enable" : "disable", phase, sdl->GetError());
+        return false;
+    }
+    printf("RELATIVE_MODE request=%s phase=%s result=success\n",
+           enabled ? "enable" : "disable", phase);
+    fflush(stdout);
+    return true;
+}
+
+static bool set_mouse_grab(SDL_API *sdl, SDL_Window *window, bool enabled, const char *phase) {
+    if (!sdl->SetWindowMouseGrab(window, enabled)) {
+        fprintf(stderr, "MOUSE_GRAB request=%s phase=%s result=failed error=%s\n",
+                enabled ? "enable" : "disable", phase, sdl->GetError());
+        return false;
+    }
+    printf("MOUSE_GRAB request=%s phase=%s result=success\n",
+           enabled ? "enable" : "disable", phase);
+    fflush(stdout);
+    return true;
 }
 
 static void print_window_state(SDL_API *sdl, SDL_Window *window, const char *label) {
@@ -174,6 +202,7 @@ int main(int argc, char **argv) {
     LOAD(sdl, library, Quit, "SDL_Quit");
     LOAD(sdl, library, CreateWindow, "SDL_CreateWindow");
     LOAD(sdl, library, DestroyWindow, "SDL_DestroyWindow");
+    LOAD(sdl, library, SetWindowMouseGrab, "SDL_SetWindowMouseGrab");
     LOAD(sdl, library, SetWindowRelativeMouseMode, "SDL_SetWindowRelativeMouseMode");
     LOAD(sdl, library, GetWindowFlags, "SDL_GetWindowFlags");
     LOAD(sdl, library, PollEvent, "SDL_PollEvent");
@@ -205,14 +234,15 @@ int main(int argc, char **argv) {
     }
 
     printf("Canary started; click/focus the surface, press and release ordinary keys, and move the mouse.\n");
-    printf("Ctrl+C or close the window to test teardown. Focus loss pauses relative mode; focus gain requests regrab.\n");
+    printf("Focused-window quit shortcuts: Ctrl+C and F10. Terminal Ctrl+C sends SIGINT.\n");
+    printf("Focus loss releases mouse grab and relative mode; focus gain requests both again. OS focus switching remains available.\n");
+    printf("Relative-mode API success and SDL flags do not prove delivered input or actual visibility.\n");
     printf("Surface requested: hidden=%s transparent=%s. Observe and report actual compositor visibility.\n",
            hidden ? "yes" : "no", transparent ? "yes" : "no");
     print_window_state(&sdl, window, "created");
-    if (!hidden && !sdl.SetWindowRelativeMouseMode(window, true)) {
-        print_error(&sdl, "SDL_SetWindowRelativeMouseMode(initial)");
-    } else if (!hidden) {
-        printf("RELATIVE_MODE enabled\n");
+    if (!hidden) {
+        set_mouse_grab(&sdl, window, true, "initial");
+        set_relative_mouse_mode(&sdl, window, true, "initial");
     } else {
         printf("RELATIVE_MODE not requested for hidden window; use focus tests to compare.\n");
     }
@@ -222,26 +252,49 @@ int main(int argc, char **argv) {
     signal(SIGTERM, request_stop);
     unsigned long elapsed_milliseconds = 0;
     bool running = true;
-    while (running && !stop_requested &&
+    bool ctrl_down = false;
+    const char *quit_reason = NULL;
+    while (running && !stop_signal &&
            (duration_seconds == 0 || elapsed_milliseconds < duration_seconds * 1000)) {
         SDL_Event event;
-        while (sdl.PollEvent(&event)) {
-            if (event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) {
-                printf("QUIT event\n");
+        while (running && sdl.PollEvent(&event)) {
+            if (event.type == SDL_EVENT_QUIT) {
+                quit_reason = "SDL quit event";
+                running = false;
+            } else if (event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) {
+                quit_reason = "window close request";
                 running = false;
             } else if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
-                printf("FOCUS lost\n");
+                printf("FOCUS lost; releasing mouse grab and relative mode\n");
+                set_mouse_grab(&sdl, window, false, "focus-lost");
+                set_relative_mouse_mode(&sdl, window, false, "focus-lost");
                 print_window_state(&sdl, window, "focus-lost");
             } else if (event.type == SDL_EVENT_WINDOW_FOCUS_GAINED) {
-                printf("FOCUS gained; requesting relative mode\n");
-                if (!sdl.SetWindowRelativeMouseMode(window, true)) print_error(&sdl, "SDL_SetWindowRelativeMouseMode(regrab)");
-                else printf("RELATIVE_MODE regrab-requested\n");
+                printf("FOCUS gained; requesting mouse grab and relative mode\n");
+                set_mouse_grab(&sdl, window, true, "focus-gained");
+                set_relative_mouse_mode(&sdl, window, true, "focus-gained");
                 print_window_state(&sdl, window, "focus-gained");
             } else if (event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_KEY_UP) {
                 const SDL3_KeyboardEvent *key = (const SDL3_KeyboardEvent *)event.bytes;
-                printf("KEY %s scancode=%d keycode=%d repeat=%u\n",
-                       event.type == SDL_EVENT_KEY_DOWN ? "down" : "up",
-                       key->scancode, key->keycode, key->repeat);
+                bool key_down = event.type == SDL_EVENT_KEY_DOWN;
+                bool ctrl_key = key->scancode == SDL_SCANCODE_LCTRL ||
+                                key->scancode == SDL_SCANCODE_RCTRL;
+                bool ctrl_held = ctrl_down || (key->modifiers & SDL_KMOD_CTRL) != 0;
+                bool quit_shortcut = false;
+                if (key_down && key->scancode == SDL_SCANCODE_F10) {
+                    quit_reason = "focused F10 shortcut";
+                    running = false;
+                    quit_shortcut = true;
+                } else if (key_down && key->scancode == SDL_SCANCODE_C && ctrl_held) {
+                    quit_reason = "focused Ctrl+C shortcut";
+                    running = false;
+                    quit_shortcut = true;
+                }
+                if (!quit_shortcut) {
+                    printf("KEY %s scancode=%d keycode=%d repeat=%u\n",
+                           key_down ? "down" : "up", key->scancode, key->keycode, key->repeat);
+                }
+                if (ctrl_key) ctrl_down = key_down;
             } else if (event.type == SDL_EVENT_MOUSE_MOTION) {
                 const SDL3_MouseMotionEvent *motion = (const SDL3_MouseMotionEvent *)event.bytes;
                 printf("MOTION xrel=%.3f yrel=%.3f\n", motion->xrel, motion->yrel);
@@ -250,10 +303,15 @@ int main(int argc, char **argv) {
         sdl.Delay(8);
         elapsed_milliseconds += 8;
     }
-    if (duration_seconds != 0 && elapsed_milliseconds >= duration_seconds * 1000) {
-        printf("DURATION elapsed\n");
-    }
+    if (!quit_reason && stop_signal == SIGINT) quit_reason = "terminal SIGINT";
+    else if (!quit_reason && stop_signal == SIGTERM) quit_reason = "terminal SIGTERM";
+    else if (!quit_reason && duration_seconds != 0 && elapsed_milliseconds >= duration_seconds * 1000)
+        quit_reason = "bounded duration elapsed";
+    else if (!quit_reason) quit_reason = "capture loop ended";
+    printf("QUIT reason=%s\n", quit_reason);
 
+    set_mouse_grab(&sdl, window, false, "teardown");
+    set_relative_mouse_mode(&sdl, window, false, "teardown");
     printf("TEARDOWN destroying window and quitting SDL\n");
     sdl.DestroyWindow(window);
     sdl.Quit();

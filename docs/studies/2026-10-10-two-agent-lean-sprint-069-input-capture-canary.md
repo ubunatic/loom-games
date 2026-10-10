@@ -109,12 +109,12 @@ which had succeeded at the API level but did not visibly produce the requested t
 Display-free compile checks, `git diff --check`, and `make install` passed. No GUI or synthetic
 input was run by the agents.
 
-On the subsequent owner-run X11 test, the owner reported seeing the blue tint and observing
-the mouse captured, unable to click outside. This is positive visible-surface/capture evidence,
-but the full-screen surface makes it hard to distinguish pointer confinement from fullscreen
-coverage alone. It remains unconfirmed whether desktop content was visible through the tint,
-and the owner has not supplied measured window/renderer dimensions. Native Windows/macOS and
-other required evidence remain open.
+On the subsequent owner-run X11 test, the owner reported seeing the blue tint and confirmed
+the pointer could not move to a second screen while the app remained active. Tapping outside
+freed the pointer, consistent with the app releasing capture on focus loss. This is positive
+owner-run evidence for pointer confinement and focus-loss release. Exact window/renderer size
+and whether desktop content is visible through the tint remain unconfirmed. Focused-window
+Ctrl+C and required Wayland/Windows/macOS evidence remain open.
 
 ## Remaining work
 

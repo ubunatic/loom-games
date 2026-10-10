@@ -112,20 +112,19 @@ and redraws, and waits for `FOCUS_GAINED` before requesting mouse grab/relative 
 then reported a blue rectangle at the original 640x360 size in the top-left, black over the
 rest, and white rectangles on restart. This shows that the fullscreen API request did not
 produce a correct full-surface image. The supplied log contains nonzero `MOTION` events, but
-the stimulus source has not been confirmed as physical. The latest refinement uses the SDL3
-fullscreen flag at window creation, checks/logs window and renderer-output dimensions, draws
-a full-target premultiplied blue/cyan fill at per-pixel alpha 128/255 (without global window
-opacity), and redraws on expose/size/display/renderer events. Display-free compile,
-`git diff --check`, and `make install` passed; no GUI test was run. Owner visual, focus, and
-physical-input verification remains outstanding. M1 remains open.
+the stimulus source in that earlier log was not confirmed. The latest refinement uses the
+SDL3 fullscreen flag at window creation, checks/logs window and renderer-output dimensions,
+draws a full-target premultiplied blue/cyan fill at per-pixel alpha 128/255 (without global
+window opacity), and redraws on expose/size/display/renderer events. Display-free compile,
+`git diff --check`, and `make install` passed; no GUI test was run.
 
-**M1 owner visual retest**: On the updated X11 canary, the owner reports seeing the blue tint
-and observing the mouse as captured, unable to click outside. This is positive owner-run
-surface/capture evidence. Because the canary covers the full display, inability to click
-outside does not by itself isolate SDL pointer confinement from fullscreen coverage. The
-owner has not yet explicitly confirmed that desktop content is visible through the tint or
-provided an associated measured window/renderer size. Keep cross-platform and physical motion
-checks open.
+**M1 owner visual/input retest**: On the updated X11 canary, the owner reports seeing the
+blue tint and confirms pointer confinement: while the app remains active, the pointer cannot
+move to the second screen. Tapping outside frees the pointer, consistent with the canary
+releasing capture on focus loss; SDL does not prevent OS focus switching. This is owner-run
+Linux X11 evidence for the visible tint, pointer confinement, and focus-loss release. Focused
+Ctrl+C, the exact tint transparency/size, and required Linux Wayland/native Windows/macOS
+evidence remain to be recorded. M1 remains open.
 
 M2: Implement the native capture backends and integrate them with Loom Doom without a
 visible capture window. Document any OS permission flow or platform limitation.

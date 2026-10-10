@@ -31,6 +31,20 @@ static void close_library(library_handle handle) { dlclose(handle); }
 
 typedef struct SDL_Window SDL_Window;
 typedef struct SDL_Renderer SDL_Renderer;
+typedef struct SDL_Surface SDL_Surface;
+typedef struct { int x, y, width, height; } SDL3_Rect;
+typedef struct {
+    uint32_t format;
+    uint8_t bits_per_pixel, bytes_per_pixel, padding[2];
+    uint32_t rmask, gmask, bmask, amask;
+    uint8_t rbits, gbits, bbits, abits;
+    uint8_t rshift, gshift, bshift, ashift;
+} SDL3_PixelFormatDetails;
+struct SDL_Surface {
+    uint32_t flags, format;
+    int width, height, pitch;
+    void *pixels;
+};
 typedef union {
     uint32_t type;
     uint64_t alignment;
@@ -74,6 +88,13 @@ typedef bool (*SDL_RenderClear_fn)(SDL_Renderer *);
 typedef bool (*SDL_RenderPresent_fn)(SDL_Renderer *);
 typedef bool (*SDL_GetWindowSize_fn)(SDL_Window *, int *, int *);
 typedef bool (*SDL_GetRenderOutputSize_fn)(SDL_Renderer *, int *, int *);
+typedef const char *(*SDL_GetRendererName_fn)(SDL_Renderer *);
+typedef uint32_t (*SDL_GetWindowPixelFormat_fn)(SDL_Window *);
+typedef const char *(*SDL_GetPixelFormatName_fn)(uint32_t);
+typedef const SDL3_PixelFormatDetails *(*SDL_GetPixelFormatDetails_fn)(uint32_t);
+typedef SDL_Surface *(*SDL_RenderReadPixels_fn)(SDL_Renderer *, const SDL3_Rect *);
+typedef void (*SDL_DestroySurface_fn)(SDL_Surface *);
+typedef void (*SDL_GetRGBA_fn)(uint32_t, const SDL3_PixelFormatDetails *, void *, uint8_t *, uint8_t *, uint8_t *, uint8_t *);
 typedef bool (*SDL_ShowWindow_fn)(SDL_Window *);
 typedef bool (*SDL_HideWindow_fn)(SDL_Window *);
 typedef uint64_t (*SDL_GetWindowFlags_fn)(SDL_Window *);
@@ -128,6 +149,13 @@ typedef struct {
     SDL_RenderPresent_fn RenderPresent;
     SDL_GetWindowSize_fn GetWindowSize;
     SDL_GetRenderOutputSize_fn GetRenderOutputSize;
+    SDL_GetRendererName_fn GetRendererName;
+    SDL_GetWindowPixelFormat_fn GetWindowPixelFormat;
+    SDL_GetPixelFormatName_fn GetPixelFormatName;
+    SDL_GetPixelFormatDetails_fn GetPixelFormatDetails;
+    SDL_RenderReadPixels_fn RenderReadPixels;
+    SDL_DestroySurface_fn DestroySurface;
+    SDL_GetRGBA_fn GetRGBA;
     SDL_ShowWindow_fn ShowWindow;
     SDL_HideWindow_fn HideWindow;
     SDL_GetWindowFlags_fn GetWindowFlags;
@@ -157,7 +185,8 @@ static void print_error(SDL_API *sdl, const char *operation) {
     fprintf(stderr, "%s failed: %s\n", operation, sdl->GetError());
 }
 
-static bool render_tint(SDL_API *sdl, SDL_Renderer *renderer) {
+static bool render_tint(SDL_API *sdl, SDL_Renderer *renderer, bool diagnose_alpha, bool *alpha_ok) {
+    if (alpha_ok) *alpha_ok = false;
     if (!sdl->SetRenderDrawColor(renderer, 24, 64, 128, 128)) {
         print_error(sdl, "SDL_SetRenderDrawColor");
         return false;
@@ -165,6 +194,28 @@ static bool render_tint(SDL_API *sdl, SDL_Renderer *renderer) {
     if (!sdl->RenderClear(renderer)) {
         print_error(sdl, "SDL_RenderClear");
         return false;
+    }
+    if (diagnose_alpha) {
+        const SDL3_Rect first_pixel = { 0, 0, 1, 1 };
+        SDL_Surface *pixels = sdl->RenderReadPixels(renderer, &first_pixel);
+        if (!pixels) {
+            fprintf(stderr, "BACKBUFFER_ALPHA readback=unavailable error=%s\n", sdl->GetError());
+        } else {
+            const SDL3_PixelFormatDetails *details = sdl->GetPixelFormatDetails(pixels->format);
+            uint8_t r = 0, g = 0, b = 0, a = 0;
+            if (details && details->bytes_per_pixel == 4 && pixels->pixels) {
+                uint32_t pixel = *(const uint32_t *)pixels->pixels;
+                sdl->GetRGBA(pixel, details, NULL, &r, &g, &b, &a);
+                printf("BACKBUFFER_ALPHA readback=yes format=%s alpha_bits=%u rgba=%u,%u,%u,%u (pre-present only; compositor output unverified)\n",
+                       sdl->GetPixelFormatName(pixels->format), details->abits, r, g, b, a);
+                if (alpha_ok) *alpha_ok = details->abits > 0 && a == 128;
+            } else {
+                printf("BACKBUFFER_ALPHA readback=yes format=%s alpha_bits=%u pixel_check=unavailable\n",
+                       sdl->GetPixelFormatName(pixels->format), details ? details->abits : 0);
+            }
+            sdl->DestroySurface(pixels);
+            fflush(stdout);
+        }
     }
     if (!sdl->RenderPresent(renderer)) {
         print_error(sdl, "SDL_RenderPresent");
@@ -290,6 +341,13 @@ int main(int argc, char **argv) {
     LOAD(sdl, library, RenderPresent, "SDL_RenderPresent");
     LOAD(sdl, library, GetWindowSize, "SDL_GetWindowSize");
     LOAD(sdl, library, GetRenderOutputSize, "SDL_GetRenderOutputSize");
+    LOAD(sdl, library, GetRendererName, "SDL_GetRendererName");
+    LOAD(sdl, library, GetWindowPixelFormat, "SDL_GetWindowPixelFormat");
+    LOAD(sdl, library, GetPixelFormatName, "SDL_GetPixelFormatName");
+    LOAD(sdl, library, GetPixelFormatDetails, "SDL_GetPixelFormatDetails");
+    LOAD(sdl, library, RenderReadPixels, "SDL_RenderReadPixels");
+    LOAD(sdl, library, DestroySurface, "SDL_DestroySurface");
+    LOAD(sdl, library, GetRGBA, "SDL_GetRGBA");
     LOAD(sdl, library, ShowWindow, "SDL_ShowWindow");
     LOAD(sdl, library, HideWindow, "SDL_HideWindow");
     LOAD(sdl, library, GetWindowFlags, "SDL_GetWindowFlags");
@@ -358,12 +416,44 @@ int main(int argc, char **argv) {
         close_library(library);
         return 1;
     }
-    if (!render_tint(&sdl, renderer)) {
+    uint32_t window_format = sdl.GetWindowPixelFormat(window);
+    const SDL3_PixelFormatDetails *window_details = sdl.GetPixelFormatDetails(window_format);
+    printf("RENDERER name=%s window_format=%s alpha_bits=%u alpha_mask=0x%08x\n",
+           sdl.GetRendererName(renderer), sdl.GetPixelFormatName(window_format),
+           window_details ? window_details->abits : 0,
+           window_details ? window_details->amask : 0);
+    fflush(stdout);
+    bool backbuffer_alpha_ok = false;
+    if (!render_tint(&sdl, renderer, true, &backbuffer_alpha_ok)) {
         sdl.DestroyRenderer(renderer);
         sdl.DestroyWindow(window);
         sdl.Quit();
         close_library(library);
         return 1;
+    }
+    if (!backbuffer_alpha_ok) {
+        fprintf(stderr, "RENDERER alpha=not-confirmed retry=opengles2\n");
+        sdl.DestroyRenderer(renderer);
+        renderer = sdl.CreateRenderer(window, "opengles2");
+        if (!renderer) {
+            fprintf(stderr, "RENDERER retry=opengles2 failed error=%s; retrying SDL default\n", sdl.GetError());
+            renderer = sdl.CreateRenderer(window, NULL);
+        }
+        if (!renderer) {
+            print_error(&sdl, "SDL_CreateRenderer fallback");
+            sdl.DestroyWindow(window);
+            sdl.Quit();
+            close_library(library);
+            return 1;
+        }
+        printf("RENDERER selected=%s fallback=alpha-check\n", sdl.GetRendererName(renderer));
+        if (!render_tint(&sdl, renderer, true, &backbuffer_alpha_ok)) {
+            sdl.DestroyRenderer(renderer);
+            sdl.DestroyWindow(window);
+            sdl.Quit();
+            close_library(library);
+            return 1;
+        }
     }
     printf("TINT color=24,64,128,128 premultiplied-alpha intended-rgb=48,128,255 global-opacity=not-requested\n");
     if (!hidden && !sdl.ShowWindow(window)) {
@@ -383,7 +473,7 @@ int main(int argc, char **argv) {
         close_library(library);
         return 1;
     }
-    if (!hidden && !render_tint(&sdl, renderer)) {
+    if (!hidden && !render_tint(&sdl, renderer, false, NULL)) {
         hide_after_setup_failure(&sdl, window);
         sdl.DestroyRenderer(renderer);
         sdl.DestroyWindow(window);
@@ -434,7 +524,7 @@ int main(int argc, char **argv) {
                        event.type == SDL_EVENT_RENDER_DEVICE_RESET) {
                 printf("REDRAW event=0x%x\n", event.type);
                 if (!print_surface_dimensions(&sdl, window, renderer) ||
-                    !render_tint(&sdl, renderer)) {
+                    !render_tint(&sdl, renderer, false, NULL)) {
                     hide_after_setup_failure(&sdl, window);
                     quit_reason = "tint redraw failed";
                     running = false;

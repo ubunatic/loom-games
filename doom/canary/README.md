@@ -26,15 +26,27 @@ default and draws blue/cyan with premultiplied RGB and per-pixel alpha (`24,64,1
 representing blue `48,128,255` at 50%). It does not request
 global window opacity, avoiding a second opacity multiplier. Relative mouse mode and a window
 mouse grab are requested after focus is gained. The canary verifies SDL reports the fullscreen
-and transparent flags, creates the renderer, and presents a full-target fill while hidden. It
+and transparent flags, logs the selected renderer and window pixel format/alpha mask, then
+reads back the cleared backbuffer once while hidden and reports its pixel format and first-pixel
+RGBA. These diagnostics run before the surface is shown. A successful alpha readback confirms
+only SDL's pre-present buffer, not compositor output. If alpha is absent or not 128, it retries
+with SDL's `opengles2` renderer (the SDL 3.4.16 Wayland GL path requests an 8-bit alpha channel
+for transparent windows); if that renderer is unavailable, it cleanly retries SDL's default
+renderer. The selected renderer and a second readback are logged. This fallback still cannot
+guarantee compositor output. It creates the renderer and presents a
+full-target fill while hidden. It
 then explicitly shows the window unless `--hidden` was passed, queries and logs the window and
 renderer output dimensions, and presents the fill again. It redraws on expose, resize, pixel
 size, display-scale, restore, fullscreen-transition, and render-reset events. Setup failures
 exit while the window is hidden; a visible redraw failure hides the window before teardown. The `--transparent` option
 is accepted as a redundant explicit request; transparency is now the default.
 
-SDL flag/API success cannot prove the compositor honors per-pixel alpha or displays the full
-desktop surface. Transparent-buffer and alpha behavior varies by backend/compositor; the
+SDL flag/API success and a backbuffer alpha readback cannot prove the compositor honors
+per-pixel alpha or displays the full desktop surface. X11 and Wayland are separate backend
+results: record the actual `SDL video driver` for each owner-operated visual check. The current
+owner report confirms pointer capture on the default Wayland backend, but reports an opaque
+window; Wayland translucency remains unresolved. X11's prior tint observation does not establish
+Wayland behavior. Transparent-buffer and alpha behavior varies by backend/compositor; the
 operator must visually verify surface dimensions and translucency. The `not_hidden` state field
 only reports that SDL's hidden flag is clear; it does not establish compositor visibility.
 Relative mode hides the cursor and requests relative pointer input;

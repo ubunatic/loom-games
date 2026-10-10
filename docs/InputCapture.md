@@ -154,11 +154,17 @@ receives them. In the terminal, press
 `Enter`, `Ctrl+G` or `m`, or click, to grab again; `Esc`, the arrow keys and `WASD` are sent to Doom and then grab. `Ctrl+Q` or `F10` in the grabber quits the session. The SDL2 fallback keeps its small
 visible window and existing controls.
 
-Wayland findings: SDL2 surface alpha was treated as opaque, and GNOME also made an SDL3 window
-opaque when it entered fullscreen state. SDL3 windowed-fullscreen with `SDL_WINDOW_TRANSPARENT`
-composites correctly. Its buffer requires premultiplied color channels; nonzero RGB with zero alpha
-produced a magenta glow. Wayland pointer lock only engages while the pointer is over the capture
-surface, so the display-bounds window must remain over the pointer while grabbed.
+Wayland findings: SDL2 surface alpha was treated as opaque, and GNOME previously made an SDL3
+window opaque after a fullscreen transition. SDL 3.4.16's Wayland backend supports transparent
+alpha buffers, and its buffer requires premultiplied color channels; nonzero RGB with zero alpha
+produced a magenta glow. The current owner run confirms pointer capture on the default Wayland
+backend but reports the updated tint window is opaque, despite transparent/fullscreen flags and
+3072x1728 window/renderer output. This conflicts with the earlier X11 owner observation of tint;
+do not combine those as one result. Wayland translucency remains unresolved pending renderer,
+window-format, and backbuffer-alpha diagnostics plus owner-operated visual confirmation. The
+backbuffer readback is pre-present only and cannot establish compositor output. Wayland pointer
+lock only engages while the pointer is over the capture surface, so the display-bounds window
+must remain over the pointer while grabbed.
 
 Key behaviors:
 
@@ -309,8 +315,13 @@ flag as desktop-resolution fullscreen; no exclusive display mode is selected. Th
 creation lets SDL initialize the window/renderer at desktop size. The passed initial dimensions
 are 640x360, but SDL documents these as ignored for desktop fullscreen. SDL/window-manager policy
 can still reject or alter fullscreen. While hidden,
-the canary creates a renderer, verifies SDL retained the transparent-window flag, and fills and
-presents premultiplied blue/cyan with alpha 128/255. It does not call `SDL_SetWindowOpacity`,
+the canary creates a renderer, verifies SDL retained the transparent-window flag, logs renderer
+name and window pixel format/alpha support, and reads back the clear once to report backbuffer
+format and pixel RGBA where available. If the readback does not preserve alpha 128, it retries
+with SDL's `opengles2` renderer; SDL 3.4.16's Wayland GL path requests an 8-bit alpha channel for
+transparent windows. If unavailable, it falls back cleanly to SDL's default renderer. This
+pre-present readback cannot prove compositor output. It fills and presents premultiplied blue/cyan
+with alpha 128/255. It does not call `SDL_SetWindowOpacity`,
 avoiding a second opacity multiplier. It then shows the window, logs SDL window and renderer-output sizes,
 and presents again because backbuffer contents may not survive mapping. Expose, resize, pixel
 size, display-scale, restore, fullscreen-transition, and renderer-reset events trigger another
@@ -318,7 +329,9 @@ full-target clear and present. If setup fails before showing, it exits while hid
 redraw fails, it hides the window before cleanup. The renderer is destroyed before its window. These flags and API
 success do not prove the compositor honors per-pixel alpha or presents the expected desktop
 size. Transparent-window and alpha support varies by backend/compositor, so the operator must
-verify the dimensions and translucency visually. Pointer confinement from mouse grab is
+verify the dimensions and translucency visually. Keep Wayland and X11 reports distinct: the
+latest owner report says Wayland pointer capture works but the window is opaque; an earlier X11
+tint observation is not Wayland evidence. Pointer confinement from mouse grab is
 separate from OS window focus: the canary releases grab and relative mode on focus loss, but
 cannot prevent focus changes or trap Alt+Tab.
 

@@ -97,6 +97,14 @@ after verification against SDL 3.4.16's upstream header; no explicit fullscreen 
 is set. Display-free compile checks and `make install` passed, but the canary was not launched.
 Visibility, opacity, and mouse motion therefore remain for physical owner verification.
 
+The owner then reported the app appeared only as a hidden Alt+Tab entry and lost focus when
+clicked. Commits `4259a74` and `a08500d` make the hidden-before-show setup draw a solid
+blue/cyan fill at 0.5 whole-window opacity, explicitly show the window, and redraw after
+showing; they also defer pointer capture until `FOCUS_GAINED`. Setup failure hides and
+cleans up the window. Display-free compile checks, `git diff --check`, and `make install`
+passed. No GUI or synthetic input was run, so visual appearance and click/focus behavior
+still need physical owner verification.
+
 ## Remaining work
 
 M1 requires actual key down/up, relative motion, focus loss/regrab, visibility, and

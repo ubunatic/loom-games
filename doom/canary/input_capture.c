@@ -30,6 +30,7 @@ static void close_library(library_handle handle) { dlclose(handle); }
 #endif
 
 typedef struct SDL_Window SDL_Window;
+typedef struct SDL_Renderer SDL_Renderer;
 typedef union {
     uint32_t type;
     uint64_t alignment;
@@ -67,6 +68,12 @@ typedef bool (*SDL_SetWindowMouseGrab_fn)(SDL_Window *, bool);
 typedef bool (*SDL_SetWindowRelativeMouseMode_fn)(SDL_Window *, bool);
 typedef bool (*SDL_SetWindowOpacity_fn)(SDL_Window *, float);
 typedef bool (*SDL_SetWindowFullscreen_fn)(SDL_Window *, bool);
+typedef SDL_Renderer *(*SDL_CreateRenderer_fn)(SDL_Window *, const char *);
+typedef void (*SDL_DestroyRenderer_fn)(SDL_Renderer *);
+typedef bool (*SDL_SetRenderDrawColor_fn)(SDL_Renderer *, uint8_t, uint8_t, uint8_t, uint8_t);
+typedef bool (*SDL_RenderClear_fn)(SDL_Renderer *);
+typedef bool (*SDL_RenderPresent_fn)(SDL_Renderer *);
+typedef bool (*SDL_ShowWindow_fn)(SDL_Window *);
 typedef uint64_t (*SDL_GetWindowFlags_fn)(SDL_Window *);
 typedef bool (*SDL_PollEvent_fn)(SDL_Event *);
 typedef const char *(*SDL_GetError_fn)(void);
@@ -102,6 +109,12 @@ typedef struct {
     SDL_SetWindowRelativeMouseMode_fn SetWindowRelativeMouseMode;
     SDL_SetWindowOpacity_fn SetWindowOpacity;
     SDL_SetWindowFullscreen_fn SetWindowFullscreen;
+    SDL_CreateRenderer_fn CreateRenderer;
+    SDL_DestroyRenderer_fn DestroyRenderer;
+    SDL_SetRenderDrawColor_fn SetRenderDrawColor;
+    SDL_RenderClear_fn RenderClear;
+    SDL_RenderPresent_fn RenderPresent;
+    SDL_ShowWindow_fn ShowWindow;
     SDL_GetWindowFlags_fn GetWindowFlags;
     SDL_PollEvent_fn PollEvent;
     SDL_GetError_fn GetError;
@@ -155,7 +168,7 @@ static bool set_mouse_grab(SDL_API *sdl, SDL_Window *window, bool enabled, const
 
 static void print_window_state(SDL_API *sdl, SDL_Window *window, const char *label) {
     uint64_t flags = sdl->GetWindowFlags(window);
-    printf("STATE %s flags=0x%llx shown=%s hidden=%s focused=%s transparent=%s\n",
+    printf("STATE %s flags=0x%llx not_hidden=%s hidden=%s focused=%s transparent=%s\n",
            label, (unsigned long long)flags,
            (flags & SDL_WINDOW_HIDDEN) ? "no" : "yes",
            (flags & SDL_WINDOW_HIDDEN) ? "yes" : "no",
@@ -210,6 +223,12 @@ int main(int argc, char **argv) {
     LOAD(sdl, library, SetWindowRelativeMouseMode, "SDL_SetWindowRelativeMouseMode");
     LOAD(sdl, library, SetWindowOpacity, "SDL_SetWindowOpacity");
     LOAD(sdl, library, SetWindowFullscreen, "SDL_SetWindowFullscreen");
+    LOAD(sdl, library, CreateRenderer, "SDL_CreateRenderer");
+    LOAD(sdl, library, DestroyRenderer, "SDL_DestroyRenderer");
+    LOAD(sdl, library, SetRenderDrawColor, "SDL_SetRenderDrawColor");
+    LOAD(sdl, library, RenderClear, "SDL_RenderClear");
+    LOAD(sdl, library, RenderPresent, "SDL_RenderPresent");
+    LOAD(sdl, library, ShowWindow, "SDL_ShowWindow");
     LOAD(sdl, library, GetWindowFlags, "SDL_GetWindowFlags");
     LOAD(sdl, library, PollEvent, "SDL_PollEvent");
     LOAD(sdl, library, GetError, "SDL_GetError");
@@ -228,7 +247,7 @@ int main(int argc, char **argv) {
 
     const char *driver = sdl.GetCurrentVideoDriver();
     printf("SDL video driver=%s\n", driver ? driver : "unknown");
-    uint64_t flags = SDL_WINDOW_BORDERLESS;
+    uint64_t flags = SDL_WINDOW_BORDERLESS | SDL_WINDOW_HIDDEN;
     if (hidden) flags |= SDL_WINDOW_HIDDEN;
     if (transparent) flags |= SDL_WINDOW_TRANSPARENT;
     SDL_Window *window = sdl.CreateWindow("Loom input-capture canary", 640, 360, flags);
@@ -241,6 +260,10 @@ int main(int argc, char **argv) {
 
     if (!sdl.SetWindowFullscreen(window, true)) {
         fprintf(stderr, "FULLSCREEN request=desktop result=failed error=%s\n", sdl.GetError());
+        sdl.DestroyWindow(window);
+        sdl.Quit();
+        close_library(library);
+        return 1;
     } else {
         printf("FULLSCREEN request=desktop result=success (window-manager appearance unverified)\n");
         fflush(stdout);
@@ -248,23 +271,68 @@ int main(int argc, char **argv) {
 
     if (!sdl.SetWindowOpacity(window, 0.5f)) {
         fprintf(stderr, "WINDOW_OPACITY request=0.5 result=failed error=%s\n", sdl.GetError());
+        sdl.DestroyWindow(window);
+        sdl.Quit();
+        close_library(library);
+        return 1;
     } else {
         printf("WINDOW_OPACITY request=0.5 result=success (compositor appearance unverified)\n");
         fflush(stdout);
+    }
+
+    SDL_Renderer *renderer = sdl.CreateRenderer(window, NULL);
+    if (!renderer) {
+        print_error(&sdl, "SDL_CreateRenderer");
+        sdl.DestroyWindow(window);
+        sdl.Quit();
+        close_library(library);
+        return 1;
+    }
+    if (!sdl.SetRenderDrawColor(renderer, 48, 128, 255, 255)) {
+        print_error(&sdl, "SDL_SetRenderDrawColor");
+        sdl.DestroyRenderer(renderer);
+        sdl.DestroyWindow(window);
+        sdl.Quit();
+        close_library(library);
+        return 1;
+    }
+    if (!sdl.RenderClear(renderer)) {
+        print_error(&sdl, "SDL_RenderClear");
+        sdl.DestroyRenderer(renderer);
+        sdl.DestroyWindow(window);
+        sdl.Quit();
+        close_library(library);
+        return 1;
+    }
+    if (!sdl.RenderPresent(renderer)) {
+        print_error(&sdl, "SDL_RenderPresent");
+        sdl.DestroyRenderer(renderer);
+        sdl.DestroyWindow(window);
+        sdl.Quit();
+        close_library(library);
+        return 1;
+    }
+    printf("TINT color=48,128,255,255 opacity=0.5\n");
+    if (!hidden && !sdl.ShowWindow(window)) {
+        print_error(&sdl, "SDL_ShowWindow");
+        sdl.DestroyRenderer(renderer);
+        sdl.DestroyWindow(window);
+        sdl.Quit();
+        close_library(library);
+        return 1;
     }
 
     printf("Canary started with borderless desktop fullscreen requested; click/focus the surface, press and release ordinary keys, and move the mouse.\n");
     printf("Focused-window quit shortcuts: Ctrl+C and F10. Terminal Ctrl+C sends SIGINT.\n");
     printf("Focus loss releases mouse grab and relative mode; focus gain requests both again. SDL pointer confinement does not prevent OS focus changes or Alt+Tab.\n");
     printf("Relative-mode API success and SDL flags do not prove delivered input or actual visibility.\n");
-    printf("Surface requested: hidden=%s transparent=%s desktop-fullscreen=yes opacity=0.5. Observe actual visibility and opacity.\n",
+    printf("Surface requested: hidden=%s transparent=%s desktop-fullscreen=yes tint=48,128,255 opacity=0.5. Observe actual visibility and opacity.\n",
            hidden ? "yes" : "no", transparent ? "yes" : "no");
     print_window_state(&sdl, window, "created");
-    if (!hidden) {
-        set_mouse_grab(&sdl, window, true, "initial");
-        set_relative_mouse_mode(&sdl, window, true, "initial");
-    } else {
+    if (hidden) {
         printf("RELATIVE_MODE not requested for hidden window; use focus tests to compare.\n");
+    } else {
+        printf("Mouse grab and relative mode will be requested after FOCUS_GAINED.\n");
     }
     fflush(stdout);
 
@@ -332,7 +400,8 @@ int main(int argc, char **argv) {
 
     set_mouse_grab(&sdl, window, false, "teardown");
     set_relative_mouse_mode(&sdl, window, false, "teardown");
-    printf("TEARDOWN destroying window and quitting SDL\n");
+    printf("TEARDOWN destroying renderer, window, and quitting SDL\n");
+    sdl.DestroyRenderer(renderer);
     sdl.DestroyWindow(window);
     sdl.Quit();
     close_library(library);

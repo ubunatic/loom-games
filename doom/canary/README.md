@@ -22,7 +22,9 @@ On Windows, ensure `SDL3.dll` is beside the canary or on `PATH`; on macOS, provi
 window, fills it with opaque blue/cyan (`48,128,255`), and requests whole-window opacity of
 0.5, plus SDL relative mouse mode and a window mouse grab after focus is gained. It creates the
 window hidden, requests fullscreen with `SDL_SetWindowFullscreen(window, true)`, renders the
-fill, then explicitly shows it unless `--hidden` was passed. It leaves the
+fill, then explicitly shows it unless `--hidden` was passed. It redraws after showing because
+the hidden-window backbuffer may not survive mapping. If that redraw fails, it hides the window
+before teardown. It leaves the
 fullscreen display mode unset, requesting SDL's desktop-resolution fullscreen mode rather
 than an exclusive resolution change. SDL or the window manager may reject or alter the request.
 Fullscreen, renderer, opacity, and show setup failures exit while the window is hidden.

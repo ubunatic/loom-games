@@ -306,8 +306,10 @@ resolution fullscreen, and the canary leaves the fullscreen display mode unset (
 does not request an exclusive resolution change. SDL/window-manager policy can reject or
 alter fullscreen, even if SDL reports the request succeeded. While the window is hidden, the
 canary requests global opacity `0.5` with `SDL_SetWindowOpacity`, creates an SDL renderer, fills
-and presents the opaque tint, then explicitly shows the window. A fullscreen, opacity, renderer,
-draw, present, or show failure exits after cleanup while the window is still hidden. Successful
+and presents the opaque tint, then explicitly shows the window and draws/presents the tint again
+so it does not rely on a hidden-window backbuffer surviving mapping. If the visible redraw fails,
+it hides the window before cleanup. A fullscreen, opacity, renderer, initial draw/present, or show
+failure exits after cleanup while the window is still hidden. Successful
 calls do not prove the compositor visibly applied fullscreen, tint, or opacity. Backend and
 compositor support vary, so the owner must visually verify the size, border, tint, and
 translucency. The optional `SDL_WINDOW_TRANSPARENT` flag requests per-pixel transparency and is

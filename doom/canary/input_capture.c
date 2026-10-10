@@ -74,6 +74,7 @@ typedef bool (*SDL_SetRenderDrawColor_fn)(SDL_Renderer *, uint8_t, uint8_t, uint
 typedef bool (*SDL_RenderClear_fn)(SDL_Renderer *);
 typedef bool (*SDL_RenderPresent_fn)(SDL_Renderer *);
 typedef bool (*SDL_ShowWindow_fn)(SDL_Window *);
+typedef bool (*SDL_HideWindow_fn)(SDL_Window *);
 typedef uint64_t (*SDL_GetWindowFlags_fn)(SDL_Window *);
 typedef bool (*SDL_PollEvent_fn)(SDL_Event *);
 typedef const char *(*SDL_GetError_fn)(void);
@@ -115,6 +116,7 @@ typedef struct {
     SDL_RenderClear_fn RenderClear;
     SDL_RenderPresent_fn RenderPresent;
     SDL_ShowWindow_fn ShowWindow;
+    SDL_HideWindow_fn HideWindow;
     SDL_GetWindowFlags_fn GetWindowFlags;
     SDL_PollEvent_fn PollEvent;
     SDL_GetError_fn GetError;
@@ -140,6 +142,28 @@ static void request_stop(int signal_number) {
 
 static void print_error(SDL_API *sdl, const char *operation) {
     fprintf(stderr, "%s failed: %s\n", operation, sdl->GetError());
+}
+
+static bool render_tint(SDL_API *sdl, SDL_Renderer *renderer) {
+    if (!sdl->SetRenderDrawColor(renderer, 48, 128, 255, 255)) {
+        print_error(sdl, "SDL_SetRenderDrawColor");
+        return false;
+    }
+    if (!sdl->RenderClear(renderer)) {
+        print_error(sdl, "SDL_RenderClear");
+        return false;
+    }
+    if (!sdl->RenderPresent(renderer)) {
+        print_error(sdl, "SDL_RenderPresent");
+        return false;
+    }
+    return true;
+}
+
+static void hide_after_setup_failure(SDL_API *sdl, SDL_Window *window) {
+    if (!sdl->HideWindow(window)) {
+        fprintf(stderr, "SDL_HideWindow after setup failure failed: %s\n", sdl->GetError());
+    }
 }
 
 static bool set_relative_mouse_mode(SDL_API *sdl, SDL_Window *window, bool enabled, const char *phase) {
@@ -229,6 +253,7 @@ int main(int argc, char **argv) {
     LOAD(sdl, library, RenderClear, "SDL_RenderClear");
     LOAD(sdl, library, RenderPresent, "SDL_RenderPresent");
     LOAD(sdl, library, ShowWindow, "SDL_ShowWindow");
+    LOAD(sdl, library, HideWindow, "SDL_HideWindow");
     LOAD(sdl, library, GetWindowFlags, "SDL_GetWindowFlags");
     LOAD(sdl, library, PollEvent, "SDL_PollEvent");
     LOAD(sdl, library, GetError, "SDL_GetError");
@@ -288,24 +313,7 @@ int main(int argc, char **argv) {
         close_library(library);
         return 1;
     }
-    if (!sdl.SetRenderDrawColor(renderer, 48, 128, 255, 255)) {
-        print_error(&sdl, "SDL_SetRenderDrawColor");
-        sdl.DestroyRenderer(renderer);
-        sdl.DestroyWindow(window);
-        sdl.Quit();
-        close_library(library);
-        return 1;
-    }
-    if (!sdl.RenderClear(renderer)) {
-        print_error(&sdl, "SDL_RenderClear");
-        sdl.DestroyRenderer(renderer);
-        sdl.DestroyWindow(window);
-        sdl.Quit();
-        close_library(library);
-        return 1;
-    }
-    if (!sdl.RenderPresent(renderer)) {
-        print_error(&sdl, "SDL_RenderPresent");
+    if (!render_tint(&sdl, renderer)) {
         sdl.DestroyRenderer(renderer);
         sdl.DestroyWindow(window);
         sdl.Quit();
@@ -315,6 +323,15 @@ int main(int argc, char **argv) {
     printf("TINT color=48,128,255,255 opacity=0.5\n");
     if (!hidden && !sdl.ShowWindow(window)) {
         print_error(&sdl, "SDL_ShowWindow");
+        hide_after_setup_failure(&sdl, window);
+        sdl.DestroyRenderer(renderer);
+        sdl.DestroyWindow(window);
+        sdl.Quit();
+        close_library(library);
+        return 1;
+    }
+    if (!hidden && !render_tint(&sdl, renderer)) {
+        hide_after_setup_failure(&sdl, window);
         sdl.DestroyRenderer(renderer);
         sdl.DestroyWindow(window);
         sdl.Quit();

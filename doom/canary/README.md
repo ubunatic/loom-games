@@ -18,19 +18,23 @@ SDL_VIDEODRIVER=x11 make run-doom-capture-canary ARGS=--duration=15
 ```
 
 On Windows, ensure `SDL3.dll` is beside the canary or on `PATH`; on macOS, provide
-`libSDL3.dylib` or `SDL3.framework`. A normal run requests a borderless shown window, SDL
-relative mouse mode, and a window mouse grab while focused. Relative mode hides the cursor
-and requests relative pointer input; the grab confines the pointer to the window. Both are
-released on focus loss and requested again on focus gain. They do not prevent the OS from
-removing focus or trap Alt+Tab; normal focus loss and OS focus switching remain available.
-A successful API request is not proof that input is delivered.
+`libSDL3.dylib` or `SDL3.framework`. A normal run requests a borderless desktop-fullscreen
+window and whole-window opacity of 0.5, plus SDL relative mouse mode and a window mouse grab
+while focused. It does not set a fullscreen display mode, so it does not request an exclusive
+resolution change. SDL fullscreen and opacity support varies by backend and compositor; the
+API result does not prove that fullscreen or translucency was visibly applied. The operator
+must visually verify both. Relative mode hides the cursor and requests relative pointer input;
+the grab confines the pointer to the window. Both are released on focus loss and requested
+again on focus gain. Pointer confinement does not prevent OS focus changes or trap Alt+Tab;
+the OS may remove focus at any time. A successful API request is not proof that input is
+delivered.
 
 `--duration=seconds` (1 through 3600) ends the probe cleanly after a bounded run, useful for
 startup/teardown checks but not a substitute for interactive input. `--transparent` requests
-a transparent shown window; `--hidden` requests a hidden window and does not request relative
-mode. Flags and focus are reported, but do not prove actual visibility or capture. The
-operator must observe and report actual surface visibility. Transparency does not grant
-focus or global input access.
+per-pixel transparent composition; it is separate from global whole-window opacity and is not
+required for the default 0.5 opacity request. `--hidden` requests a hidden window and does not
+request relative mode. Flags and API results are diagnostic; the operator must observe and
+report actual visibility and opacity. Transparency does not grant focus or global input access.
 
 When the SDL window is focused, input is received there and event/quit/teardown logs appear
 in the launching terminal (or its redirected log), not as text in the window. To test the
@@ -83,7 +87,7 @@ SDL runtime/version:
 SDL video backend:
 Display server/compositor and version (Linux):
 Permissions/prompts and decisions:
-Surface requested (shown/hidden/transparent):
+Surface requested (desktop-fullscreen, opacity, shown/hidden, per-pixel transparent):
 Surface observed visible (yes/no; how observed):
 Focus obtained (yes/no; how obtained):
 Key down/up (physical result; key used):

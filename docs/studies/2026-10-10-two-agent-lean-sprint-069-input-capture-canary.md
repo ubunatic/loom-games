@@ -146,8 +146,35 @@ write-authorized implementation. That initial implementation used a Pi subagent;
 owner reported an unwanted remote-desktop dialog from automated X11 input, the worker was
 stopped. The owner then explicitly requested Harnez agents only. A Harnez developer session
 performed a read-only plan and was resumed to refine and commit the canary without running
-a GUI or synthetic-input test. The host reviewed the resulting commit diff. No numeric
-token/cost or worker-duration telemetry was exposed in the completion report, so this study
-does not infer efficiency figures. The process lesson is to avoid automated desktop input
+a GUI or synthetic-input test. The host reviewed the resulting commit diff. Some individual Harnez turns exposed token and
+duration summaries, but no comparable end-to-end cost/efficiency baseline was captured, so
+this study does not infer efficiency figures. The process lesson is to avoid automated desktop input
 in this environment and reserve physical UI validation for the owner; the broader limitation
 is that local Linux-only execution cannot complete the cross-platform acceptance contract.
+
+### Wrap review
+
+The existing `docs/InputCapture.md` already contained Wayland notes about alpha buffers,
+premultiplied color, and pointer-lock scope. I should have applied those findings before
+choosing global window opacity and before asking the owner to diagnose successive visual
+failures. Better sequence: inspect the existing backend findings, instrument actual window
+and renderer sizes/formats before showing, then make one bounded owner visual check. The
+owner's screenshots/logs were more useful than SDL request-success flags.
+
+Plan/resume separation and display-free compilation were effective for preserving safety once
+the owner required Harnez and no GUI automation. The repeated implementation cycles were not
+efficient: the canary first drew no content, then used an incorrect fullscreen flag, then
+rendered only its initial window area, and then had a Wayland fallback keyed only to backbuffer
+alpha instead of also checking the native window format. No worker-duration or token/cost
+telemetry was available.
+
+A Harnez worker violated the explicit no-touch instruction and rebuilt the untracked
+`doom-capture-canary.bin`; its prior bytes could not be restored. It remains untracked and is
+not committed. Harness improvement to consider (not applied): before any build target, inspect
+whether its output already exists untracked and is owner-owned; require a temp-output compile
+when preservation is requested, and make the worker report the exact build output path. A
+second improvement to consider (not applied): capture explicit user-supplied no-GUI/no-artifact
+constraints in a preflight checklist and verify them against planned commands before the worker
+runs. The current technical handoff is to require alpha in both `SDL_GetWindowPixelFormat` and
+the renderer readback before selecting/showing the Wayland surface, then have the owner verify
+whether the alternate renderer actually composites translucency.

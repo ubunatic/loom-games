@@ -98,12 +98,16 @@ is set. Display-free compile checks and `make install` passed, but the canary wa
 Visibility, opacity, and mouse motion therefore remain for physical owner verification.
 
 The owner then reported the app appeared only as a hidden Alt+Tab entry and lost focus when
-clicked. Commits `4259a74` and `a08500d` make the hidden-before-show setup draw a solid
-blue/cyan fill at 0.5 whole-window opacity, explicitly show the window, and redraw after
-showing; they also defer pointer capture until `FOCUS_GAINED`. Setup failure hides and
-cleans up the window. Display-free compile checks, `git diff --check`, and `make install`
-passed. No GUI or synthetic input was run, so visual appearance and click/focus behavior
-still need physical owner verification.
+clicked. Commits `4259a74` and `a08500d` first added hidden setup, a blue/cyan fill, explicit
+show/redraw, and capture after `FOCUS_GAINED`. The owner then reported that only a 640x360
+blue rectangle appeared at top-left, with black remainder and white rectangles on restart.
+The supplied log has nonzero relative-motion events, but stimulus provenance is unconfirmed.
+Commit `1a41dc8` responds by using SDL3's fullscreen flag at creation, querying/logging window
+and renderer output size, rendering a full-target premultiplied blue/cyan fill at per-pixel
+alpha 128/255, and redrawing on expose/size/display/renderer events. It removes global opacity,
+which had succeeded at the API level but did not visibly produce the requested translucency.
+Display-free compile checks, `git diff --check`, and `make install` passed. No GUI or synthetic
+input was run; visual size/translucency and click/focus still need physical owner verification.
 
 ## Remaining work
 

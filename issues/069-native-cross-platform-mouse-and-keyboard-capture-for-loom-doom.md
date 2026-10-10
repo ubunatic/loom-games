@@ -105,14 +105,19 @@ display-free compile checks and `make install`; it has not been launched or visu
 The next owner-run check should report actual surface size/visibility/translucency and any
 nonzero mouse motion. M1 remains open.
 
-**M1 visible tint follow-up (commits `4259a74`, `a08500d`)**: The owner reported the
-fullscreen app appeared only as a hidden Alt+Tab entry and lost focus on click. The canary
-now creates/configures the fullscreen window while hidden, renders a blue/cyan fill at 0.5
-whole-window opacity, explicitly shows it, and redraws after showing. It waits for
-`FOCUS_GAINED` before requesting mouse grab/relative mode. Setup failures hide/destroy the
-window. Display-free compile, `git diff --check`, and `make install` passed; no GUI test was
-run. The owner still needs to visually verify the tinted surface and retest click/focus and
-physical mouse motion. M1 remains open.
+**M1 visible tint follow-up (commits `4259a74`, `a08500d`, `1a41dc8`)**: The owner
+reported the fullscreen app initially appeared only as a hidden Alt+Tab entry and lost focus
+on click. The canary now configures while hidden, draws a blue/cyan fill, explicitly shows
+and redraws, and waits for `FOCUS_GAINED` before requesting mouse grab/relative mode. The owner
+then reported a blue rectangle at the original 640x360 size in the top-left, black over the
+rest, and white rectangles on restart. This shows that the fullscreen API request did not
+produce a correct full-surface image. The supplied log contains nonzero `MOTION` events, but
+the stimulus source has not been confirmed as physical. The latest refinement uses the SDL3
+fullscreen flag at window creation, checks/logs window and renderer-output dimensions, draws
+a full-target premultiplied blue/cyan fill at per-pixel alpha 128/255 (without global window
+opacity), and redraws on expose/size/display/renderer events. Display-free compile,
+`git diff --check`, and `make install` passed; no GUI test was run. Owner visual, focus, and
+physical-input verification remains outstanding. M1 remains open.
 
 M2: Implement the native capture backends and integrate them with Loom Doom without a
 visible capture window. Document any OS permission flow or platform limitation.

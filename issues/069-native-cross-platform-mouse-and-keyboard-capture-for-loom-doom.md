@@ -96,6 +96,15 @@ and the discrepancy between reported visibility and focus flags remains unresolv
 count mouse delivery or visibility as verified. The supplied log is the terminal-SIGINT run;
 the F10 result was reported separately.
 
+**M1 presentation refinement (commits `1a17639`, `1372eec`)**: In response to the
+owner's observation that no window was visible, the canary now creates a borderless window,
+requests SDL3 desktop fullscreen with `SDL_SetWindowFullscreen(window, true)` and no explicit
+fullscreen mode, and requests whole-window opacity `0.5`. SDL API success does not establish
+that the window manager/compositor visibly applied fullscreen or opacity. The change received
+display-free compile checks and `make install`; it has not been launched or visually checked.
+The next owner-run check should report actual surface size/visibility/translucency and any
+nonzero mouse motion. M1 remains open.
+
 M2: Implement the native capture backends and integrate them with Loom Doom without a
 visible capture window. Document any OS permission flow or platform limitation.
 

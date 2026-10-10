@@ -90,6 +90,13 @@ motion delivery. Record the visual observation as unresolved despite the SDL fla
 reported separately from the supplied SIGINT log. Any follow-up visual or mouse check should
 remain physical and owner-operated.
 
+To address the owner's report that no window was visibly apparent, commits `1a17639` and
+`1372eec` now request a borderless SDL3 desktop-fullscreen window and 0.5 global window
+opacity. The initial hardcoded fullscreen flag was corrected to `SDL_SetWindowFullscreen`
+after verification against SDL 3.4.16's upstream header; no explicit fullscreen display mode
+is set. Display-free compile checks and `make install` passed, but the canary was not launched.
+Visibility, opacity, and mouse motion therefore remain for physical owner verification.
+
 ## Remaining work
 
 M1 requires actual key down/up, relative motion, focus loss/regrab, visibility, and

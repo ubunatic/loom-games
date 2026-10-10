@@ -18,20 +18,25 @@ SDL_VIDEODRIVER=x11 make run-doom-capture-canary ARGS=--duration=15
 ```
 
 On Windows, ensure `SDL3.dll` is beside the canary or on `PATH`; on macOS, provide
-`libSDL3.dylib` or `SDL3.framework`. A normal run requests a borderless desktop-fullscreen
-window, fills it with opaque blue/cyan (`48,128,255`), and requests whole-window opacity of
-0.5, plus SDL relative mouse mode and a window mouse grab after focus is gained. It creates the
-window hidden, requests fullscreen with `SDL_SetWindowFullscreen(window, true)`, renders the
-fill, then explicitly shows it unless `--hidden` was passed. It redraws after showing because
-the hidden-window backbuffer may not survive mapping. If that redraw fails, it hides the window
-before teardown. It leaves the
-fullscreen display mode unset, requesting SDL's desktop-resolution fullscreen mode rather
-than an exclusive resolution change. SDL or the window manager may reject or alter the request.
-Fullscreen, renderer, opacity, and show setup failures exit while the window is hidden.
-Fullscreen and opacity support varies by backend and compositor; API success does not prove
-that fullscreen, tint, or translucency was visibly applied. The operator must visually verify
-all three. The `not_hidden` state field only reports that SDL's hidden flag is clear; it does
-not establish that the compositor displayed the window.
+`libSDL3.dylib` or `SDL3.framework`. A normal run creates a hidden, borderless
+desktop-fullscreen window using SDL's `SDL_WINDOW_FULLSCREEN` flag at creation. SDL uses the
+desktop resolution without an exclusive display mode; SDL ignores the passed 640x360 dimensions
+in fullscreen mode. The canary requests `SDL_WINDOW_TRANSPARENT` by
+default and draws blue/cyan with premultiplied RGB and per-pixel alpha (`24,64,128,128`,
+representing blue `48,128,255` at 50%). It does not request
+global window opacity, avoiding a second opacity multiplier. Relative mouse mode and a window
+mouse grab are requested after focus is gained. The canary verifies SDL reports the fullscreen
+and transparent flags, creates the renderer, and presents a full-target fill while hidden. It
+then explicitly shows the window unless `--hidden` was passed, queries and logs the window and
+renderer output dimensions, and presents the fill again. It redraws on expose, resize, pixel
+size, display-scale, restore, fullscreen-transition, and render-reset events. Setup failures
+exit while the window is hidden; a visible redraw failure hides the window before teardown. The `--transparent` option
+is accepted as a redundant explicit request; transparency is now the default.
+
+SDL flag/API success cannot prove the compositor honors per-pixel alpha or displays the full
+desktop surface. Transparent-buffer and alpha behavior varies by backend/compositor; the
+operator must visually verify surface dimensions and translucency. The `not_hidden` state field
+only reports that SDL's hidden flag is clear; it does not establish compositor visibility.
 Relative mode hides the cursor and requests relative pointer input;
 the grab confines the pointer to the window. Both are released on focus loss and requested
 again on focus gain. Pointer confinement does not prevent OS focus changes or trap Alt+Tab;
@@ -39,11 +44,10 @@ the OS may remove focus at any time. A successful API request is not proof that 
 delivered.
 
 `--duration=seconds` (1 through 3600) ends the probe cleanly after a bounded run, useful for
-startup/teardown checks but not a substitute for interactive input. `--transparent` requests
-per-pixel transparent composition; it is separate from global whole-window opacity and is not
-required for the default 0.5 opacity request. `--hidden` requests a hidden window and does not
-request relative mode. Flags and API results are diagnostic; the operator must observe and
-report actual visibility and opacity. Transparency does not grant focus or global input access.
+startup/teardown checks but not a substitute for interactive input. `--hidden` keeps the
+configured transparent window hidden and does not request relative mode. Flags and API results
+are diagnostic; the operator must observe and report actual visibility and translucency.
+Transparency does not grant focus or global input access.
 
 When the SDL window is focused, input is received there and event/quit/teardown logs appear
 in the launching terminal (or its redirected log), not as text in the window. To test the
@@ -73,8 +77,8 @@ consumed as quit shortcuts, not logged as ordinary keys.
    and `TEARDOWN complete`. Then focus the terminal and press Ctrl+C; verify
    `QUIT reason=terminal SIGINT` and completed teardown. Close-window and
    `--duration=seconds` exits should also log their quit reason and teardown.
-6. Repeat with `--hidden` and, separately, `--transparent`. Record the actual visibility
-   and focus behavior; do not infer them from the requested flags.
+6. Repeat with `--hidden`. Record the actual visibility and focus behavior; do not infer them
+   from the requested flags.
 7. Do not use automated or synthetic input for this procedure. If an independently obtained
    synthetic-input result is recorded, label it **synthetic** and report it separately;
    synthetic input does not establish physical input behavior.
@@ -96,7 +100,7 @@ SDL runtime/version:
 SDL video backend:
 Display server/compositor and version (Linux):
 Permissions/prompts and decisions:
-Surface requested (desktop-fullscreen, opacity, shown/hidden, per-pixel transparent):
+Surface requested (desktop-fullscreen, per-pixel alpha, shown/hidden, transparent buffer):
 Surface observed visible (yes/no; how observed):
 Focus obtained (yes/no; how obtained):
 Key down/up (physical result; key used):

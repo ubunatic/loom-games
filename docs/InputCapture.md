@@ -288,36 +288,39 @@ with `make doom-capture-canary`; run with an explicit `SDL_VIDEODRIVER` using
 the physical-input procedure, synthetic-input distinction, visibility/permission notes, and
 evidence template. The canary prints key down/up, relative motion, focus transitions,
 relative-mode and mouse-grab request/release results, quit reasons, SDL version/backend, and
-teardown status. It renders an opaque blue/cyan fill (`48,128,255`) and requests global
-opacity `0.5`. The window is configured while hidden and explicitly shown after successful
-fullscreen, opacity, and renderer setup unless `--hidden` is passed. While focused, it requests
-SDL relative mode and a window mouse grab after `FOCUS_GAINED`. It explicitly releases both on
-focus loss and requests them again on focus gain. SDL
-cannot promise the OS will never remove focus; Alt+Tab and normal OS focus switching are not
-trapped.
+teardown status. It creates a hidden desktop-fullscreen window with `SDL_WINDOW_FULLSCREEN`
+and `SDL_WINDOW_TRANSPARENT` set at creation. It draws premultiplied blue/cyan
+(`24,64,128,128`, representing blue `48,128,255` at 50% alpha) and does not request global
+window opacity. It presents the tint while hidden,
+explicitly shows the window unless `--hidden` is passed, logs window and renderer-output
+dimensions, then presents the tint again. It redraws on expose, resize, pixel-size, display-scale,
+restore, fullscreen-transition, and render-reset events. While focused, it requests SDL relative
+mode and a window mouse grab after `FOCUS_GAINED`. It explicitly releases both on focus loss and
+requests them again on focus gain. SDL cannot promise the OS will never remove focus; Alt+Tab and
+normal OS focus switching are not trapped.
 The `not_hidden` state field only reports that SDL's hidden flag is clear; it does not prove
 that the compositor displayed the surface. Flags and successful API requests are diagnostics,
 not proof of visibility or delivered input.
 Its bounded `--duration=N` option is for controlled startup/teardown checks only.
 
-The canary creates a borderless window, then requests fullscreen with
-`SDL_SetWindowFullscreen(window, true)`. SDL3 documents `SDL_WINDOW_FULLSCREEN` as desktop
-resolution fullscreen, and the canary leaves the fullscreen display mode unset (NULL), so it
-does not request an exclusive resolution change. SDL/window-manager policy can reject or
-alter fullscreen, even if SDL reports the request succeeded. While the window is hidden, the
-canary requests global opacity `0.5` with `SDL_SetWindowOpacity`, creates an SDL renderer, fills
-and presents the opaque tint, then explicitly shows the window and draws/presents the tint again
-so it does not rely on a hidden-window backbuffer surviving mapping. If the visible redraw fails,
-it hides the window before cleanup. A fullscreen, opacity, renderer, initial draw/present, or show
-failure exits after cleanup while the window is still hidden. Successful
-calls do not prove the compositor visibly applied fullscreen, tint, or opacity. Backend and
-compositor support vary, so the owner must visually verify the size, border, tint, and
-translucency. The optional `SDL_WINDOW_TRANSPARENT` flag requests per-pixel transparency and is
-separate from global opacity. The renderer is destroyed before its window.
-`SDL_WINDOW_TRANSPARENT` remains an optional per-pixel transparency request and is not needed
-for global window opacity. Pointer confinement from mouse grab is separate from OS window
-focus: the canary releases grab and relative mode on focus loss, but cannot prevent focus
-changes or trap Alt+Tab.
+The canary creates a hidden borderless window with `SDL_WINDOW_FULLSCREEN` at creation, then
+confirms the fullscreen request with `SDL_SetWindowFullscreen(window, true)`. SDL3 defines that
+flag as desktop-resolution fullscreen; no exclusive display mode is selected. The flag at
+creation lets SDL initialize the window/renderer at desktop size. The passed initial dimensions
+are 640x360, but SDL documents these as ignored for desktop fullscreen. SDL/window-manager policy
+can still reject or alter fullscreen. While hidden,
+the canary creates a renderer, verifies SDL retained the transparent-window flag, and fills and
+presents premultiplied blue/cyan with alpha 128/255. It does not call `SDL_SetWindowOpacity`,
+avoiding a second opacity multiplier. It then shows the window, logs SDL window and renderer-output sizes,
+and presents again because backbuffer contents may not survive mapping. Expose, resize, pixel
+size, display-scale, restore, fullscreen-transition, and renderer-reset events trigger another
+full-target clear and present. If setup fails before showing, it exits while hidden; if a later
+redraw fails, it hides the window before cleanup. The renderer is destroyed before its window. These flags and API
+success do not prove the compositor honors per-pixel alpha or presents the expected desktop
+size. Transparent-window and alpha support varies by backend/compositor, so the operator must
+verify the dimensions and translucency visually. Pointer confinement from mouse grab is
+separate from OS window focus: the canary releases grab and relative mode on focus loss, but
+cannot prevent focus changes or trap Alt+Tab.
 
 ### Recorded Linux tool checks (2026-10-10)
 

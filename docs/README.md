@@ -22,6 +22,7 @@
 | [studies/2026-10-06-container-and-native-capture-research.md](studies/2026-10-06-container-and-native-capture-research.md) | Container Installation and Native Input Capture Research |
 | [studies/2026-10-06-release-recovery.md](studies/2026-10-06-release-recovery.md) | Loom Games v0.1.5 Release Recovery |
 | [studies/2026-10-06-terminal-input-sprint.md](studies/2026-10-06-terminal-input-sprint.md) | Loom Doom Terminal Input: Mouse Grab, Key Release, and Live Verification |
+| [studies/2026-10-10-two-agent-lean-sprint-069-input-capture-canary.md](studies/2026-10-10-two-agent-lean-sprint-069-input-capture-canary.md) | Issue 069 Lean Sprint: SDL Input-Capture Canary |
 | [studies/SnakeV0Challenges.md](studies/SnakeV0Challenges.md) | Snake v0 Implementation Challenges & Retrospective |
 | [studies/google-jules-performance-story.md](studies/google-jules-performance-story.md) | Google Jules performance work across Cati and Loom Games |
 

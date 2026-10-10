@@ -59,6 +59,15 @@ Windows and macOS require native host runs. Do not claim M1 complete or proceed 
 cross-platform behavior is verified without those results. If native hosts are unavailable,
 report the exact remaining owner-run checks and leave the issue open.
 
+**M1 progress (partial, commit `1cfde0a`)**: Added a standalone SDL3 canary and runbook.
+It built and completed bounded startup/teardown checks on Fedora 44 with SDL 3.4.16 on
+Wayland and X11/XWayland. The Wayland surface did not report focus at creation; the X11
+surface did. These runs did not exercise physical or synthetic key/mouse input, focus loss,
+permissions, or independently observe actual transparency/visibility. Native macOS and
+Windows runs are unavailable here. M1 remains open pending live input checks on Linux and
+native evidence for Windows and macOS. A successful relative-mode API request is not proof
+that input capture is active; record delivered motion/key events separately.
+
 M2: Implement the native capture backends and integrate them with Loom Doom without a
 visible capture window. Document any OS permission flow or platform limitation.
 

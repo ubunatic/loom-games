@@ -82,6 +82,14 @@ Harnez verification was display-free: warning-clean compile to a temporary outpu
 physical input was tested after the refinement. The generated `doom-capture-canary.bin`
 from the owner's prior run remains untracked and was not staged or altered.
 
+In a post-refinement X11 run, the owner reported that no window was visibly apparent and
+that F10 exits. The supplied redirected log nevertheless reports `shown=yes`, later
+`focused=yes`, ordinary key events, focus loss/regain, and orderly terminal SIGINT teardown.
+It contains only zero-delta `MOTION xrel=0.000 yrel=0.000`, so it does not establish mouse
+motion delivery. Record the visual observation as unresolved despite the SDL flags; F10 was
+reported separately from the supplied SIGINT log. Any follow-up visual or mouse check should
+remain physical and owner-operated.
+
 ## Remaining work
 
 M1 requires actual key down/up, relative motion, focus loss/regrab, visibility, and

@@ -87,6 +87,15 @@ passed without launching the canary. No physical mouse, focused-window shortcut,
 were run after the change to avoid further desktop automation/dialogs. Owner-run mouse
 motion, focus transition, and exit-key checks remain outstanding.
 
+**M1 owner-run X11 follow-up**: The owner reports that no window was visibly apparent and
+that F10 exits the canary. The supplied redirected log reports the X11 driver, `shown=yes`,
+subsequent `focused=yes`, ordinary key events, focus loss/regain, and orderly terminal
+SIGINT teardown. However, it contains only `MOTION xrel=0.000 yrel=0.000`; there is no
+nonzero mouse-motion evidence. SDL flags do not override the owner's visual observation,
+and the discrepancy between reported visibility and focus flags remains unresolved. Do not
+count mouse delivery or visibility as verified. The supplied log is the terminal-SIGINT run;
+the F10 result was reported separately.
+
 M2: Implement the native capture backends and integrate them with Loom Doom without a
 visible capture window. Document any OS permission flow or platform limitation.
 

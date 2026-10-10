@@ -317,12 +317,16 @@ are 640x360, but SDL documents these as ignored for desktop fullscreen. SDL/wind
 can still reject or alter fullscreen. While hidden,
 the canary creates a renderer, verifies SDL retained the transparent-window flag, logs renderer
 name and window pixel format/alpha support, and reads back the clear once to report backbuffer
-format and pixel RGBA where available. If the readback does not preserve alpha 128, it retries
-with SDL's `opengles2` renderer; SDL 3.4.16's Wayland GL path requests an 8-bit alpha channel for
-transparent windows. The retry must report positive alpha bits and alpha 128; if renderer creation
-or verification fails, it hides/destroys the window and exits before showing. It never retries
-the previously measured default renderer. This pre-present readback cannot prove compositor
-output. It fills and presents premultiplied blue/cyan with alpha 128/255. It does not call `SDL_SetWindowOpacity`,
+format and pixel RGBA where available. If the backbuffer readback does not preserve alpha 128,
+it retries with SDL's `opengles2` renderer; SDL 3.4.16's Wayland GL path requests an 8-bit alpha
+channel for transparent windows. The retry must report positive backbuffer alpha bits and alpha
+128; if renderer creation or verification fails, it hides/destroys the window and exits before
+showing. This pre-present readback cannot prove compositor output. The latest owner-provided
+Wayland diagnostics showed `window_format=SDL_PIXELFORMAT_XRGB8888 alpha_bits=0` but
+`BACKBUFFER_ALPHA ... SDL_PIXELFORMAT_ABGR8888 alpha_bits=8 rgba=24,64,128,128`. The source at
+`5e33089` only retries when backbuffer alpha fails, so that report does not trigger the fallback
+and the window remains opaque. The follow-up must gate on both window-format and backbuffer
+alpha, then re-query the window format after choosing a renderer. It fills and presents premultiplied blue/cyan with alpha 128/255. It does not call `SDL_SetWindowOpacity`,
 avoiding a second opacity multiplier. It then shows the window, logs SDL window and renderer-output sizes,
 and presents again because backbuffer contents may not survive mapping. Expose, resize, pixel
 size, display-scale, restore, fullscreen-transition, and renderer-reset events trigger another

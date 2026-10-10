@@ -129,12 +129,14 @@ evidence remain to be recorded. M1 remains open.
 **M1 owner Wayland retest**: The owner reports pointer capture also works without forcing
 X11, but the tint appears opaque. The supplied default-backend log identifies SDL's Wayland
 driver, reports fullscreen/transparent flags, and reports window and renderer output at
-3072x1728. These flags and dimensions do not establish alpha composition. Commits `94119c8`
-and `5e33089` add renderer/window-format and pre-present backbuffer-alpha diagnostics, retry
-SDL's `opengles2` renderer when needed, and fail closed before showing if alpha cannot be
-verified. The owner should rerun this build and report the renderer/alpha diagnostics plus
-whether the desktop is visibly seen through the tint. Wayland translucency remains unresolved;
-M1 stays open.
+3072x1728. Later diagnostics show renderer `opengl`, window format `SDL_PIXELFORMAT_XRGB8888`
+with zero alpha bits, but renderer backbuffer `SDL_PIXELFORMAT_ABGR8888` with 8 alpha bits and
+pixel alpha 128. This explains the opaque presentation: the renderer backbuffer contains alpha,
+but the reported window format does not. The code at `5e33089` only retries `opengles2` when
+the backbuffer-alpha check fails, so this observed case does not trigger the fallback. Follow-up:
+require both window-format and backbuffer alpha, re-query both after trying `opengles2`, and
+show only if both are alpha-capable; otherwise fail closed. Wayland translucency remains
+unresolved; M1 stays open.
 
 M2: Implement the native capture backends and integrate them with Loom Doom without a
 visible capture window. Document any OS permission flow or platform limitation.

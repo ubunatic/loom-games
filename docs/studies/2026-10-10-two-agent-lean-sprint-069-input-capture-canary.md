@@ -79,8 +79,11 @@ promise persistent OS focus.
 
 Harnez verification was display-free: warning-clean compile to a temporary output path,
 `git diff --check`, and `make install` passed. No canary was launched and no synthetic or
-physical input was tested after the refinement. The generated `doom-capture-canary.bin`
-from the owner's prior run remains untracked and was not staged or altered.
+physical input was tested after the refinement. The generated `doom-capture-canary.bin` remains untracked and was not staged. A later
+Harnez worker inadvertently rebuilt this owner artifact during alpha diagnostics despite an
+explicit instruction to preserve it; its prior binary contents could not be restored. Do not
+assume the untracked binary is the owner's previous build; rebuild it from the current source
+when the owner next runs the canary.
 
 In a post-refinement X11 run, the owner reported that no window was visibly apparent and
 that F10 exits. The supplied redirected log nevertheless reports `shown=yes`, later
@@ -116,13 +119,16 @@ owner-run evidence for pointer confinement and focus-loss release. Exact window/
 and whether desktop content is visible through the tint remain unconfirmed. Focused-window
 Ctrl+C and required Wayland/Windows/macOS evidence remain open.
 
-The owner then reported pointer capture under the default, non-forced-X11 backend, but said
-the tint was opaque. The supplied log identifies SDL's Wayland driver, transparent/fullscreen
-flags, and 3072x1728 window and renderer dimensions. It does not prove compositor alpha. Commit
-`94119c8` adds renderer/window format and pre-present alpha readback; `5e33089` retries
-`opengles2` if needed and refuses to show an opaque fallback when alpha cannot be verified.
-The next owner run should report the new alpha diagnostics and whether desktop content is
-actually visible through the tint. No GUI or synthetic tests were run by the agents.
+The owner then reported pointer capture under the default, non-forced-X11 Wayland backend,
+but said the tint was opaque. The supplied log identifies fullscreen dimensions 3072x1728.
+Additional diagnostics show renderer `opengl`, native window format `SDL_PIXELFORMAT_XRGB8888`
+with no alpha bits, and backbuffer `SDL_PIXELFORMAT_ABGR8888` with alpha bits 8 and pixel alpha
+128. This explains the opaque result: alpha survives the renderer backbuffer but the reported
+window format has no alpha channel. The code at `5e33089` only falls back to `opengles2` when
+the backbuffer check fails, so this case does not trigger it. The handoff is to require both
+native window-format and backbuffer alpha, re-query after trying the alternate renderer, and
+fail closed if the window surface still has no alpha. No GUI or synthetic tests were run by
+the agents.
 
 ## Remaining work
 

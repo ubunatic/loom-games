@@ -9,7 +9,7 @@ require (
 	golang.org/x/term v0.44.0
 	gopkg.in/yaml.v3 v3.0.1
 	ubunatic.com/cati v0.2.9
-	ubunatic.com/loom v0.3.0
+	ubunatic.com/loom v0.3.6
 )
 
 require (

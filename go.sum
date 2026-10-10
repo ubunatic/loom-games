@@ -25,3 +25,5 @@ ubunatic.com/cati v0.2.9 h1:GeqyoFDxaJMDdNG9k3PCofS98GIZloRLrtM4meTzNhM=
 ubunatic.com/cati v0.2.9/go.mod h1:yaOdRLS1bod/SE8AKFGAWjxFNDRyjc+68nDBtMuLfrY=
 ubunatic.com/loom v0.3.0 h1:hUHHJwvA5siRqVdHd6bSkCWaNE62w7lCpZCcv4em5/o=
 ubunatic.com/loom v0.3.0/go.mod h1:yUDOCU6CfYjXV982wovuz/sizn5PuN7JVzimImQEIv8=
+ubunatic.com/loom v0.3.6 h1:k6NW0vHixXE7nO7ky5dXPMdU/UfjuCHlWCNs0kYZJBA=
+ubunatic.com/loom v0.3.6/go.mod h1:yUDOCU6CfYjXV982wovuz/sizn5PuN7JVzimImQEIv8=

@@ -1,4 +1,4 @@
-.PHONY: ⚙️ 🤖  # ⚙️ = manual/once, 🤖 = managed
+.PHONY: ⚙️ 🤖 doom-capture-canary run-doom-capture-canary  # ⚙️ = manual/once, 🤖 = managed
 
 _prim := \033[36m
 _rst  := \033[0m
@@ -10,6 +10,15 @@ DOOM_SHIM := libloomdoom.so
 INTERNAL_SHIM := internal/doom/libloomdoom.so
 DOOM_CAPTURE := doom-capture
 INTERNAL_CAPTURE := internal/doom/doom-capture
+DOOM_CAPTURE_CANARY := doom-capture-canary.bin
+
+ifeq ($(OS),Windows_NT)
+CANARY_LDLIBS :=
+else ifeq ($(shell uname -s),Darwin)
+CANARY_LDLIBS :=
+else
+CANARY_LDLIBS := -ldl
+endif
 
 help: 🤖  # show this help
 	@grep -E '^[a-zA-Z_-]+:.*[⚙🤖].*#+' $(MAKEFILE_LIST) | \
@@ -37,6 +46,14 @@ $(DOOM_CAPTURE): doom/capture/loomdoom_capture.c
 
 $(INTERNAL_CAPTURE): $(DOOM_CAPTURE)
 	cp $< $@
+
+$(DOOM_CAPTURE_CANARY): doom/canary/input_capture.c
+	$(CC) -O2 -Wall -Wextra -Werror -std=c11 -o $@ $< $(CANARY_LDLIBS)
+
+doom-capture-canary: $(DOOM_CAPTURE_CANARY) ⚙️  # build the standalone SDL3 input-capture canary
+
+run-doom-capture-canary: doom-capture-canary ⚙️  # run the canary (set SDL_VIDEODRIVER explicitly)
+	./$(DOOM_CAPTURE_CANARY) $(ARGS)
 
 internal/spec/snake.yaml: spec/snake.yaml
 	cp $< $@
@@ -79,7 +96,7 @@ release: check ⚙️  # release the project using harnez
 	harnez release
 
 clean: ⚙️  # remove build artifacts
-	rm -f $(BINARY) $(DOOM_BINARY) $(DOOM_SHIM) $(DOOM_CAPTURE)
+	rm -f $(BINARY) $(DOOM_BINARY) $(DOOM_SHIM) $(DOOM_CAPTURE) $(DOOM_CAPTURE_CANARY)
 
 test-q1: 🤖  # run tests under Quota-1 enforcement
 	harnez exec --quota-1 -- $(MAKE) test

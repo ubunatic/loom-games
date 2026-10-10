@@ -278,3 +278,43 @@ Cross-platform native input capture without a visible capture surface is tracked
 [issue 069](../issues/069-native-cross-platform-mouse-and-keyboard-capture-for-loom-doom.md).
 Use platform canaries before selecting native APIs, then move the stable reusable capture
 backends into Loom Grab. The container-capture investigation is closed in [issue 068](../issues/068-discover-and-support-loom-doom-capture-mode-in-containers.md).
+
+## 11. M1 Standalone SDL3 Canary
+
+`doom/canary/input_capture.c` is a standalone SDL3 event/focus probe. It loads SDL3 at
+runtime and is separate from the production `doom/capture/loomdoom_capture.c` helper. Build
+with `make doom-capture-canary`; run with an explicit `SDL_VIDEODRIVER` using
+`make run-doom-capture-canary`. See [`doom/canary/README.md`](../doom/canary/README.md) for
+the physical-input procedure, synthetic-input distinction, visibility/permission notes, and
+evidence template. The canary prints key down/up, relative motion, focus transitions,
+relative-mode requests, window flags, SDL version/backend, and teardown status. Its bounded
+`--duration=N` option is for controlled startup/teardown checks only.
+
+### Recorded Linux tool checks (2026-10-10)
+
+Host: Fedora Linux 44 Workstation, x86_64, kernel `7.2.8-200.fc44.x86_64`; SDL 3.4.16.
+The shell session was a Wayland session (`wayland-0`) with `DISPLAY=:0` (XWayland).
+Permissions/prompts and actual compositor visibility were not independently assessed in
+these noninteractive runs. Neither physical nor synthetic key/mouse input was sent, so
+these runs are **not input-event validation**.
+
+- **Wayland:** `SDL_VIDEODRIVER=wayland`; SDL reported driver `wayland`. A shown (not hidden)
+  borderless window was requested; SDL flags reported no focus at creation. Relative-mode
+  request returned success. No key, motion, focus-loss, or regrab events were observed in
+the bounded run. `--duration=1` completed with `TEARDOWN complete`.
+- **X11/XWayland:** `SDL_VIDEODRIVER=x11`; SDL reported driver `x11`. A shown (not hidden)
+  borderless window was requested; SDL flags reported focus, and SDL emitted focus-gained
+  followed by a successful relative-mode regrab request. No key, motion, or focus-loss
+  events were observed in the bounded run. `--duration=1` completed with `TEARDOWN complete`.
+  Separate X11 checks with `--hidden` reported `hidden=yes`, `focused=no`, and skipped the
+  relative-mode request; `--transparent` reported `transparent=yes`, `focused=yes`, and a
+  regrab request. Their physical visibility and input events were not assessed.
+
+This establishes that the standalone canary builds, initializes against both installed
+Linux SDL video backends, reports backend/focus state, and tears down on this host. It does
+not establish key down/up, relative mouse delivery, focus-loss/regrab behavior, physical
+input capture, or permission policy on either display backend. Existing Xvfb/frame tests
+are not evidence for those behaviors. Native Windows and macOS hosts were unavailable;
+permissions, visibility, focus, input, and teardown remain unverified there. Issue #069
+remains open, and M1 still needs the omitted live Linux input checks plus native Windows and
+macOS runs before it can be called verified.

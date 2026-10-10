@@ -57,7 +57,10 @@ Distinguish physical-input observations from synthetic-event tests. Existing Xvf
 capture checks are not input-capture evidence. Run Linux Wayland and X11 separately;
 Windows and macOS require native host runs. Do not claim M1 complete or proceed as though
 cross-platform behavior is verified without those results. If native hosts are unavailable,
-report the exact remaining owner-run checks and leave the issue open.
+report the exact remaining owner-run checks and leave the issue open. The canary must provide
+clear exit paths: terminal Ctrl+C/SIGINT and focused-window Ctrl+C plus F10; test each path.
+Relative mouse mode can confine the pointer while focused, but it cannot guarantee the OS
+will never remove window focus. Preserve normal OS focus switching (including Alt+Tab).
 
 **M1 progress (partial, commit `1cfde0a`)**: Added a standalone SDL3 canary and runbook.
 It built and completed bounded startup/teardown checks on Fedora 44 with SDL 3.4.16 on
@@ -67,6 +70,13 @@ permissions, or independently observe actual transparency/visibility. Native mac
 Windows runs are unavailable here. M1 remains open pending live input checks on Linux and
 native evidence for Windows and macOS. A successful relative-mode API request is not proof
 that input capture is active; record delivered motion/key events separately.
+
+**M1 owner-run Linux input result**: On the SDL X11 backend, the owner captured key-down
+and key-up events for ordinary keys after the canary gained focus. The canary then reported
+focus loss and tore down after Ctrl+C. The supplied log contained no `MOTION` events, so
+relative mouse delivery remains unverified. This confirms focused-window keyboard delivery
+and that focus can subsequently leave; it does not establish a persistent focus lock or
+mouse capture.
 
 M2: Implement the native capture backends and integrate them with Loom Doom without a
 visible capture window. Document any OS permission flow or platform limitation.

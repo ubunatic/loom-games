@@ -107,7 +107,14 @@ and renderer output size, rendering a full-target premultiplied blue/cyan fill a
 alpha 128/255, and redrawing on expose/size/display/renderer events. It removes global opacity,
 which had succeeded at the API level but did not visibly produce the requested translucency.
 Display-free compile checks, `git diff --check`, and `make install` passed. No GUI or synthetic
-input was run; visual size/translucency and click/focus still need physical owner verification.
+input was run by the agents.
+
+On the subsequent owner-run X11 test, the owner reported seeing the blue tint and observing
+the mouse captured, unable to click outside. This is positive visible-surface/capture evidence,
+but the full-screen surface makes it hard to distinguish pointer confinement from fullscreen
+coverage alone. It remains unconfirmed whether desktop content was visible through the tint,
+and the owner has not supplied measured window/renderer dimensions. Native Windows/macOS and
+other required evidence remain open.
 
 ## Remaining work
 

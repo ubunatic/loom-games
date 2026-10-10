@@ -119,6 +119,14 @@ opacity), and redraws on expose/size/display/renderer events. Display-free compi
 `git diff --check`, and `make install` passed; no GUI test was run. Owner visual, focus, and
 physical-input verification remains outstanding. M1 remains open.
 
+**M1 owner visual retest**: On the updated X11 canary, the owner reports seeing the blue tint
+and observing the mouse as captured, unable to click outside. This is positive owner-run
+surface/capture evidence. Because the canary covers the full display, inability to click
+outside does not by itself isolate SDL pointer confinement from fullscreen coverage. The
+owner has not yet explicitly confirmed that desktop content is visible through the tint or
+provided an associated measured window/renderer size. Keep cross-platform and physical motion
+checks open.
+
 M2: Implement the native capture backends and integrate them with Loom Doom without a
 visible capture window. Document any OS permission flow or platform limitation.
 

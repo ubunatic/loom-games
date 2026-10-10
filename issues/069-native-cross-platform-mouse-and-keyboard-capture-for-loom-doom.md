@@ -126,6 +126,16 @@ Linux X11 evidence for the visible tint, pointer confinement, and focus-loss rel
 Ctrl+C, the exact tint transparency/size, and required Linux Wayland/native Windows/macOS
 evidence remain to be recorded. M1 remains open.
 
+**M1 owner Wayland retest**: The owner reports pointer capture also works without forcing
+X11, but the tint appears opaque. The supplied default-backend log identifies SDL's Wayland
+driver, reports fullscreen/transparent flags, and reports window and renderer output at
+3072x1728. These flags and dimensions do not establish alpha composition. Commits `94119c8`
+and `5e33089` add renderer/window-format and pre-present backbuffer-alpha diagnostics, retry
+SDL's `opengles2` renderer when needed, and fail closed before showing if alpha cannot be
+verified. The owner should rerun this build and report the renderer/alpha diagnostics plus
+whether the desktop is visibly seen through the tint. Wayland translucency remains unresolved;
+M1 stays open.
+
 M2: Implement the native capture backends and integrate them with Loom Doom without a
 visible capture window. Document any OS permission flow or platform limitation.
 

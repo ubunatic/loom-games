@@ -116,6 +116,14 @@ owner-run evidence for pointer confinement and focus-loss release. Exact window/
 and whether desktop content is visible through the tint remain unconfirmed. Focused-window
 Ctrl+C and required Wayland/Windows/macOS evidence remain open.
 
+The owner then reported pointer capture under the default, non-forced-X11 backend, but said
+the tint was opaque. The supplied log identifies SDL's Wayland driver, transparent/fullscreen
+flags, and 3072x1728 window and renderer dimensions. It does not prove compositor alpha. Commit
+`94119c8` adds renderer/window format and pre-present alpha readback; `5e33089` retries
+`opengles2` if needed and refuses to show an opaque fallback when alpha cannot be verified.
+The next owner run should report the new alpha diagnostics and whether desktop content is
+actually visible through the tint. No GUI or synthetic tests were run by the agents.
+
 ## Remaining work
 
 M1 requires actual key down/up, relative motion, focus loss/regrab, visibility, and

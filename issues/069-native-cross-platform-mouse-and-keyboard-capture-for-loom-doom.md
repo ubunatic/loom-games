@@ -23,6 +23,24 @@ Use small canary programs or scripts where live OS behavior needs verification. 
 reusable platform implementation is intended to move into the Loom Grab package after
 the platform contracts are established.
 
+SDL3 looks like a strong candidate for the focused-window path, not a universal hidden
+window/global hook. `SDL_SetWindowRelativeMouseMode` hides the cursor and provides
+continuous relative motion **while that window has focus**. `SDL_SetWindowMouseGrab`
+confines the pointer to the window. `SDL_SetWindowKeyboardGrab` is documented mainly for
+system shortcuts and VNC/VM frontends; SDL explicitly says normal games should not use it,
+and some shortcuts (such as Ctrl+Alt+Del on Windows) cannot be captured. SDL window flags
+include transparent, hidden, and borderless, but transparency only affects presentation;
+it does not grant focus or global input access. Therefore a transparent borderless
+windowed-fullscreen surface may support focused capture where the compositor allows it,
+while a hidden/non-focused surface cannot be assumed to receive ordinary keyboard or
+mouse events. This is documentation-based feasibility, not verified behavior on macOS or
+Windows; platform canaries remain required.
+
+References: [SDL_SetWindowRelativeMouseMode](https://wiki.libsdl.org/SDL3/SDL_SetWindowRelativeMouseMode),
+[SDL_SetWindowMouseGrab](https://wiki.libsdl.org/SDL3/SDL_SetWindowMouseGrab),
+[SDL_SetWindowKeyboardGrab](https://wiki.libsdl.org/SDL3/SDL_SetWindowKeyboardGrab), and
+[SDL_CreateWindow](https://wiki.libsdl.org/SDL3/SDL_CreateWindow).
+
 ## 3. Implementation & Verification Plan
 /goal Implement and verify native, windowless mouse and keyboard capture for supported
 Loom Doom desktop platforms, using canaries to establish each OS contract and moving the

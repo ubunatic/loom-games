@@ -1,4 +1,5 @@
 # ignore Go binaries
+/dist/
 /snake
 /loom-games
 /loom-doom

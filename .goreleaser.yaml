@@ -1,0 +1,42 @@
+version: 2
+
+project_name: loom-games
+
+builds:
+  - id: snake
+    main: ./cmd/snake
+    binary: snake
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+    goarch:
+      - amd64
+  - id: loom-doom
+    main: ./cmd/loom-doom
+    binary: loom-doom
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+    goarch:
+      - amd64
+
+archives:
+  - id: default
+    formats:
+      - tar.gz
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - README*
+      - doom/README.md
+      - doom/doom1.png
+      - doom/doom1.webm
+      - doom/install.sh
+      - doom/play.sh
+      - doom/shim/loomdoom_shim.c
+      - doom/capture/loomdoom_capture.c
+
+checksum:
+  name_template: SHA256SUMS
+  algorithm: sha256

@@ -50,6 +50,15 @@ permission prevents the requested behavior.
 M1: Add focused canaries for Linux Wayland/X11, macOS, and Windows to verify permissions,
 focus requirements, key down/up, relative mouse motion, and teardown.
 
+**M1 Pre-Work / Required Refinements**: Keep the canary separate from the production
+capture helper. Record OS/version, SDL version, display backend, permissions/prompts,
+surface visibility/focus, key down/up, relative motion, focus-loss/regrab, and teardown.
+Distinguish physical-input observations from synthetic-event tests. Existing Xvfb/frame
+capture checks are not input-capture evidence. Run Linux Wayland and X11 separately;
+Windows and macOS require native host runs. Do not claim M1 complete or proceed as though
+cross-platform behavior is verified without those results. If native hosts are unavailable,
+report the exact remaining owner-run checks and leave the issue open.
+
 M2: Implement the native capture backends and integrate them with Loom Doom without a
 visible capture window. Document any OS permission flow or platform limitation.
 

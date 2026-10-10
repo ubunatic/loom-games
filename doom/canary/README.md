@@ -20,10 +20,12 @@ SDL_VIDEODRIVER=x11 make run-doom-capture-canary ARGS=--duration=15
 On Windows, ensure `SDL3.dll` is beside the canary or on `PATH`; on macOS, provide
 `libSDL3.dylib` or `SDL3.framework`. A normal run requests a borderless desktop-fullscreen
 window and whole-window opacity of 0.5, plus SDL relative mouse mode and a window mouse grab
-while focused. It does not set a fullscreen display mode, so it does not request an exclusive
-resolution change. SDL fullscreen and opacity support varies by backend and compositor; the
-API result does not prove that fullscreen or translucency was visibly applied. The operator
-must visually verify both. Relative mode hides the cursor and requests relative pointer input;
+while focused. It enters fullscreen with `SDL_SetWindowFullscreen(window, true)` and leaves the
+fullscreen display mode unset, requesting SDL's desktop-resolution fullscreen mode rather
+than an exclusive resolution change. SDL or the window manager may reject or alter the request.
+Fullscreen and opacity support varies by backend and compositor; API success does not prove
+that fullscreen or translucency was visibly applied. The operator must visually verify both.
+Relative mode hides the cursor and requests relative pointer input;
 the grab confines the pointer to the window. Both are released on focus loss and requested
 again on focus gain. Pointer confinement does not prevent OS focus changes or trap Alt+Tab;
 the OS may remove focus at any time. A successful API request is not proof that input is

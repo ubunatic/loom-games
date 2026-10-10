@@ -295,14 +295,14 @@ trapped.
 Flags and successful API requests are diagnostics, not proof of visibility or delivered input.
 Its bounded `--duration=N` option is for controlled startup/teardown checks only.
 
-The canary requests an SDL3 borderless desktop-fullscreen window using
-`SDL_WINDOW_FULLSCREEN` without setting a fullscreen display mode. This asks SDL for desktop
-fullscreen; in SDL3 this is the fullscreen flag itself (unlike SDL2's separate
-`SDL_WINDOW_FULLSCREEN_DESKTOP` combination), and no explicit fullscreen mode is supplied.
-It does not request an exclusive resolution change. It also requests global
-window opacity `0.5` with `SDL_SetWindowOpacity`; failure and success are logged, but success
-does not prove the compositor visibly applied the opacity. Backend/compositor support and
-fullscreen policy vary, so the owner must visually verify the size, border, and translucency.
+The canary creates a borderless window, then requests fullscreen with
+`SDL_SetWindowFullscreen(window, true)`. SDL3 documents `SDL_WINDOW_FULLSCREEN` as desktop
+resolution fullscreen, and the canary leaves the fullscreen display mode unset (NULL), so it
+does not request an exclusive resolution change. SDL/window-manager policy can reject or
+alter fullscreen, even if SDL reports the request succeeded. It also requests global window
+opacity `0.5` with `SDL_SetWindowOpacity`; failure and success are logged, but success does not
+prove the compositor visibly applied the opacity. Backend/compositor support and fullscreen
+policy vary, so the owner must visually verify the size, border, and translucency.
 `SDL_WINDOW_TRANSPARENT` remains an optional per-pixel transparency request and is not needed
 for global window opacity. Pointer confinement from mouse grab is separate from OS window
 focus: the canary releases grab and relative mode on focus loss, but cannot prevent focus

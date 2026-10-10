@@ -61,6 +61,27 @@ teardown checks only, not evidence of delivered physical or synthetic key/mouse 
 The host removed the generated canary binary afterward. The working tree is clean apart
 from committed work; the branch is ahead of origin.
 
+## Owner input and Harnez refinement
+
+The owner later supplied an SDL X11 log showing ordinary key down/up while the SDL window
+was focused, then focus loss while returning to the terminal, followed by terminal Ctrl+C
+teardown. The log had no mouse `MOTION` events. The owner clarified that the desired grab
+means pointer confinement while focused, not trapping OS focus; they also requested that
+focused-window Ctrl+C and F10 quit the canary.
+
+A prior automated X11 input attempt triggered an unwanted remote-desktop dialog. The owner
+stopped that approach. We resumed development with a Harnez agent (per owner instruction)
+and prohibited GUI launches, synthetic input, and desktop portals. Commit `ca28e66`
+requests SDL window mouse grab in addition to relative mode while focused, releases both
+on focus loss/teardown, requests both on focus regain, and handles focused-window Ctrl+C/F10
+plus terminal SIGINT/SIGTERM with orderly teardown. It explicitly does not trap Alt+Tab or
+promise persistent OS focus.
+
+Harnez verification was display-free: warning-clean compile to a temporary output path,
+`git diff --check`, and `make install` passed. No canary was launched and no synthetic or
+physical input was tested after the refinement. The generated `doom-capture-canary.bin`
+from the owner's prior run remains untracked and was not staged or altered.
+
 ## Remaining work
 
 M1 requires actual key down/up, relative motion, focus loss/regrab, visibility, and
@@ -72,10 +93,13 @@ platform contracts and limitations are recorded. Issue 069 remains open.
 
 ## Agentic process notes
 
-The sprint used one sequential read-only scout, one read-only developer plan, then one
-write-authorized developer run. The host reviewed the committed diff and independently
-ran the canary on both Linux display backends. No numeric token/cost or worker-duration
-telemetry was exposed in the completion report, so this study does not infer efficiency
-figures. The main efficiency gain was keeping discovery, plan approval, and implementation
-separate; the main limitation is that local Linux-only execution cannot complete the
-cross-platform acceptance contract.
+The sprint used a sequential read-only scout, a developer planning turn, and an initial
+write-authorized implementation. That initial implementation used a Pi subagent; after the
+owner reported an unwanted remote-desktop dialog from automated X11 input, the worker was
+stopped. The owner then explicitly requested Harnez agents only. A Harnez developer session
+performed a read-only plan and was resumed to refine and commit the canary without running
+a GUI or synthetic-input test. The host reviewed the resulting commit diff. No numeric
+token/cost or worker-duration telemetry was exposed in the completion report, so this study
+does not infer efficiency figures. The process lesson is to avoid automated desktop input
+in this environment and reserve physical UI validation for the owner; the broader limitation
+is that local Linux-only execution cannot complete the cross-platform acceptance contract.

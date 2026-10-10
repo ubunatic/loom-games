@@ -78,6 +78,15 @@ relative mouse delivery remains unverified. This confirms focused-window keyboar
 and that focus can subsequently leave; it does not establish a persistent focus lock or
 mouse capture.
 
+**M1 canary refinement (commit `ca28e66`)**: The owner requested pointer confinement while
+focused and Ctrl+C/F10 quit paths. The canary now requests SDL window mouse grab alongside
+relative mode, releases both on focus loss/teardown, re-requests them on focus gain, and
+handles focused-window Ctrl+C/F10 as well as terminal SIGINT/SIGTERM. This does not lock OS
+window focus or prevent Alt+Tab. Warning-clean compile, `git diff --check`, and `make install`
+passed without launching the canary. No physical mouse, focused-window shortcut, or GUI tests
+were run after the change to avoid further desktop automation/dialogs. Owner-run mouse
+motion, focus transition, and exit-key checks remain outstanding.
+
 M2: Implement the native capture backends and integrate them with Loom Doom without a
 visible capture window. Document any OS permission flow or platform limitation.
 

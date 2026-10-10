@@ -319,9 +319,10 @@ the canary creates a renderer, verifies SDL retained the transparent-window flag
 name and window pixel format/alpha support, and reads back the clear once to report backbuffer
 format and pixel RGBA where available. If the readback does not preserve alpha 128, it retries
 with SDL's `opengles2` renderer; SDL 3.4.16's Wayland GL path requests an 8-bit alpha channel for
-transparent windows. If unavailable, it falls back cleanly to SDL's default renderer. This
-pre-present readback cannot prove compositor output. It fills and presents premultiplied blue/cyan
-with alpha 128/255. It does not call `SDL_SetWindowOpacity`,
+transparent windows. The retry must report positive alpha bits and alpha 128; if renderer creation
+or verification fails, it hides/destroys the window and exits before showing. It never retries
+the previously measured default renderer. This pre-present readback cannot prove compositor
+output. It fills and presents premultiplied blue/cyan with alpha 128/255. It does not call `SDL_SetWindowOpacity`,
 avoiding a second opacity multiplier. It then shows the window, logs SDL window and renderer-output sizes,
 and presents again because backbuffer contents may not survive mapping. Expose, resize, pixel
 size, display-scale, restore, fullscreen-transition, and renderer-reset events trigger another

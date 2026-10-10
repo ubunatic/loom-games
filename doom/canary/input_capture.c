@@ -436,11 +436,9 @@ int main(int argc, char **argv) {
         sdl.DestroyRenderer(renderer);
         renderer = sdl.CreateRenderer(window, "opengles2");
         if (!renderer) {
-            fprintf(stderr, "RENDERER retry=opengles2 failed error=%s; retrying SDL default\n", sdl.GetError());
-            renderer = sdl.CreateRenderer(window, NULL);
-        }
-        if (!renderer) {
-            print_error(&sdl, "SDL_CreateRenderer fallback");
+            fprintf(stderr, "ALPHA_CHECK result=failed renderer=opengles2 error=%s action=exit-before-show\n",
+                    sdl.GetError());
+            hide_after_setup_failure(&sdl, window);
             sdl.DestroyWindow(window);
             sdl.Quit();
             close_library(library);
@@ -448,7 +446,20 @@ int main(int argc, char **argv) {
         }
         printf("RENDERER selected=%s fallback=alpha-check\n", sdl.GetRendererName(renderer));
         if (!render_tint(&sdl, renderer, true, &backbuffer_alpha_ok)) {
+            fprintf(stderr, "ALPHA_CHECK result=failed renderer=%s reason=diagnostic-render-failed action=exit-before-show\n",
+                    sdl.GetRendererName(renderer));
             sdl.DestroyRenderer(renderer);
+            hide_after_setup_failure(&sdl, window);
+            sdl.DestroyWindow(window);
+            sdl.Quit();
+            close_library(library);
+            return 1;
+        }
+        if (!backbuffer_alpha_ok) {
+            fprintf(stderr, "ALPHA_CHECK result=failed renderer=%s required_bits=positive required_alpha=128 action=exit-before-show\n",
+                    sdl.GetRendererName(renderer));
+            sdl.DestroyRenderer(renderer);
+            hide_after_setup_failure(&sdl, window);
             sdl.DestroyWindow(window);
             sdl.Quit();
             close_library(library);

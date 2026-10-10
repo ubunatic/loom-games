@@ -31,9 +31,10 @@ reads back the cleared backbuffer once while hidden and reports its pixel format
 RGBA. These diagnostics run before the surface is shown. A successful alpha readback confirms
 only SDL's pre-present buffer, not compositor output. If alpha is absent or not 128, it retries
 with SDL's `opengles2` renderer (the SDL 3.4.16 Wayland GL path requests an 8-bit alpha channel
-for transparent windows); if that renderer is unavailable, it cleanly retries SDL's default
-renderer. The selected renderer and a second readback are logged. This fallback still cannot
-guarantee compositor output. It creates the renderer and presents a
+for transparent windows). It requires the second pre-present readback to report alpha bits and
+alpha 128; if renderer creation or verification fails, it hides/destroys the window and exits
+before showing. The selected renderer and retry readback are logged. A successful check still
+cannot guarantee compositor output. It creates the renderer and presents a
 full-target fill while hidden. It
 then explicitly shows the window unless `--hidden` was passed, queries and logs the window and
 renderer output dimensions, and presents the fill again. It redraws on expose, resize, pixel

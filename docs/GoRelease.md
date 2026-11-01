@@ -51,6 +51,14 @@ source of truth, and the sync step is a no-op. Commit `version.yaml` (and, if th
 runs `reuse lint`, add it to `REUSE.toml`) so the first automated bump does not trip
 license linting.
 
+Projects with a breaking-changes table in `docs/Upgrading.md` may set
+`upgrade_doc: docs/Upgrading.md` in `version.yaml` to select another path. The default
+is `docs/Upgrading.md`; if that file is absent, the check is skipped. Before release,
+`harnez release` (including `--dry-run` and `--continue`) refuses while a table row has
+an `Unreleased` cell. Relabel each shipped row manually: find the commit that added the
+change, inspect `git tag --contains <commit>`, and replace `Unreleased` with the earliest
+release version that contains it. Review ambiguous history before assigning a version.
+
 ### 2. Cobra Root Command Wiring (Go)
 In `cmd/<binary>/main.go`, wire the Cobra root command version:
 ```go
@@ -164,6 +172,29 @@ is broken.
 
 ## 4. Releasing & Recovery
 
+### When to Release, Which Bump
+
+Release only when the user or active `/goal` asks for a release; otherwise recommend the release and proposed bump, then wait. Releases push commits and tags and publish artifacts. Before releasing, ensure the tree is clean and docs/tickets are committed and indexed, then pass `make lint` and `make test-q1` (`make release` itself depends on `check`, which runs gofmt, vet, and all Go tests). Use **patch** for compatible fixes, docs, and refactors; **minor** for new backward-compatible capabilities; **major** for breaking public APIs.
+
+### Protected Main (`git.protected_main`)
+Under protected main, a plain `harnez release` still runs on the default branch: it bumps, tags,
+and pushes the branch and the tag. It also pushes any other unpushed commits on that branch, so
+start from a branch level with the remote. Harnez does not check who runs it; the forge's branch
+protection decides whether the push is accepted. If a remote rejects it, the error names the
+reason and `harnez release --continue` finishes once the push is allowed. Protection answers only
+on the real push, because `git push --dry-run` runs no server hooks.
+
+If you cannot push the default branch, release from `release/vX.Y.Z`
+(`git switch -c release/vX.Y.Z`): the bump commit and the tag are made there, and the branch and
+the tag are pushed. Open the PR and **rebase-merge or fast-forward** it so the tag stays on
+`main`'s history; a merge or squash commit leaves the tag off `main`. Harnez does not tag after
+the merge.
+
+If the forge rejected a release on the default branch, the bump commit and tag exist only locally.
+To finish through a PR instead, keep them: run `git switch -c release/vX.Y.Z`, then
+`harnez release --continue`, then `git branch -f main origin/main`. A plain `harnez release` there
+stops with "nothing to release".
+
 ### Standard Release (Bumps Patch by default)
 ```bash
 make release
@@ -186,6 +217,23 @@ If GoReleaser succeeds or tags are pushed but publishing encounters a network/fo
 ```bash
 harnez release --continue
 ```
+
+`--continue` reuses `dist/` without rebuilding or re-signing when `SHA256SUMS`,
+`SHA256SUMS.minisig`, and every archive listed for this version are present and the
+archive hashes verify. Missing files trigger a rebuild; checksum corruption fails.
+Uploads that report the release is not yet visible are retried using the bounded
+`upload_retry_attempts` and `upload_retry_delay` values in the embedded
+`spec/release.yaml`. The same asset resolver is used for a first publish and
+`--continue`: it selects only versioned archives and packages for the release, plus
+`SHA256SUMS` and its `.minisig`. Bare binaries and artifacts for another version are
+excluded, even when listed in `dist/artifacts.json`. Before uploading,
+fj lists existing release assets and downloads published `SHA256SUMS`. Existing names
+print `exists, skipped`; local files must match the published checksum set. A mismatch
+stops publication for manual recovery and never deletes remote assets. If listing fails,
+Harnez attempts every selected upload and treats an `already exists` response as success.
+An existing nonempty release without `SHA256SUMS` also stops.
+Runtime errors suppress usage; token/auth failures suggest `fj auth login`. After
+renewing authentication, retry with `harnez release --continue`.
 
 ### go.work and Local Co-Development
 
@@ -218,6 +266,12 @@ this project's `Makefile` and `docs/templates/Makefile`, applied via `harnez ini
 check` runs, instead of only at release time. The faster `check-fast` target intentionally
 does *not* force it, so the inner dev loop can still test against an uncommitted local
 sibling checkout while co-developing.
+
+**Pitfall — `@latest` lags right after a release.** `go install <module>@latest` asks the Go
+module proxy (`proxy.golang.org`), which caches its `@latest` answer for a while after a new
+tag and keeps returning the previous version. Right after a release, install with the exact
+version (`go install <module>@vX.Y.Z`); that fetches the tag immediately. Seen with harnez
+v0.1.26 on 2026-10-10.
 
 ---
 
@@ -295,6 +349,9 @@ with the old public key; commit the new `minisign.pub` and say so in the commit 
 The publish step attaches everything in `dist/` matching `*.tar.gz`, `*.zip`, `*.minisig`,
 `SHA256SUMS`, or `<project>-*`. A scripted project therefore ends up with the same three
 assets as a Go one: the tarball, `SHA256SUMS`, and `SHA256SUMS.minisig`.
+
+Pitfall: the publish step still fails when `dist/` is missing or holds no matching
+file, so a repo without artifacts cannot be released yet (harnez issue 734).
 
 ## 6. Exit Criteria: Assert Link Liveness, Not Link Presence
 

@@ -6,3 +6,7 @@
 /libloomdoom.so
 /doom-capture
 /probes/041/results/
+
+# harnez issue-index lock files
+/issues/README.md.lock
+/issues/.reserve.lock

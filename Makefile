@@ -128,6 +128,9 @@ check-fast: doom-shim ⚙️  # fast local feedback loop
 
 test: ⚙️ check  # alias for check
 
+test-install: ⚙️  # install loom-doom in clean Arch and Ubuntu containers (VERSION=latest: the released one)
+	./scripts/test-install.sh
+
 format: ⚙️  # format source code
 	go fmt ./...
 

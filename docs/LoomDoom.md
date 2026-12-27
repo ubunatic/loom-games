@@ -19,6 +19,10 @@ before installing (`--yes` skips that, `--dry-run` only shows the plan, `--no-pa
 and `--no-shell` skip a step). It does not install Chocolate Doom, the optional second engine.
 If Go's bin directory is not on `PATH` yet, start it as `$(go env GOPATH)/bin/loom-doom setup`.
 
+Building needs Go 1.26 or newer; older distribution packages have to fetch it with
+`GOTOOLCHAIN=auto`. `make test-install` checks the whole install in clean Arch and Ubuntu
+containers, `make test-install VERSION=latest` checks the released version.
+
 ## 1. System Architecture
 
 ```

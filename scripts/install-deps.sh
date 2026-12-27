@@ -53,7 +53,7 @@ install_debian() {
   as_root apt-get update
   local packages=(ca-certificates git gcc libc6-dev make golang-go chocolate-doom pkgconf
     libsdl2-dev libsdl2-mixer-dev
-    fluid-soundfont-gm) # SDL headers and MIDI music: goom engine (make build-goom)
+    fluid-soundfont-gm) # MIDI music for the built-in goom engine
   # SDL3 is optional (capture mode falls back to SDL2) and missing on older releases.
   if apt-cache show libsdl3-0 >/dev/null 2>&1; then packages+=(libsdl3-0); fi
   as_root apt-get install "${yes[@]}" "${packages[@]}"

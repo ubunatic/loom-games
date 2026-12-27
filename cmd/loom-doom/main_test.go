@@ -3,14 +3,23 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"
+	"ubunatic.com/loom-games/internal/doom"
 	"ubunatic.com/loom-games/internal/spec"
 )
+
+func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == doom.EngineCommand {
+		os.Exit(2)
+	}
+	os.Exit(m.Run())
+}
 
 func TestHelpAndFlagValidation(t *testing.T) {
 	var out bytes.Buffer
@@ -206,7 +215,7 @@ func TestRootStillRunsGame(t *testing.T) {
 	// A missing shim proves dispatch reaches the game without launching Doom.
 	t.Chdir(t.TempDir())
 	t.Setenv("LOOM_DOOM_SHIM", filepath.Join(t.TempDir(), "missing.so"))
-	for _, args := range [][]string{nil, {"--mode=terminal", "--render-mode=six", "--fps=60"}, {"--mode=capture", "--debug"}} {
+	for _, args := range [][]string{{"--engine=chocolate"}, {"--engine=chocolate", "--mode=terminal", "--render-mode=six", "--fps=60"}, {"--engine=chocolate", "--mode=capture", "--debug"}} {
 		var out bytes.Buffer
 		err := execute(args, &out)
 		if err == nil || !strings.Contains(err.Error(), "capture shim") {
@@ -218,7 +227,7 @@ func TestRootStillRunsGame(t *testing.T) {
 func TestExplicitShimFlag(t *testing.T) {
 	t.Chdir(t.TempDir())
 	var out bytes.Buffer
-	err := execute([]string{"--shim=" + filepath.Join(t.TempDir(), "missing.so")}, &out)
+	err := execute([]string{"--engine=chocolate", "--shim=" + filepath.Join(t.TempDir(), "missing.so")}, &out)
 	if err == nil || !strings.Contains(err.Error(), "capture shim") {
 		t.Fatalf("execute(--shim=missing.so) = %v, want capture shim error", err)
 	}
@@ -230,7 +239,7 @@ func TestColorFlagAliases(t *testing.T) {
 	for _, flag := range []string{"--color", "--palette"} {
 		for _, mode := range []string{"truecolor", "gray256", "gray16", "mono"} {
 			var out bytes.Buffer
-			err := execute([]string{flag + "=" + mode}, &out)
+			err := execute([]string{"--engine=chocolate", flag + "=" + mode}, &out)
 			if err == nil || !strings.Contains(err.Error(), "capture shim") {
 				t.Errorf("%s=%s: %v, want game startup error", flag, mode, err)
 			}
@@ -239,7 +248,7 @@ func TestColorFlagAliases(t *testing.T) {
 	// Both flag names address the same value; the last occurrence wins.
 	for _, args := range [][]string{{"--color=bad", "--palette=mono"}, {"--palette=bad", "--color=gray16"}} {
 		var out bytes.Buffer
-		if err := execute(args, &out); err == nil || !strings.Contains(err.Error(), "capture shim") {
+		if err := execute(append([]string{"--engine=chocolate"}, args...), &out); err == nil || !strings.Contains(err.Error(), "capture shim") {
 			t.Errorf("alias order %v: %v", args, err)
 		}
 	}
@@ -250,9 +259,29 @@ func TestScaleFlags(t *testing.T) {
 	t.Setenv("LOOM_DOOM_SHIM", filepath.Join(t.TempDir(), "missing.so"))
 	for _, scale := range []string{"scaled", "safe", "fullwidth"} {
 		var out bytes.Buffer
-		err := execute([]string{"--scale=" + scale}, &out)
+		err := execute([]string{"--engine=chocolate", "--scale=" + scale}, &out)
 		if err == nil || !strings.Contains(err.Error(), "capture shim") {
 			t.Errorf("--scale=%s: %v, want game startup error", scale, err)
+		}
+	}
+}
+
+func TestResolveEngine(t *testing.T) {
+	for _, tc := range []struct {
+		engine, mode         string
+		modeSet              bool
+		wantEngine, wantMode string
+	}{
+		{"", "", false, "goom", "capture"},
+		{"", "terminal", true, "goom", "terminal"},
+		{"", "hybrid", true, "chocolate", "hybrid"},
+		{"", "", true, "chocolate", ""},
+		{"chocolate", "", false, "chocolate", "default"},
+		{"goom", "choco", true, "goom", "choco"},
+	} {
+		engine, mode := resolveEngine(tc.engine, tc.mode, "default", tc.modeSet)
+		if engine != tc.wantEngine || mode != tc.wantMode {
+			t.Errorf("resolveEngine(%q, %q, %v) = %q, %q", tc.engine, tc.mode, tc.modeSet, engine, mode)
 		}
 	}
 }

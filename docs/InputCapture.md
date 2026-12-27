@@ -390,10 +390,11 @@ The values follow the pixels in the frame SHM, with flags for in-level, menu and
 
 ## goom engine
 
-`make run-doom-goom-capture` and `make run-doom-goom-terminal` run
-[goom](https://github.com/ubunatic/goom) instead of Chocolate Doom
-(`--engine goom`). `goom-loom` is built from a sibling checkout (`GOOM_DIR`,
-default `../goom`) with no window and no preload shim: it speaks the same frame
-and input shared memory itself. loom-games has no Go dependency on goom.
+[goom](https://github.com/ubunatic/goom), a pure Go Doom engine, is built into `loom-doom` and is
+the default engine. `loom-doom` starts itself again as `loom-doom engine` (a hidden subcommand),
+with no window, no preload shim and no SDL: the engine speaks the same frame and input shared
+memory itself and plays audio through PulseAudio/PipeWire. MIDI music needs an `.sf2` SoundFont.
+Without `--mode`, goom starts in capture mode. `--mode choco` or `hybrid` selects Chocolate Doom,
+as does `--engine chocolate`.
 There is no native window, so choco and hybrid modes are not available.
 Settings and saves live in `~/.config/goom`, apart from Chocolate Doom's.

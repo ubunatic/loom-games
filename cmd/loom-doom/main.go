@@ -11,6 +11,7 @@ import (
 	"syscall"
 
 	"github.com/spf13/cobra"
+	goomengine "github.com/ubunatic/goom/engine"
 	"ubunatic.com/loom-games/internal/doom"
 	"ubunatic.com/loom-games/internal/spec"
 )
@@ -30,7 +31,8 @@ func execute(args []string, out io.Writer) error {
 	var mode, engine, renderMode, colorMode, scaleMode, clearMode, wad, shim string
 	var fps int
 	var debug bool
-	root := &cobra.Command{Use: "loom-doom", Short: "Play Doom in Chocolate Doom or render its live framebuffer in the terminal", SilenceUsage: true, SilenceErrors: true, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+	root := &cobra.Command{Use: "loom-doom", Short: "Play Doom in the terminal (goom) or in Chocolate Doom", SilenceUsage: true, SilenceErrors: true, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		engine, mode := resolveEngine(engine, mode, loaded.Runtime.Mode.Default, cmd.Flags().Changed("mode"))
 		if !contains(loaded.Runtime.Mode.ChoiceNames(), mode) {
 			return fmt.Errorf("invalid --mode %q: expected %s", mode, strings.Join(loaded.Runtime.Mode.ChoiceNames(), ", "))
 		}
@@ -77,8 +79,8 @@ func execute(args []string, out io.Writer) error {
 	root.SetOut(out)
 	root.Long = root.Short + "\n\n" + doomHelp(loaded)
 	root.SetArgs(args)
-	root.Flags().StringVar(&mode, "mode", loaded.Runtime.Mode.Default, choiceFlagUsage(loaded.Runtime.Mode))
-	root.Flags().StringVar(&engine, "engine", "chocolate", "game engine: chocolate, or goom (terminal and capture mode)")
+	root.Flags().StringVar(&mode, "mode", "", choiceFlagUsage(loaded.Runtime.Mode)+" (default: capture with goom, "+loaded.Runtime.Mode.Default+" with chocolate)")
+	root.Flags().StringVar(&engine, "engine", "", "game engine: goom (built in; terminal and capture mode) or chocolate (default: goom, chocolate for window modes)")
 	root.Flags().IntVar(&fps, "fps", loaded.Runtime.FPS.Default, fmt.Sprintf("engine and terminal frame rate (%d..%d)", loaded.Runtime.FPS.Minimum, loaded.Runtime.FPS.Maximum))
 	root.Flags().BoolVar(&debug, "debug", false, "show the info bar from startup, including capture backend and diagnostics")
 	root.Flags().StringVar(&renderMode, "render-mode", loaded.Runtime.RenderMode.Default, choiceFlagUsage(loaded.Runtime.RenderMode))
@@ -124,7 +126,7 @@ func execute(args []string, out io.Writer) error {
 	if err := root.MarkFlagFilename("shim", "so"); err != nil {
 		return err
 	}
-	// Keep completion visible even though the game has no other subcommands.
+	// Keep completion visible next to the other subcommands.
 	root.InitDefaultCompletionCmd("completion")
 	completionCmd, _, err := root.Find([]string{"completion"})
 	if err != nil {
@@ -171,7 +173,30 @@ func execute(args []string, out io.Writer) error {
 		return nil
 	}})
 	root.AddCommand(wadCmd)
+	root.AddCommand(setupCommand(root, out))
+	// The goom engine has its own flags and runs as our subprocess.
+	root.AddCommand(&cobra.Command{Use: doom.EngineCommand, Short: "Run the built-in goom engine", Hidden: true, DisableFlagParsing: true, RunE: func(_ *cobra.Command, args []string) error {
+		return goomengine.Run(args)
+	}})
 	return root.Execute()
+}
+
+// resolveEngine fills the unset engine and mode. goom is the default engine,
+// but has no window, so a window mode picks Chocolate Doom.
+func resolveEngine(engine, mode, defaultMode string, modeSet bool) (string, string) {
+	if engine == "" {
+		engine = doom.EngineGoom
+		if modeSet && mode != "terminal" && mode != "capture" {
+			engine = "chocolate"
+		}
+	}
+	if !modeSet {
+		mode = "capture"
+		if engine != doom.EngineGoom {
+			mode = defaultMode
+		}
+	}
+	return engine, mode
 }
 
 func contains(values []string, value string) bool {

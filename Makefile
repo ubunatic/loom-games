@@ -5,7 +5,6 @@ _rst  := \033[0m
 
 BINARY  := snake
 DOOM_BINARY := loom-doom
-GOOM_BINARY := goom-loom
 PREFIX  ?= /usr/local
 DOOM_SHIM := libloomdoom.so
 INTERNAL_SHIM := internal/doom/libloomdoom.so
@@ -92,28 +91,22 @@ need-chocolate-doom:
 	@command -v chocolate-doom >/dev/null || { echo "❌ chocolate-doom is not installed (run make deps)"; exit 1; }
 
 run-doom-choco: need-chocolate-doom build-doom ⚙️  # Doom in a native window
-	$(DOOM_RUN) --mode choco
+	$(DOOM_RUN) --engine chocolate --mode choco
 
 run-doom-hybrid: need-chocolate-doom build-doom ⚙️  # Doom in window and terminal
-	$(DOOM_RUN) --mode hybrid
+	$(DOOM_RUN) --engine chocolate --mode hybrid
 
 run-doom-terminal: need-chocolate-doom build-doom ⚙️  # Doom in the terminal (held keys: Kitty, Foot, Alacritty)
-	$(DOOM_RUN) --mode terminal
+	$(DOOM_RUN) --engine chocolate --mode terminal
 
 run-doom-capture: need-chocolate-doom build-doom ⚙️  # Doom in the terminal, input via desktop grabber
-	$(DOOM_RUN) --mode capture
+	$(DOOM_RUN) --engine chocolate --mode capture
 
-# The goom engine is built from a sibling checkout; no go.mod dependency.
-GOOM_DIR ?= ../goom
-
-build-goom: ⚙️  # build goom-loom, the goom engine for loom-doom (from GOOM_DIR)
-	@test -d $(GOOM_DIR)/cmd/goom-loom || { echo "❌ $(GOOM_DIR)/cmd/goom-loom not found (set GOOM_DIR to a goom checkout)"; exit 1; }
-	cd $(GOOM_DIR) && GOWORK=off go build -o $(CURDIR)/$(GOOM_BINARY) ./cmd/goom-loom
-
-run-doom-goom-terminal: build-goom build-doom ⚙️  # goom in the terminal (held keys: Kitty, Foot, Alacritty)
+# goom is built into loom-doom.
+run-doom-goom-terminal: build-doom ⚙️  # goom in the terminal (held keys: Kitty, Foot, Alacritty)
 	$(DOOM_RUN) --engine goom --mode terminal
 
-run-doom-goom-capture: build-goom build-doom ⚙️  # goom in the terminal, input via desktop grabber
+run-doom-goom-capture: build-doom ⚙️  # goom in the terminal, input via desktop grabber
 	$(DOOM_RUN) --engine goom --mode capture
 
 install: ⚙️ build build-doom  # install to ~/go/bin (user)
@@ -142,7 +135,7 @@ release: check ⚙️  # release the project using harnez
 	harnez release
 
 clean: ⚙️  # remove build artifacts
-	rm -f $(BINARY) $(DOOM_BINARY) $(GOOM_BINARY) $(DOOM_SHIM) $(DOOM_CAPTURE) $(DOOM_CAPTURE_CANARY)
+	rm -f $(BINARY) $(DOOM_BINARY) $(DOOM_SHIM) $(DOOM_CAPTURE) $(DOOM_CAPTURE_CANARY)
 
 test-q1: 🤖  # run tests under Quota-1 enforcement
 	harnez exec --quota-1 -- $(MAKE) test

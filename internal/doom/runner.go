@@ -15,11 +15,11 @@ import (
 	"time"
 )
 
-// EngineGoom selects goom-loom, a headless goom build that speaks the shim's
-// shared memory protocol itself.
+// EngineGoom selects goom, a pure Go engine that speaks the shim's shared
+// memory protocol itself. It runs as this program's EngineCommand subprocess.
 const (
-	EngineGoom = "goom"
-	goomBinary = "goom-loom"
+	EngineGoom    = "goom"
+	EngineCommand = "engine"
 )
 
 // Runner configures and supervises the Doom engine.
@@ -39,7 +39,7 @@ type Runner struct {
 	Stdin io.Reader
 }
 
-// Run launches Chocolate Doom and waits for exit or a termination signal.
+// Run launches the engine and waits for exit or a termination signal.
 func (r Runner) Run(ctx context.Context) error {
 	goom := r.Engine == EngineGoom
 	bin := r.Binary
@@ -49,9 +49,6 @@ func (r Runner) Run(ctx context.Context) error {
 	case goom:
 		if r.Mode != "terminal" && r.Mode != "capture" {
 			return fmt.Errorf("the goom engine has no window: use --mode terminal or capture")
-		}
-		if bin == "" {
-			bin = findGoom()
 		}
 	default:
 		if bin == "" {
@@ -70,6 +67,16 @@ func (r Runner) Run(ctx context.Context) error {
 			return fmt.Errorf("IWAD file: %w", err)
 		}
 		args = append([]string{"-iwad", r.WAD}, args...)
+	}
+	if goom && bin == "" {
+		if bin, err = os.Executable(); err != nil {
+			return fmt.Errorf("find the goom engine: %w", err)
+		}
+		args = append([]string{EngineCommand}, args...)
+	}
+	name := filepath.Base(bin)
+	if goom {
+		name = EngineGoom
 	}
 	cmd := exec.Command(bin, args...)
 	cmd.Stdout, cmd.Stderr = r.Stdout, r.Stderr
@@ -139,14 +146,14 @@ func (r Runner) Run(ctx context.Context) error {
 	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("start %s: %w", filepath.Base(bin), err)
+		return fmt.Errorf("start %s: %w", name, err)
 	}
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
 	select {
 	case err := <-done:
 		if err != nil {
-			return fmt.Errorf("%s: %w %s", filepath.Base(bin), err, strings.TrimSpace(goomLog.String()))
+			return fmt.Errorf("%s: %w %s", name, err, strings.TrimSpace(goomLog.String()))
 		}
 		return nil
 	case <-ctx.Done():
@@ -162,17 +169,6 @@ func (r Runner) Run(ctx context.Context) error {
 	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	_ = <-done
 	return nil
-}
-
-// findGoom prefers the goom-loom built next to this program over the PATH.
-func findGoom() string {
-	if self, err := os.Executable(); err == nil {
-		candidate := filepath.Join(filepath.Dir(self), goomBinary)
-		if _, err := os.Stat(candidate); err == nil {
-			return candidate
-		}
-	}
-	return goomBinary
 }
 
 // extraConfig applies settings ("name value") on top of the user's extra

@@ -2,7 +2,22 @@
 
 `loom-doom` is a high-performance terminal Doom player that pairs a headless instance of Chocolate Doom with a zero-latency POSIX shared memory (SHM) frame interceptor and ANSI subpixel renderers (`six`, `half`, `quad`).
 
+The default engine is the built-in pure Go goom (see [InputCapture.md](InputCapture.md#goom-engine)). The Chocolate Doom design below applies to `--engine chocolate` and the window modes.
+
 ---
+
+## Install
+
+```sh
+go install ubunatic.com/loom-games/cmd/loom-doom@latest
+loom-doom setup     # system packages, doom1 shareware WAD, PATH and completion
+loom-doom
+```
+
+`setup` supports Arch and Debian/Ubuntu based x86-64 systems and asks through the package manager
+before installing (`--yes` skips that, `--dry-run` only shows the plan, `--no-packages`, `--no-wad`
+and `--no-shell` skip a step). It does not install Chocolate Doom, the optional second engine.
+If Go's bin directory is not on `PATH` yet, start it as `$(go env GOPATH)/bin/loom-doom setup`.
 
 ## 1. System Architecture
 

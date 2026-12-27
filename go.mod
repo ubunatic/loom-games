@@ -5,11 +5,18 @@ go 1.26.0
 require (
 	github.com/google/jsonschema-go v0.4.3
 	github.com/spf13/cobra v1.10.2
+	github.com/ubunatic/goom v0.0.0-20261227142454-5d4da1929f3a
 	golang.org/x/sys v0.48.0
 	golang.org/x/term v0.44.0
 	gopkg.in/yaml.v3 v3.0.1
 	ubunatic.com/cati v0.2.9
+	ubunatic.com/goself v0.7.0
 	ubunatic.com/loom v0.3.6
+)
+
+require (
+	github.com/jfreymuth/pulse v0.1.3 // indirect
+	github.com/sinshu/go-meltysynth v0.0.0-20230205031334-05d311382fc4 // indirect
 )
 
 require (

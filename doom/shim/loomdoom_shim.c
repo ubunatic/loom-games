@@ -1,7 +1,9 @@
 #define _GNU_SOURCE
 #include <dlfcn.h>
+#include <elf.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <link.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stddef.h>
@@ -102,6 +104,41 @@ static uint32_t event_word(const SDL_Event *event, unsigned offset) {
     return value;
 }
 
+/* Chocolate Doom binds one key per action, so WASD is translated to the default
+   keys (up, down, comma, period) and the arrows keep working. This also applies
+   to typed text (save names, cheats); LOOM_DOOM_WASD=0 turns it off. */
+static int wasd_enabled(void) {
+    const char *enabled = getenv("LOOM_DOOM_WASD");
+    return !enabled || strcmp(enabled, "0");
+}
+
+/* Only the scancode changes: Doom moves by scancode, while cheats and menu
+   hotkeys read the symbol (with vanilla_keyboard_mapping 0). */
+static void remap_wasd(SDL_Event *event) {
+    if (event->type != 0x300 && event->type != 0x301) return;
+    if (!wasd_enabled()) return;
+    int32_t scancode;
+    switch (event_word(event, 16)) {
+    case 26: scancode = 82; break; /* W: up */
+    case 22: scancode = 81; break; /* S: down */
+    case 4: scancode = 54; break; /* A: strafe left */
+    case 7: scancode = 55; break; /* D: strafe right */
+    default: return;
+    }
+    memcpy(event->bytes + 16, &scancode, sizeof(scancode));
+}
+
+/* With vanilla_keyboard_mapping 0, Doom takes typed characters (save names)
+   from the SDL_TEXTINPUT event following a key press; producers send none. */
+static void queue_text(const SDL_Event *key) {
+    uint32_t symbol = event_word(key, 20);
+    if (key->type != 0x300 || symbol < 32 || symbol > 126 || !wasd_enabled()) return;
+    SDL_Event *text = &pending_input[pending_count++];
+    memset(text, 0, sizeof(*text));
+    text->type = 0x303;
+    text->bytes[12] = (unsigned char)symbol;
+}
+
 /* The producer supplies a private POSIX SHM path; no native-only session
    opens a stale queue left by a previous terminal game. */
 static void load_input(void) {
@@ -127,8 +164,11 @@ static void load_input(void) {
     uint32_t tail = atomic_load_explicit(&input_map->tail, memory_order_relaxed);
     uint32_t head = atomic_load_explicit(&input_map->head, memory_order_acquire);
     if (head - tail > INPUT_CAPACITY) return;
-    while (tail != head && pending_count < INPUT_CAPACITY) {
-        pending_input[pending_count++] = input_map->events[tail % INPUT_CAPACITY];
+    while (tail != head && pending_count + 2 <= INPUT_CAPACITY) {
+        SDL_Event *next = &pending_input[pending_count++];
+        *next = input_map->events[tail % INPUT_CAPACITY];
+        remap_wasd(next);
+        queue_text(next);
         ++tail;
     }
     atomic_store_explicit(&input_map->tail, tail, memory_order_release);
@@ -259,7 +299,20 @@ enum {
 #define TARGET_H 200u
 #define HEADER_BYTES 64u
 #define PIXEL_BYTES (TARGET_W * TARGET_H * 4u)
-#define SHM_BYTES (HEADER_BYTES + PIXEL_BYTES)
+/* Game values follow the pixels, written under the same frame sequence. */
+typedef struct {
+    uint32_t flags;
+    int32_t health, armor, weapon;
+    int32_t ammo[4], maxammo[4];
+    uint32_t weapons, keys;
+    uint32_t reserved[2];
+} game_stats;
+_Static_assert(sizeof(game_stats) == 64, "game stats ABI");
+#define STATS_KNOWN 1u
+#define STATS_PLAYING 2u
+#define STATS_MENU 4u
+#define STATS_BAR 8u
+#define SHM_BYTES (HEADER_BYTES + PIXEL_BYTES + sizeof(game_stats))
 #define FORMAT_RGB 1u
 #define FORMAT_RGBA 2u
 
@@ -316,10 +369,13 @@ static void cleanup(void) {
     pthread_mutex_unlock(&capture_lock);
 }
 
+static void find_doom_symbols(void);
+
 static void initialize(void) {
     pthread_mutex_lock(&capture_lock);
     if (!initialized) {
         initialized = 1;
+        find_doom_symbols();
         shm_fd = shm_open(SHM_NAME, O_CREAT | O_RDWR, 0600);
         if (shm_fd >= 0 && shm_fd < 3) {
             /* A closed stdio descriptor would make the lowest free fd our
@@ -346,6 +402,94 @@ static void initialize(void) {
         }
     }
     pthread_mutex_unlock(&capture_lock);
+}
+
+/* Chocolate Doom exports none of its state, so find it in the symbol table of
+   an unstripped binary. Every size must match: `players` pins the 3.1.1
+   player_t layout (4 players of 328 bytes). */
+enum { SYM_GAMESTATE, SYM_USERGAME, SYM_DEMO, SYM_MENU, SYM_VIEWHEIGHT, SYM_AUTOMAP,
+       SYM_CONSOLEPLAYER, SYM_PLAYERS, SYM_COUNT };
+static const unsigned char *doom_symbols[SYM_COUNT];
+static int doom_symbols_found;
+
+static int main_base(struct dl_phdr_info *info, size_t size, void *base) {
+    (void)size;
+    *(uintptr_t *)base = info->dlpi_addr;
+    return 1; /* The executable comes first. */
+}
+
+static void find_doom_symbols(void) {
+    static const struct { const char *name; size_t size; } wanted[SYM_COUNT] = {
+        {"gamestate", 4}, {"usergame", 4}, {"demoplayback", 4}, {"menuactive", 4},
+        {"viewheight", 4}, {"automapactive", 4}, {"consoleplayer", 4}, {"players", 4 * 328}};
+    int fd = open("/proc/self/exe", O_RDONLY | O_CLOEXEC);
+    struct stat st;
+    if (fd < 0) return;
+    if (fstat(fd, &st) != 0 || (size_t)st.st_size < sizeof(ElfW(Ehdr))) { close(fd); return; }
+    size_t length = (size_t)st.st_size;
+    const unsigned char *elf = mmap(NULL, length, PROT_READ, MAP_PRIVATE, fd, 0);
+    close(fd);
+    if (elf == MAP_FAILED) return;
+    const ElfW(Ehdr) *eh = (const ElfW(Ehdr) *)elf;
+    uintptr_t base = 0;
+    dl_iterate_phdr(main_base, &base);
+    if (!memcmp(eh->e_ident, ELFMAG, SELFMAG) && eh->e_shoff < length &&
+        eh->e_shnum <= (length - eh->e_shoff) / sizeof(ElfW(Shdr))) {
+        const ElfW(Shdr) *sh = (const ElfW(Shdr) *)(elf + eh->e_shoff);
+        int found = 0;
+        for (unsigned i = 0; i < eh->e_shnum; ++i) {
+            if (sh[i].sh_type != SHT_SYMTAB || sh[i].sh_link >= eh->e_shnum) continue;
+            const ElfW(Shdr) *str = &sh[sh[i].sh_link];
+            if (sh[i].sh_offset > length || sh[i].sh_size > length - sh[i].sh_offset ||
+                str->sh_offset > length || str->sh_size > length - str->sh_offset) continue;
+            const ElfW(Sym) *sym = (const ElfW(Sym) *)(elf + sh[i].sh_offset);
+            for (size_t j = 0; j < sh[i].sh_size / sizeof(*sym); ++j) {
+                for (int k = 0; k < SYM_COUNT; ++k) {
+                    size_t n = strlen(wanted[k].name) + 1;
+                    if (doom_symbols[k] || sym[j].st_size != wanted[k].size || sym[j].st_shndx == SHN_UNDEF ||
+                        str->sh_size < n || sym[j].st_name > str->sh_size - n ||
+                        memcmp(elf + str->sh_offset + sym[j].st_name, wanted[k].name, n)) continue;
+                    doom_symbols[k] = (const unsigned char *)(base + sym[j].st_value);
+                    ++found;
+                }
+            }
+        }
+        doom_symbols_found = found == SYM_COUNT;
+    }
+    munmap((void *)elf, length);
+}
+
+static int32_t doom_int(const void *address) {
+    int32_t value;
+    memcpy(&value, address, sizeof(value));
+    return value;
+}
+
+static void read_game_stats(game_stats *stats) {
+    memset(stats, 0, sizeof(*stats));
+    if (!doom_symbols_found) return;
+    stats->flags = STATS_KNOWN;
+    if (doom_int(doom_symbols[SYM_MENU])) stats->flags |= STATS_MENU;
+    int level = doom_int(doom_symbols[SYM_GAMESTATE]) == 0; /* GS_LEVEL */
+    if (level && (doom_int(doom_symbols[SYM_VIEWHEIGHT]) < (int)TARGET_H || doom_int(doom_symbols[SYM_AUTOMAP])))
+        stats->flags |= STATS_BAR;
+    int32_t console = doom_int(doom_symbols[SYM_CONSOLEPLAYER]);
+    /* Attract-mode demos are levels too. */
+    if (!level || !doom_int(doom_symbols[SYM_USERGAME]) || doom_int(doom_symbols[SYM_DEMO]) ||
+        console < 0 || console > 3) return;
+    stats->flags |= STATS_PLAYING;
+    const unsigned char *player = doom_symbols[SYM_PLAYERS] + (size_t)console * 328u;
+    stats->health = doom_int(player + 44);
+    stats->armor = doom_int(player + 48);
+    stats->weapon = doom_int(player + 124);
+    for (unsigned i = 0; i < 4; ++i) {
+        stats->ammo[i] = doom_int(player + 168 + 4 * i);
+        stats->maxammo[i] = doom_int(player + 184 + 4 * i);
+    }
+    for (unsigned i = 0; i < 6; ++i)
+        if (doom_int(player + 80 + 4 * i)) stats->keys |= 1u << i;
+    for (unsigned i = 0; i < 9; ++i)
+        if (doom_int(player + 132 + 4 * i)) stats->weapons |= 1u << i;
 }
 
 static uint64_t now_ns(void) {
@@ -405,6 +549,9 @@ static int publish_rgba(const unsigned char *src, int width, int height, int pit
     uint64_t odd = (frame_seq += 2u) - 1u;
     atomic_store_explicit(&header->seq, odd, memory_order_release);
     memcpy(pixels, publish_pixels, PIXEL_BYTES);
+    game_stats stats;
+    read_game_stats(&stats);
+    memcpy(pixels + PIXEL_BYTES, &stats, sizeof(stats));
     header->width = TARGET_W;
     header->height = TARGET_H;
     header->pitch = TARGET_W * 4u;

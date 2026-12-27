@@ -88,11 +88,13 @@ int main(void) {
     /* NULL polling is a non-consuming query. */
     assert(SDL_PollEvent(NULL) == 1 && polls == 0);
     assert(SDL_PeepEvents(e, 1, 1, 0x300, 0x301) == 1);
-    assert(e[0].type == 0x300 && event_word(e, 16) == 26 && event_word(e, 20) == 'w');
+    assert(e[0].type == 0x300 && event_word(e, 16) == 82 && event_word(e, 20) == 'w');
     assert(e[0].bytes[12] == 1 && peeps == 0);
+    assert(SDL_PeepEvents(e, 1, 1, 0x303, 0x303) == 1 && e[0].bytes[12] == 'w');
     /* Range GET skips but retains the key for a later Poll. */
     assert(SDL_PeepEvents(e, 1, 2, 0x401, 0x402) == 1 && e[0].type == 0x401);
     assert(SDL_PollEvent(e) == 1 && e[0].type == 0x300 && polls == 0);
+    assert(SDL_PollEvent(e) == 1 && e[0].type == 0x303 && polls == 0);
     assert(SDL_PeepEvents(NULL, 0, 2, 0x400, 0x402) == 2);
     assert(SDL_PeepEvents(e, 2, 1, 0x400, 0x402) == 2);
     assert(e[0].type == 0x400 && (int32_t)event_word(e, 28) == 24 && (int32_t)event_word(e, 32) == -16);
@@ -107,6 +109,24 @@ int main(void) {
     assert(e[0].bytes[12] == 12);
     assert(SDL_PeepEvents(e, 1, 0, 0, UINT32_MAX) == 0 && adds == 1);
     assert(atomic_load(&input_map->head) == atomic_load(&input_map->tail));
+    const uint32_t keys[][2] = {{26, 82}, {22, 81}, {4, 54}, {7, 55}, {8, 8}};
+    for (unsigned i = 0; i < sizeof(keys) / sizeof(keys[0]); ++i) {
+        SDL_Event key;
+        memset(&key, 0, sizeof(key));
+        key.type = 0x301;
+        memcpy(key.bytes + 16, &keys[i][0], 4);
+        key.bytes[20] = 'x';
+        remap_wasd(&key);
+        assert(event_word(&key, 16) == keys[i][1] && event_word(&key, 20) == 'x');
+    }
+    assert(setenv("LOOM_DOOM_WASD", "0", 1) == 0);
+    SDL_Event off;
+    memset(&off, 0, sizeof(off));
+    off.type = 0x300;
+    off.bytes[16] = 26;
+    remap_wasd(&off);
+    assert(event_word(&off, 16) == 26);
+    unsetenv("LOOM_DOOM_WASD");
     munmap(input_map, INPUT_BYTES);
     input_map = NULL;
     unsetenv("LOOM_DOOM_INPUT_SHM"); unsetenv("LOOM_DOOM_INPUT_MODE");

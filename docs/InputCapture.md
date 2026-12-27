@@ -154,6 +154,12 @@ receives them. In the terminal, press
 `Enter`, `Ctrl+G` or `m`, or click, to grab again; `Esc`, the arrow keys and `WASD` are sent to Doom and then grab. `Ctrl+Q` or `F10` in the grabber quits the session. The SDL2 fallback keeps its small
 visible window and existing controls.
 
+Movement keys: the capture shim translates `W`/`S` to Doom's up/down and `A`/`D` to strafe
+(`,`/`.`), in capture, terminal and hybrid modes; the arrows keep working. Only the scancode
+changes, so cheats like `idkfa` and save names still get the letters: the launcher sets
+`vanilla_keyboard_mapping 0` and the shim adds the text event Doom expects. `LOOM_DOOM_WASD=0`
+turns this off. The native `choco` mode keeps Doom's own bindings.
+
 Wayland findings: SDL2 surface alpha was treated as opaque, and GNOME previously made an SDL3
 window opaque after a fullscreen transition. SDL 3.4.16's Wayland backend supports transparent
 alpha buffers, and its buffer requires premultiplied color channels; nonzero RGB with zero alpha
@@ -374,3 +380,20 @@ been physically checked; no automated input checks were run for this refinement.
 Native Windows and macOS hosts were unavailable; permissions, visibility, focus, input, and
 teardown remain unverified there. Issue #069 remains open; owner-run Linux mouse-motion
 evidence and native Windows/macOS runs are still required before M1 can be called verified.
+
+## Game values bar
+
+Below the image, `loom-doom` shows health, armor, ammo, arms and keys as text. The shim reads them
+from Chocolate Doom's own variables through the binary's symbol table, not from pixels. This needs
+an unstripped 3.1.1 binary (the one `make deps` builds on CachyOS); otherwise the bar is omitted.
+The values follow the pixels in the frame SHM, with flags for in-level, menu and status bar.
+
+## goom engine
+
+`make run-doom-goom-capture` and `make run-doom-goom-terminal` run
+[goom](https://github.com/ubunatic/goom) instead of Chocolate Doom
+(`--engine goom`). `goom-loom` is built from a sibling checkout (`GOOM_DIR`,
+default `../goom`) with no window and no preload shim: it speaks the same frame
+and input shared memory itself. loom-games has no Go dependency on goom.
+There is no native window, so choco and hybrid modes are not available.
+Settings and saves live in `~/.config/goom`, apart from Chocolate Doom's.

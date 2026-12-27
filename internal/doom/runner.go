@@ -1,6 +1,7 @@
 package doom
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -14,8 +15,17 @@ import (
 	"time"
 )
 
-// Runner configures and supervises Chocolate Doom.
+// EngineGoom selects goom-loom, a headless goom build that speaks the shim's
+// shared memory protocol itself.
+const (
+	EngineGoom = "goom"
+	goomBinary = "goom-loom"
+)
+
+// Runner configures and supervises the Doom engine.
 type Runner struct {
+	// Engine is empty for Chocolate Doom, or EngineGoom.
+	Engine string
 	// Mode selects native, terminal, or hybrid input routing (empty means choco).
 	Mode   string
 	Binary string
@@ -31,13 +41,25 @@ type Runner struct {
 
 // Run launches Chocolate Doom and waits for exit or a termination signal.
 func (r Runner) Run(ctx context.Context) error {
+	goom := r.Engine == EngineGoom
 	bin := r.Binary
-	if bin == "" {
-		bin = "chocolate-doom"
-	}
-	shim, err := EnsureShimPath(r)
-	if err != nil {
-		return err
+	var shim string
+	var err error
+	switch {
+	case goom:
+		if r.Mode != "terminal" && r.Mode != "capture" {
+			return fmt.Errorf("the goom engine has no window: use --mode terminal or capture")
+		}
+		if bin == "" {
+			bin = findGoom()
+		}
+	default:
+		if bin == "" {
+			bin = "chocolate-doom"
+		}
+		if shim, err = EnsureShimPath(r); err != nil {
+			return err
+		}
 	}
 	if err := ctx.Err(); err != nil {
 		return nil
@@ -51,8 +73,17 @@ func (r Runner) Run(ctx context.Context) error {
 	}
 	cmd := exec.Command(bin, args...)
 	cmd.Stdout, cmd.Stderr = r.Stdout, r.Stderr
+	// Printing over the game view would corrupt it, but goom's last words
+	// explain why it failed.
+	var goomLog bytes.Buffer
+	if goom && r.Stderr == nil {
+		cmd.Stderr = &goomLog
+	}
 	cmd.Stdin = r.Stdin
-	cmd.Env = replaceEnv(os.Environ(), "LD_PRELOAD", shim)
+	cmd.Env = os.Environ()
+	if !goom {
+		cmd.Env = replaceEnv(cmd.Env, "LD_PRELOAD", shim)
+	}
 	for _, item := range r.Env {
 		key, value, ok := strings.Cut(item, "=")
 		if ok && key != "LD_PRELOAD" {
@@ -63,8 +94,22 @@ func (r Runner) Run(ctx context.Context) error {
 		cmd.Env = replaceEnv(cmd.Env, "SDL_VIDEODRIVER", "dummy")
 		cmd.Env = replaceEnv(cmd.Env, "SDL_RENDER_DRIVER", "software")
 	}
-	if slices.Contains(cmd.Env, "SDL_VIDEODRIVER=dummy") {
-		config, err := terminalConfig(args, cmd.Env)
+	dummy := slices.Contains(cmd.Env, "SDL_VIDEODRIVER=dummy")
+	// The shim's WASD movement keeps each key's letter, which Doom only reads
+	// without vanilla keyboard mapping.
+	wasd := !slices.Contains(cmd.Env, "LOOM_DOOM_WASD=0") && slices.ContainsFunc(cmd.Env, func(item string) bool {
+		path, ok := strings.CutPrefix(item, "LOOM_DOOM_INPUT_SHM=")
+		return ok && path != ""
+	})
+	if !goom && (dummy || wasd) {
+		var settings []string
+		if dummy {
+			settings = append(settings, "aspect_ratio_correct 0", "novert 0")
+		}
+		if wasd {
+			settings = append(settings, "vanilla_keyboard_mapping 0")
+		}
+		config, err := extraConfig(args, cmd.Env, settings...)
 		if err != nil {
 			return err
 		}
@@ -74,26 +119,34 @@ func (r Runner) Run(ctx context.Context) error {
 		terminalArgs := make([]string, 0, len(args)+3)
 		for i := 0; i < len(args); i++ {
 			switch args[i] {
-			case "-geometry", "-width", "-height", "-extraconfig":
+			case "-geometry", "-width", "-height":
+				if !dummy {
+					terminalArgs = append(terminalArgs, args[i])
+					continue
+				}
 				i++ // Skip the size value as well as its flag.
+			case "-extraconfig":
+				i++
 			default:
 				terminalArgs = append(terminalArgs, args[i])
 			}
 		}
 		cmd.Args = append([]string{bin}, terminalArgs...)
-		cmd.Args = append(cmd.Args, "-geometry", fmt.Sprintf("%dx%d", FrameWidth, FrameHeight), "-nogui")
+		if dummy {
+			cmd.Args = append(cmd.Args, "-geometry", fmt.Sprintf("%dx%d", FrameWidth, FrameHeight), "-nogui")
+		}
 		cmd.Args = append(cmd.Args, "-extraconfig", config)
 	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("start chocolate-doom: %w", err)
+		return fmt.Errorf("start %s: %w", filepath.Base(bin), err)
 	}
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
 	select {
 	case err := <-done:
 		if err != nil {
-			return fmt.Errorf("chocolate-doom: %w", err)
+			return fmt.Errorf("%s: %w %s", filepath.Base(bin), err, strings.TrimSpace(goomLog.String()))
 		}
 		return nil
 	case <-ctx.Done():
@@ -111,9 +164,21 @@ func (r Runner) Run(ctx context.Context) error {
 	return nil
 }
 
-// terminalConfig preserves extra settings in a private file: Chocolate Doom
+// findGoom prefers the goom-loom built next to this program over the PATH.
+func findGoom() string {
+	if self, err := os.Executable(); err == nil {
+		candidate := filepath.Join(filepath.Dir(self), goomBinary)
+		if _, err := os.Stat(candidate); err == nil {
+			return candidate
+		}
+	}
+	return goomBinary
+}
+
+// extraConfig applies settings ("name value") on top of the user's extra
+// config. It preserves extra settings in a private file: Chocolate Doom
 // saves its configuration on exit, so never point it at the user's original.
-func terminalConfig(args, env []string) (string, error) {
+func extraConfig(args, env []string, settings ...string) (string, error) {
 	var dataHome, home string
 	for _, item := range env {
 		key, value, _ := strings.Cut(item, "=")
@@ -142,22 +207,26 @@ func terminalConfig(args, env []string) (string, error) {
 	var config strings.Builder
 	for _, line := range strings.Split(string(data), "\n") {
 		fields := strings.Fields(line)
-		if len(fields) > 0 && (fields[0] == "aspect_ratio_correct" || fields[0] == "novert") {
+		if len(fields) > 0 && slices.ContainsFunc(settings, func(setting string) bool {
+			name, _, _ := strings.Cut(setting, " ")
+			return name == fields[0]
+		}) {
 			continue
 		}
 		config.WriteString(line + "\n")
 	}
-	config.WriteString("aspect_ratio_correct 0\n")
-	config.WriteString("novert 0\n")
+	for _, setting := range settings {
+		config.WriteString(setting + "\n")
+	}
 	f, err := os.CreateTemp("", "loom-doom-*.cfg")
 	if err != nil {
-		return "", fmt.Errorf("create terminal Doom config: %w", err)
+		return "", fmt.Errorf("create Doom config: %w", err)
 	}
 	_, writeErr := f.WriteString(config.String())
 	closeErr := f.Close()
 	if writeErr != nil || closeErr != nil {
 		os.Remove(f.Name())
-		return "", fmt.Errorf("write terminal Doom config: %w", errors.Join(writeErr, closeErr))
+		return "", fmt.Errorf("write Doom config: %w", errors.Join(writeErr, closeErr))
 	}
 	return f.Name(), nil
 }

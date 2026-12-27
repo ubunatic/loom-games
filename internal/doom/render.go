@@ -487,6 +487,7 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 			}
 			renderStarted := monotonicNS()
 			canvas := state.frameRows(frame, cols, rows, fps, time.Now())
+			state.stats = frame.Stats
 			v := state.viewport(frame.Width, frame.Height, cols, rows-state.statusHeight(cols, rows))
 			renderDone := monotonicNS()
 			state.updatePipeline(frame, goStarted, renderStarted, renderDone)
@@ -506,6 +507,7 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 }
 
 type renderState struct {
+	stats                 GameStats
 	lastRows              []string
 	lastV                 viewport
 	mode                  RenderMode
@@ -816,14 +818,16 @@ func (s renderState) viewport(width, height, cols, rows int) viewport {
 }
 
 func (s renderState) frameRows(frame Frame, cols, height, target int, now time.Time) []string {
+	s.stats = frame.Stats
 	rows := height - s.statusHeight(cols, height)
 	v := s.viewport(frame.Width, frame.Height, cols, rows)
 	canvas := renderRows(frame, cols, rows, s.mode, v, s.color)
 	if rows > 0 && len(canvas) == 0 {
 		return nil
 	}
+	var lines []string
 	if s.infoVisible() && height > 0 && cols > 0 {
-		lines := []string{s.infoLine(frame, cols, height, target, now)}
+		lines = []string{s.infoLine(frame, cols, height, target, now)}
 		if cols < 260 && height > 2 {
 			marker := " | [" + doomSpec.PrimaryBindingLabel("render_mode_cycle") + "]"
 			telemetry, guide, _ := strings.Cut(lines[0], marker)
@@ -832,11 +836,15 @@ func (s renderState) frameRows(frame Frame, cols, height, target int, now time.T
 		if s.captureDiagnosticsVisible() {
 			lines = append(lines, s.capture.line())
 		}
-		for _, text := range lines {
-			line := loom.ClipRow(text, cols)
-			bar := doomSpec.HUD.InfoBar
-			canvas = append(canvas, "\x1b[0;38;2;"+rgbString(bar.Foreground)+";48;2;"+rgbString(bar.Background)+"m"+line+strings.Repeat(" ", cols-loom.StringWidth(line))+"\x1b[0m")
-		}
+	}
+	// Shown whenever values are readable, so the image never jumps.
+	if s.stats.Known && height > 2 && cols > 0 {
+		lines = append([]string{s.stats.line()}, lines...)
+	}
+	for _, text := range lines {
+		line := loom.ClipRow(text, cols)
+		bar := doomSpec.HUD.InfoBar
+		canvas = append(canvas, "\x1b[0;38;2;"+rgbString(bar.Foreground)+";48;2;"+rgbString(bar.Background)+"m"+line+strings.Repeat(" ", cols-loom.StringWidth(line))+"\x1b[0m")
 	}
 	if s.hud {
 		lines := s.hudLines(frame, cols, target, height)
@@ -1102,19 +1110,24 @@ func hudBackground(frame Frame, v viewport, col, row, sx, sy int, config spec.HU
 
 // Keep the guide visible on ordinary terminals, leaving at least one image row.
 func (s renderState) statusHeight(cols, rows int) int {
-	if !s.infoVisible() || cols <= 0 || rows <= 0 {
+	if cols <= 0 || rows <= 0 {
 		return 0
 	}
+	height := 0
+	if s.stats.Known && rows > 2 {
+		height = 1
+	}
+	if !s.infoVisible() {
+		return height
+	}
+	height++
 	if cols < 260 && rows > 2 {
-		if s.captureDiagnosticsVisible() {
-			return 3
-		}
-		return 2
+		height++
 	}
 	if s.captureDiagnosticsVisible() {
-		return 2
+		height++
 	}
-	return 1
+	return height
 }
 
 func (s renderState) captureDiagnosticsVisible() bool {

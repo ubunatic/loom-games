@@ -27,7 +27,7 @@ func execute(args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	var mode, renderMode, colorMode, scaleMode, clearMode, wad, shim string
+	var mode, engine, renderMode, colorMode, scaleMode, clearMode, wad, shim string
 	var fps int
 	var debug bool
 	root := &cobra.Command{Use: "loom-doom", Short: "Play Doom in Chocolate Doom or render its live framebuffer in the terminal", SilenceUsage: true, SilenceErrors: true, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
@@ -59,7 +59,16 @@ func execute(args []string, out io.Writer) error {
 		defer stop()
 		// Doom writes startup diagnostics to both streams. Leave Runner's output
 		// writers unset so os/exec discards them instead of corrupting the game view.
+		if engine != "chocolate" && engine != doom.EngineGoom {
+			return fmt.Errorf("invalid --engine %q: expected chocolate or goom", engine)
+		}
 		runner := doom.Runner{Mode: mode, WAD: wad, Shim: shim}
+		if engine == doom.EngineGoom {
+			if mode != "terminal" && mode != "capture" {
+				return fmt.Errorf("--engine goom has no window: use --mode terminal or capture")
+			}
+			runner.Engine = engine
+		}
 		if mode == "terminal" || mode == "capture" {
 			runner.Env = []string{"SDL_VIDEODRIVER=dummy", "SDL_RENDER_DRIVER=software"}
 		}
@@ -69,6 +78,7 @@ func execute(args []string, out io.Writer) error {
 	root.Long = root.Short + "\n\n" + doomHelp(loaded)
 	root.SetArgs(args)
 	root.Flags().StringVar(&mode, "mode", loaded.Runtime.Mode.Default, choiceFlagUsage(loaded.Runtime.Mode))
+	root.Flags().StringVar(&engine, "engine", "chocolate", "game engine: chocolate, or goom (terminal and capture mode)")
 	root.Flags().IntVar(&fps, "fps", loaded.Runtime.FPS.Default, fmt.Sprintf("engine and terminal frame rate (%d..%d)", loaded.Runtime.FPS.Minimum, loaded.Runtime.FPS.Maximum))
 	root.Flags().BoolVar(&debug, "debug", false, "show the info bar from startup, including capture backend and diagnostics")
 	root.Flags().StringVar(&renderMode, "render-mode", loaded.Runtime.RenderMode.Default, choiceFlagUsage(loaded.Runtime.RenderMode))

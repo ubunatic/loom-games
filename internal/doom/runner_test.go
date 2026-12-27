@@ -224,7 +224,7 @@ func TestRunnerTerminalNovertConfig(t *testing.T) {
 	if err := os.WriteFile(source, []byte(original), 0600); err != nil {
 		t.Fatal(err)
 	}
-	cfgFile, err := terminalConfig(nil, []string{"XDG_DATA_HOME=" + dir})
+	cfgFile, err := extraConfig(nil, []string{"XDG_DATA_HOME=" + dir}, "aspect_ratio_correct 0", "novert 0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -490,5 +490,29 @@ func TestEnsureShimPathFallbackTempDir(t *testing.T) {
 	}
 	if !strings.HasPrefix(got, os.TempDir()) {
 		t.Fatalf("got %q, want temp fallback under %q", got, os.TempDir())
+	}
+}
+
+func TestRunnerGoomSkipsShimAndConfig(t *testing.T) {
+	r, path := testRunner(t)
+	r.Engine, r.Mode = EngineGoom, "capture"
+	r.Env = append(r.Env, "LOOM_DOOM_INPUT_SHM=/nonexistent")
+	t.Setenv("LD_PRELOAD", "")
+	if err := r.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(string(b), "\n") || strings.Contains(string(b), "-extraconfig") || strings.Contains(string(b), "-geometry") {
+		t.Fatalf("goom child environment/args: %q", b)
+	}
+}
+
+func TestRunnerGoomNeedsNoWindowMode(t *testing.T) {
+	err := Runner{Engine: EngineGoom, Mode: "choco"}.Run(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "no window") {
+		t.Fatalf("got %v", err)
 	}
 }

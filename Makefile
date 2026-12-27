@@ -5,12 +5,22 @@ _rst  := \033[0m
 
 BINARY  := snake
 DOOM_BINARY := loom-doom
+GOOM_BINARY := goom-loom
 PREFIX  ?= /usr/local
 DOOM_SHIM := libloomdoom.so
 INTERNAL_SHIM := internal/doom/libloomdoom.so
 DOOM_CAPTURE := doom-capture
 INTERNAL_CAPTURE := internal/doom/doom-capture
 DOOM_CAPTURE_CANARY := doom-capture-canary.bin
+
+# Fresh-system support: chocolate-doom lives in ~/.local/bin (built by make deps
+# on Arch) or /usr/games (apt); distro Go may be older than go.mod; go.work
+# needs a sibling ../loom checkout.
+export PATH := $(PATH):$(HOME)/.local/bin:/usr/games
+export GOTOOLCHAIN ?= auto
+ifeq ($(wildcard ../loom/go.mod),)
+export GOWORK := off
+endif
 
 ifeq ($(OS),Windows_NT)
 CANARY_LDLIBS :=
@@ -23,6 +33,11 @@ endif
 help: 🤖  # show this help
 	@grep -E '^[a-zA-Z_-]+:.*[⚙🤖].*#+' $(MAKEFILE_LIST) | \
 	awk 'BEGIN {FS = ":.*#+ "}; {printf "    $(_prim)%-15s$(_rst) %s\n", $$1, $$2}'
+
+deps: ⚙️  # fresh system (CachyOS, Ubuntu): install all dependencies, build, fetch the doom1 WAD
+	./scripts/install-deps.sh
+	$(MAKE) build
+	test -s $(HOME)/.local/share/games/doom/doom1.wad || ./$(DOOM_BINARY) wad fetch doom1
 
 preflight: ⚙️  # check toolchains and dependencies
 	@command -v go >/dev/null || (echo "❌ go is not installed" && exit 1)
@@ -70,6 +85,37 @@ internal/spec/doom.schema.json: spec/schemas/doom.schema.json
 run: ⚙️ build  # run the application locally
 	./$(BINARY)
 
+# run-doom-<variant>: WAD=<name|path> picks the IWAD, ARGS adds loom-doom flags.
+DOOM_RUN = ./$(DOOM_BINARY) $(if $(WAD),--wad $(WAD)) $(ARGS)
+
+need-chocolate-doom:
+	@command -v chocolate-doom >/dev/null || { echo "❌ chocolate-doom is not installed (run make deps)"; exit 1; }
+
+run-doom-choco: need-chocolate-doom build-doom ⚙️  # Doom in a native window
+	$(DOOM_RUN) --mode choco
+
+run-doom-hybrid: need-chocolate-doom build-doom ⚙️  # Doom in window and terminal
+	$(DOOM_RUN) --mode hybrid
+
+run-doom-terminal: need-chocolate-doom build-doom ⚙️  # Doom in the terminal (held keys: Kitty, Foot, Alacritty)
+	$(DOOM_RUN) --mode terminal
+
+run-doom-capture: need-chocolate-doom build-doom ⚙️  # Doom in the terminal, input via desktop grabber
+	$(DOOM_RUN) --mode capture
+
+# The goom engine is built from a sibling checkout; no go.mod dependency.
+GOOM_DIR ?= ../goom
+
+build-goom: ⚙️  # build goom-loom, the goom engine for loom-doom (from GOOM_DIR)
+	@test -d $(GOOM_DIR)/cmd/goom-loom || { echo "❌ $(GOOM_DIR)/cmd/goom-loom not found (set GOOM_DIR to a goom checkout)"; exit 1; }
+	cd $(GOOM_DIR) && GOWORK=off go build -o $(CURDIR)/$(GOOM_BINARY) ./cmd/goom-loom
+
+run-doom-goom-terminal: build-goom build-doom ⚙️  # goom in the terminal (held keys: Kitty, Foot, Alacritty)
+	$(DOOM_RUN) --engine goom --mode terminal
+
+run-doom-goom-capture: build-goom build-doom ⚙️  # goom in the terminal, input via desktop grabber
+	$(DOOM_RUN) --engine goom --mode capture
+
 install: ⚙️ build build-doom  # install to ~/go/bin (user)
 	go install ./cmd/snake
 	go install ./cmd/loom-doom
@@ -96,7 +142,7 @@ release: check ⚙️  # release the project using harnez
 	harnez release
 
 clean: ⚙️  # remove build artifacts
-	rm -f $(BINARY) $(DOOM_BINARY) $(DOOM_SHIM) $(DOOM_CAPTURE) $(DOOM_CAPTURE_CANARY)
+	rm -f $(BINARY) $(DOOM_BINARY) $(GOOM_BINARY) $(DOOM_SHIM) $(DOOM_CAPTURE) $(DOOM_CAPTURE_CANARY)
 
 test-q1: 🤖  # run tests under Quota-1 enforcement
 	harnez exec --quota-1 -- $(MAKE) test

@@ -19,7 +19,8 @@ const (
 	FrameHeight    = 200
 	shmHeaderSize  = 64
 	shmPixelSize   = FrameWidth * FrameHeight * 4
-	shmSize        = shmHeaderSize + shmPixelSize
+	shmStatsOffset = shmHeaderSize + shmPixelSize
+	shmSize        = shmStatsOffset + 64
 	defaultSHMPath = "/dev/shm/loom_doom_shm"
 )
 
@@ -187,6 +188,7 @@ type Frame struct {
 	SrcWidth, SrcHeight int
 	WinWidth, WinHeight int
 	CaptureSource       CaptureSource
+	Stats               GameStats
 }
 
 // CaptureSource identifies the SDL capture path used for a frame.
@@ -309,7 +311,8 @@ func (r *SHMReader) readFrame(clone func([]byte) []byte) (Frame, error) {
 	if frame.SrcWidth == 0 || frame.SrcHeight == 0 {
 		frame.SrcWidth, frame.SrcHeight = frame.Width, frame.Height
 	}
-	frame.Pixels = clone(r.mapped[shmHeaderSize:shmSize])
+	frame.Pixels = clone(r.mapped[shmHeaderSize:shmStatsOffset])
+	frame.Stats = parseGameStats(r.mapped[shmStatsOffset:shmSize])
 	if atomic.LoadUint64((*uint64)(unsafe.Pointer(&r.mapped[0]))) != seq {
 		return Frame{}, ErrTornFrame
 	}

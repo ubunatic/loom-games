@@ -226,11 +226,16 @@ func choiceCompletions(choice spec.DoomChoiceSpec) []string {
 
 func doomHelp(config spec.DoomSpec) string {
 	action := func(name string) string { return config.BindingLabel(name) }
-	return fmt.Sprintf("Terminal hotkeys: %s cycles no HUD -> simple -> full -> no HUD; %s hides immediately; %s cycles row update modes (full-incremental -> full -> incremental). Full HUD reports changed-row percentage and capture/read/render/write timing. %s cycles %s; %s cycles viewport (%s); %s cycles %s; %s toggles mouse capture (SDL3 capture: %s grabs again); %s toggles render info; %s quit. Capture mode uses SDL3's transparent display-bounds surface when libSDL3.so.0 is available and otherwise falls back to SDL2. %s releases the grab; focus loss also releases. Capture-helper quit keys are %s. --debug shows the info bar from startup, including the selected capture backend and live helper, grab, focus, relative mouse, event counters, and controls. In terminal mode WASD, arrows, Space, Enter, Esc, Tab, 1-7, Y/N and modifiers go to Doom; s/S is gameplay input. Hybrid mode injects terminal mouse input and uses native window keyboard input. Capture mode raises its surface and requests input focus for desktop cursor hiding and fine-grained mouse steering.",
-		action("hud_cycle"), action("hud_hide"), action("render_toggle"),
-		action("render_mode_cycle"), strings.Join(config.Runtime.RenderMode.ChoiceNames(), " -> "),
-		action("scale_cycle"), strings.Join(config.Runtime.Scale.ChoiceNames(), " -> "),
-		action("palette_cycle"), strings.Join(config.Runtime.Palette.ChoiceNames(), " -> "),
-		action("mouse_toggle"), config.PrimaryBindingLabel("mouse_toggle"), action("info_toggle"),
-		action("quit"), action("grab_release"), action("capture_quit"))
+	return fmt.Sprintf(`First run: loom-doom setup
+
+Game keys:  WASD/arrows move, Space use, Ctrl fire, 1-7 weapons, Esc menu
+Mouse:      %s releases it, %s grabs or releases it
+View:       %s render mode, %s scaling, %s colors, %s HUD, %s info bar
+Quit:       %s
+View keys and %s work in capture mode once the mouse is released.
+
+All keys and modes: https://codeberg.org/ubunatic/loom-games/src/branch/main/docs/LoomDoom.md`,
+		action("grab_release"), action("mouse_toggle"),
+		action("render_mode_cycle"), action("scale_cycle"), action("palette_cycle"), action("hud_cycle"), action("info_toggle"),
+		action("quit"), config.PrimaryBindingLabel("mouse_toggle"))
 }

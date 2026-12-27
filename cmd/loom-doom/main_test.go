@@ -26,7 +26,7 @@ func TestHelpAndFlagValidation(t *testing.T) {
 	if err := execute([]string{"--help"}, &out); err != nil {
 		t.Fatal(err)
 	}
-	for _, flag := range []string{"--mode", "--fps", "--debug", "--render-mode", "--scale", "--color", "--palette", "--wad", "--shim", "35", "completion", "m/M", "m grabs again", "libSDL3.so.0", "falls back", "F12", "Ctrl+Q", "F10", "c/C", "i/I", "q/Q", "Ctrl-C"} {
+	for _, flag := range []string{"--mode", "--fps", "--debug", "--render-mode", "--scale", "--color", "--palette", "--wad", "--shim", "35", "completion", "m/M", "F12", "Ctrl+Q", "F10", "c/C", "i/I", "q/Q", "Ctrl-C"} {
 		if !strings.Contains(out.String(), flag) {
 			t.Errorf("missing %s in help", flag)
 		}

@@ -131,6 +131,11 @@ test: ⚙️ check  # alias for check
 test-install: ⚙️  # install loom-doom in clean Arch and Ubuntu containers (VERSION=latest: the released one)
 	./scripts/test-install.sh
 
+# NOSUMDB=1 skips the checksum server while it cannot fetch a new release yet.
+install-release: ⚙️  # install a released loom-doom here and run setup (VERSION=latest, NOSUMDB=1, SETUP_FLAGS=--dry-run)
+	cd / && $(if $(NOSUMDB),GONOSUMDB=ubunatic.com/loom-games) GOWORK=off go install ubunatic.com/loom-games/cmd/loom-doom@$(or $(VERSION),latest)
+	"$$(go env GOPATH)/bin/loom-doom" setup $(SETUP_FLAGS)
+
 format: ⚙️  # format source code
 	go fmt ./...
 

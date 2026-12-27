@@ -1,3 +1,4 @@
+<!-- managed by harnez index: only the studies table is generated; evergreen documentation and other tables are hand-written -->
 # Docs Index
 
 ## Project Docs (loom-games)
@@ -15,6 +16,7 @@
 
 **`docs/studies/`** — case studies
 
+<!-- harnez:begin docs-studies-index -->
 | File | Topic |
 |------|-------|
 | [studies/2026-10-04-terminal-doom-story.md](studies/2026-10-04-terminal-doom-story.md) | From a Snake prototype to Doom in the terminal |
@@ -25,6 +27,8 @@
 | [studies/2026-10-10-two-agent-lean-sprint-069-input-capture-canary.md](studies/2026-10-10-two-agent-lean-sprint-069-input-capture-canary.md) | Issue 069 Lean Sprint: SDL Input-Capture Canary |
 | [studies/SnakeV0Challenges.md](studies/SnakeV0Challenges.md) | Snake v0 Implementation Challenges & Retrospective |
 | [studies/google-jules-performance-story.md](studies/google-jules-performance-story.md) | Google Jules performance work across Cati and Loom Games |
+<!-- harnez:end docs-studies-index -->
+
 
 
 ## Shared Practice Docs (managed by harnez, do not edit here)

@@ -136,6 +136,7 @@ format: ⚙️  # format source code
 
 release: check ⚙️  # release the project using harnez
 	harnez release
+	git push git@github.com:ubunatic/loom-games.git main --tags # go-import reads this mirror
 
 clean: ⚙️  # remove build artifacts
 	rm -f $(BINARY) $(DOOM_BINARY) $(DOOM_SHIM) $(DOOM_CAPTURE) $(DOOM_CAPTURE_CANARY)

@@ -131,9 +131,15 @@ test: ⚙️ check  # alias for check
 test-install: ⚙️  # install loom-doom in clean Arch and Ubuntu containers (VERSION=latest: the released one)
 	./scripts/test-install.sh
 
-# NOSUMDB=1 skips the checksum server while it cannot fetch a new release yet.
-install-release: ⚙️  # install a released loom-doom here and run setup (VERSION=latest, NOSUMDB=1, SETUP_FLAGS=--dry-run)
-	cd / && $(if $(NOSUMDB),GONOSUMDB=ubunatic.com/loom-games) GOWORK=off go install ubunatic.com/loom-games/cmd/loom-doom@$(or $(VERSION),latest)
+# The newest tag comes straight from the repo, as the module proxy lags behind.
+# The checksum is only skipped while the checksum server has no record at all.
+install-release: ⚙️  # install the newest released loom-doom and run setup (VERSION=vX.Y.Z, SETUP_FLAGS=--dry-run)
+	@cd / && export GOWORK=off GONOPROXY=ubunatic.com/loom-games && \
+	version=$${VERSION:-$$(go list -m -f '{{.Version}}' ubunatic.com/loom-games@latest)} && \
+	code=$$(curl -s -m 90 -o /dev/null -w '%{http_code}' https://sum.golang.org/lookup/ubunatic.com/loom-games@$$version) ; \
+	if test "$$code" = 404 ; then echo "⚠️  $$version: not in the checksum server yet, installing unverified" ; export GONOSUMDB=ubunatic.com/loom-games ; fi ; \
+	echo "installing loom-doom $$version" && \
+	go install ubunatic.com/loom-games/cmd/loom-doom@$$version
 	"$$(go env GOPATH)/bin/loom-doom" setup $(SETUP_FLAGS)
 
 format: ⚙️  # format source code

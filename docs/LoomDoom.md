@@ -187,18 +187,52 @@ live validation; terminal mode does not claim either behavior.
 
 ### Playing over SSH
 
-Capture mode opens its SDL window on the machine that runs the game, so over SSH it cannot see the
-player's mouse, although keys still arrive through the terminal.
+Over SSH only terminals with the Kitty keyboard protocol are supported: use Alacritty, Kitty or
+Foot.
 
-* **Default mode.** Without `--mode`, goom uses terminal mode when `SSH_CONNECTION` or `SSH_TTY` is
-  set. An explicit `--mode` always wins; local runs and `--engine chocolate` are unchanged. With
-  `--mode capture` over SSH, a status row says to restart with `--mode terminal`.
+#### With waypipe (recommended)
+
+[waypipe](https://gitlab.freedesktop.org/mstoeckl/waypipe) forwards the game host's capture window
+to the player's computer, so capture mode locks and hides the pointer there. Install the `waypipe`
+package on both computers, then:
+
+```sh
+waypipe ssh -t user@host
+loom-doom              # on the host, without --mode
+```
+
+`Ctrl+G` releases the mouse. waypipe needs a Wayland desktop on the player's computer, so this does
+not cover macOS. The owner confirmed the mouse lock this way from a Linux laptop (see
+[TestedTerminals](TestedTerminals.md)).
+
+* **Default mode.** Without `--mode`, goom in an SSH session (`SSH_CONNECTION` or `SSH_TTY` set)
+  uses capture mode if `WAYLAND_DISPLAY` is a display forwarded by waypipe, otherwise terminal
+  mode. waypipe names that display `wayland-` plus ten random letters or digits; names such as
+  `wayland-0`, for example exported by a shell profile, do not count. A display named with
+  `waypipe --display`, and `waypipe --oneshot`, are not detected: pass `--mode capture`.
+* **Fallback.** If the automatically chosen helper fails to start (within 3 seconds), the game
+  continues in terminal mode and a status row says so. An explicit `--mode capture` still ends with
+  the error.
+* An explicit `--mode` always wins; local runs and `--engine chocolate` are unchanged.
+
+#### Terminal mode (fallback)
+
+Without a forwarded display the game uses terminal mode. With `--mode capture` and no forwarded
+display, a status row warns that capture cannot see the player's mouse, because the window opens on
+the game host. The status line mentions waypipe when there is room.
+
+* **Unsupported terminal.** If the terminal has not confirmed the Kitty keyboard protocol
+  (`CSI ? u`) five seconds after the query, a status row says it is not supported over SSH. The game
+  goes on, and a late reply removes the row. Capture mode does not send the query.
 * **tmux and screen.** Only the game process's environment is read. It describes how that shell was
   started, not which client is attached now: in tmux started locally and attached over SSH, expect
   capture mode, so pass `--mode terminal`. The reverse case may pick terminal mode for a local
-  player. Neither case was tried.
+  player, and an old pane may keep a stale display name. A multiplexer that does not answer
+  `CSI ? u` would also cause the unsupported notice. None of this was tried.
 * **Grab.** `m` or a click grabs; `m` or `Ctrl+G` toggles; `Esc` and focus loss release. The status
   row shows the hint.
+* **Alacritty** has no SGR-Pixels mode 1016 (its vte parser lists only modes 1000 to 1007), so its
+  motion stays in whole cells.
 * **Finer motion.** Terminal mode asks whether the terminal knows SGR-Pixels mouse reports (DECRQM
   `CSI ? 1016 $ p`). Only a reply `CSI ? 1016 ; Ps $ y` with `Ps` 1 (set) or 2 (reset) enables
   them; startup does not wait. The cell pixel size comes from the terminal size ioctl, which SSH
@@ -211,13 +245,18 @@ player's mouse, although keys still arrive through the terminal.
   reporting once the pointer leaves the window, so turning continues after it leaves through a side:
   move back in or press `m`. Set `controls.mouse.edge_turn` (`enabled`, `columns`, `rate` in mouse
   units per second) in `spec/doom.yaml` and rebuild.
-* **Limits.** The remote side cannot lock, re-center or hide the player's pointer.
-* **Possible helper (not built).** A small program on the player's own computer could lock and hide
-  the pointer there and send relative motion, buttons and key-up events to the remote game, for
+* **Limits.** In terminal mode the remote side cannot lock, re-center or hide the player's
+  pointer.
+* **Possible helper (not built).** Where waypipe cannot be used, for example on macOS, a small
+  program on the player's own computer could lock and hide the pointer there and send relative motion, buttons and key-up events to the remote game, for
   example over a forwarded Unix socket (`ssh -R`) feeding the input ring. It would need a
   versioned protocol, access control on the socket, and release of held input on disconnect.
 
-Sources: [xterm control sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html)
+Sources: waypipe's
+[README](https://gitlab.freedesktop.org/mstoeckl/waypipe/-/blob/master/README.md), manual
+(`waypipe.scd`) and [main.rs](https://gitlab.freedesktop.org/mstoeckl/waypipe/-/blob/master/src/main.rs)
+(display name, `get_rand_tag`), read at commit `9a8cb2d`;
+[xterm control sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html)
 (DECRQM, DECRPM reply values, SGR-Pixels 1016);
 [foot-ctlseqs(7)](https://codeberg.org/dnkl/foot/src/branch/master/doc/foot-ctlseqs.7.scd) and
 foot's [csi.c](https://codeberg.org/dnkl/foot/src/branch/master/csi.c) (1016 set, reset and query);

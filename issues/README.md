@@ -34,5 +34,5 @@
 | 070 | [070-add-a-license-and-check-the-goom-licence-before-further-binary-releases.md](070-add-a-license-and-check-the-goom-licence-before-further-binary-releases.md) | Add a LICENSE and check the goom licence before further binary releases | Open |
 | 071 | [071-make-the-release-attach-the-archive-push-the-mirror-and-verify-the-published-install.md](071-make-the-release-attach-the-archive-push-the-mirror-and-verify-the-published-install.md) | Make the release attach the archive and verify the published install | Open |
 | 072 | [072-test-the-remaining-install-paths-archive-without-go-and-setup-with-sudo-prompts.md](072-test-the-remaining-install-paths-archive-without-go-and-setup-with-sudo-prompts.md) | Test the remaining install paths: archive without Go and setup with sudo prompts | Open |
-| 076 | [076-make-loom-doom-mouse-look-usable-over-ssh.md](076-make-loom-doom-mouse-look-usable-over-ssh.md) | Make loom-doom mouse look usable over SSH | In Progress — implemented and unit tested; needs owner checks in real terminals over SSH |
+| 076 | [076-make-loom-doom-mouse-look-usable-over-ssh.md](076-make-loom-doom-mouse-look-usable-over-ssh.md) | Make loom-doom mouse look usable over SSH | In Progress — waypipe mouse lock confirmed by the owner; terminal-mode fallback needs checks over SSH |
 <!-- harnez:end issues-active-index -->

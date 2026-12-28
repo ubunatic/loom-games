@@ -400,7 +400,7 @@ The values follow the pixels in the frame SHM, with flags for in-level, menu and
 the default engine. `loom-doom` starts itself again as `loom-doom engine` (a hidden subcommand),
 with no window, no preload shim and no SDL: the engine speaks the same frame and input shared
 memory itself and plays audio through PulseAudio/PipeWire. MIDI music needs an `.sf2` SoundFont.
-Without `--mode`, goom starts in capture mode. `--mode choco` or `hybrid` selects Chocolate Doom,
+Without `--mode`, goom starts in capture mode (over SSH only with a waypipe display; see LoomDoom.md). `--mode choco` or `hybrid` selects Chocolate Doom,
 as does `--engine chocolate`.
 There is no native window, so choco and hybrid modes are not available.
 Settings and saves live in `~/.config/goom`, apart from Chocolate Doom's.

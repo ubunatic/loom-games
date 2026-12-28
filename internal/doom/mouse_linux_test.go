@@ -146,7 +146,6 @@ func TestPixelMouseNegotiation(t *testing.T) {
 		}
 	}
 	// Without a cell pixel size, pixel coordinates cannot be scaled.
-	var events []sdlEvent
 	p := &inputTranslator{mode: "terminal", pixel: newPixelMouse()}
 	p.resize(winSize{cols: 80, rows: 24})
 	feed(t, p, time.Now(), "\x1b[?1016;2$y")

@@ -84,6 +84,14 @@ runtime:
       - name: mono
         description: Dithered black and white
 controls:
+  mouse:
+    # Terminal mode only: keep turning while the pointer rests in the outermost
+    # columns. rate is in mouse units per second; 1000 is about 90 degrees per
+    # second at the engine's default sensitivity.
+    edge_turn:
+      enabled: true
+      columns: 2
+      rate: 1000
   actions:
     quit: ["q", "Q", "F10", "Ctrl-C", "Ctrl+Q"]
     grab_release: ["Ctrl+G", "Esc"]

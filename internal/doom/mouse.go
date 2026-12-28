@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"time"
 )
 
 // SGR-Pixels (private mode 1016) is the 1006 report format with pixel
@@ -55,6 +56,7 @@ func (p *inputTranslator) resize(size winSize) {
 func (p *inputTranslator) forgetPointer() {
 	p.position = false
 	p.remX, p.remY = 0, 0
+	p.edge = edgeTurn{}
 }
 
 // modeReport handles DECRPM, "CSI ? Ps ; Pm $ y". The first 1016 report
@@ -99,4 +101,62 @@ func (p *inputTranslator) pointerDelta(x, y int) (dx, dy int) {
 	dx, dy = int(fx), int(fy)
 	p.remX, p.remY = fx-float64(dx), fy-float64(dy)
 	return dx, dy
+}
+
+const (
+	edgeTickInterval = 20 * time.Millisecond
+	// A stalled reader turns by at most this much time when it resumes.
+	edgeMaxStep = 100 * time.Millisecond
+)
+
+// edgeTurn is the state of turning at a side edge; dir is -1, 0 or 1.
+type edgeTurn struct {
+	dir int
+	at  time.Time
+	rem float64
+}
+
+// trackEdge looks at a pointer movement from p.x to x. Turning starts only when
+// the pointer moves outwards into an edge column, and lasts while it stays there.
+func (p *inputTranslator) trackEdge(x int, now time.Time) {
+	spec := doomSpec.Controls.Mouse.EdgeTurn
+	column := x
+	if p.pixels {
+		column = int(float64(max(x-1, 0))/p.cellW) + 1
+	}
+	side := 0
+	switch {
+	case !spec.Enabled || p.mode != "terminal" || p.cols <= 2*spec.Columns:
+	case column <= spec.Columns:
+		side = -1
+	case column > p.cols-spec.Columns:
+		side = 1
+	}
+	if side != 0 && side == p.edge.dir {
+		return
+	}
+	if side == 0 || (x-p.x)*side <= 0 {
+		p.edge = edgeTurn{}
+		return
+	}
+	p.edge = edgeTurn{dir: side, at: now}
+}
+
+// tick turns at the spec rate while the pointer rests at an edge.
+func (p *inputTranslator) tick(now time.Time) error {
+	if p.edge.dir == 0 || !p.mouse {
+		return nil
+	}
+	elapsed := now.Sub(p.edge.at)
+	if elapsed < edgeTickInterval {
+		return nil
+	}
+	p.edge.at = now
+	units := float64(doomSpec.Controls.Mouse.EdgeTurn.Rate*p.edge.dir)*min(elapsed, edgeMaxStep).Seconds() + p.edge.rem
+	whole := int(units)
+	p.edge.rem = units - float64(whole)
+	if whole == 0 {
+		return nil
+	}
+	return p.motion(whole, 0)
 }

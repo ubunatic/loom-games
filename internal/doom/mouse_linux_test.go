@@ -267,3 +267,132 @@ func TestPixelMouseReplyDoesNotLeak(t *testing.T) {
 		t.Fatalf("reply leaked: %d events, %d keys", len(events), len(keys))
 	}
 }
+
+// run ticks the edge-turn clock every 20ms and returns the horizontal motion.
+func run(t *testing.T, p *inputTranslator, events *[]sdlEvent, now *time.Time, duration time.Duration) int {
+	t.Helper()
+	*events = nil
+	for end := now.Add(duration); now.Before(end); {
+		*now = now.Add(20 * time.Millisecond)
+		p.tick(*now)
+	}
+	x, y := motion(*events)
+	if y != 0 {
+		t.Fatalf("edge turning moved vertically by %d", y)
+	}
+	return x
+}
+
+func TestEdgeTurning(t *testing.T) {
+	turn := doomSpec.Controls.Mouse.EdgeTurn
+	if !turn.Enabled || turn.Columns != 2 || turn.Rate <= 0 {
+		t.Fatalf("edge turn spec = %+v", turn)
+	}
+	var events []sdlEvent
+	p := &inputTranslator{mode: "terminal", cols: 80, rows: 24, emit: func(e sdlEvent) error { events = append(events, e); return nil }}
+	now := time.Unix(100, 0)
+	report := func(x, y int) { feed(t, p, now, fmt.Sprintf("\x1b[<35;%d;%dM", x, y)) }
+	turned := func() int { return run(t, p, &events, &now, time.Second) }
+	grab := func() {
+		if err := p.toggleMouse(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// About one second of turning at the spec rate, allowing for the first tick.
+	steady := func(got, sign int) {
+		t.Helper()
+		if got*sign < turn.Rate*9/10 || got*sign > turn.Rate {
+			t.Fatalf("turned %d in one second, want about %d", got, sign*turn.Rate)
+		}
+	}
+	still := func(when string) {
+		t.Helper()
+		if got := turned(); got != 0 {
+			t.Fatalf("%s: still turned %d", when, got)
+		}
+	}
+
+	grab()
+	// A pointer that already rests at the edge has not been moved there.
+	report(80, 5)
+	still("first report at the edge")
+	report(80, 6)
+	still("vertical movement at the edge")
+	report(78, 6)
+	still("inside the edge")
+	report(79, 6)
+	steady(turned(), 1)
+	steady(turned(), 1)
+	report(80, 7)
+	steady(turned(), 1)
+	report(78, 7)
+	still("moved away")
+	report(3, 7)
+	still("near the left edge")
+	report(2, 7)
+	steady(turned(), -1)
+
+	grab() // release
+	still("released")
+	report(1, 7)
+	still("released with a report at the edge")
+	grab()
+	report(1, 7)
+	still("regrab before moving")
+
+	report(40, 7)
+	report(1, 7)
+	steady(turned(), -1)
+	feed(t, p, now, "\x1b[O")
+	still("focus lost")
+
+	p.mouse = false
+	grab()
+	report(40, 7)
+	report(80, 7)
+	steady(turned(), 1)
+	p.resize(winSize{cols: 120, rows: 40})
+	p.resize(winSize{cols: 100, rows: 40})
+	still("resized")
+
+	// A stalled reader must not turn by the whole stall at once.
+	report(50, 7)
+	report(100, 7)
+	p.tick(now)
+	events = nil
+	now = now.Add(time.Hour)
+	p.tick(now)
+	if x, _ := motion(events); x > turn.Rate/10 {
+		t.Fatalf("one late tick turned %d", x)
+	}
+
+	defer func(previous bool) { doomSpec.Controls.Mouse.EdgeTurn.Enabled = previous }(turn.Enabled)
+	doomSpec.Controls.Mouse.EdgeTurn.Enabled = false
+	report(50, 7)
+	report(100, 7)
+	still("disabled in the spec")
+}
+
+func TestEdgeTurningWithPixelReports(t *testing.T) {
+	var events []sdlEvent
+	p := pixelTranslator(&events)
+	now := time.Unix(100, 0)
+	feed(t, p, now, "\x1b[?1016;2$y")
+	p.mouse = true
+	feed(t, p, now, "\x1b[?1016;1$y", "\x1b[<35;400;100M", "\x1b[<35;780;100M")
+	if got := run(t, p, &events, &now, time.Second); got != 0 {
+		t.Fatalf("turned %d outside the two edge columns", got)
+	}
+	feed(t, p, now, "\x1b[<35;781;100M") // first pixel of column 79
+	if got := run(t, p, &events, &now, time.Second); got <= 0 {
+		t.Fatalf("right edge turned %d", got)
+	}
+	feed(t, p, now, "\x1b[<35;21;100M")
+	if got := run(t, p, &events, &now, time.Second); got != 0 {
+		t.Fatalf("column 3 turned %d", got)
+	}
+	feed(t, p, now, "\x1b[<35;20;100M")
+	if got := run(t, p, &events, &now, time.Second); got >= 0 {
+		t.Fatalf("left edge turned %d", got)
+	}
+}

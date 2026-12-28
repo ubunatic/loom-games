@@ -70,6 +70,19 @@ type FPSRangeSpec struct {
 // DoomControlsSpec stores user action bindings by action identifier.
 type DoomControlsSpec struct {
 	Actions map[string][]string `yaml:"actions"`
+	Mouse   DoomMouseSpec       `yaml:"mouse"`
+}
+
+// DoomMouseSpec tunes terminal mouse look.
+type DoomMouseSpec struct {
+	EdgeTurn EdgeTurnSpec `yaml:"edge_turn"`
+}
+
+// EdgeTurnSpec keeps turning while the pointer rests at a side edge.
+type EdgeTurnSpec struct {
+	Enabled bool `yaml:"enabled"`
+	Columns int  `yaml:"columns"`
+	Rate    int  `yaml:"rate"`
 }
 
 // HUDHelpSpec contains compact and expanded HUD help templates.

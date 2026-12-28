@@ -93,6 +93,9 @@ func readKeys(ctx context.Context, fd int, keys chan<- int, cancel context.Cance
 			if err := translator.expire(time.Now()); err != nil {
 				return err
 			}
+			if err := translator.tick(time.Now()); err != nil {
+				return err
+			}
 		}
 		if len(sequence) > 0 && time.Since(sequenceAt) > 100*time.Millisecond {
 			if translator != nil && len(sequence) == 1 {
@@ -358,6 +361,7 @@ type inputTranslator struct {
 	size          winSize
 	cellW, cellH  float64
 	remX, remY    float64
+	edge          edgeTurn
 }
 
 func (p *inputTranslator) sensitivity() int {
@@ -621,6 +625,7 @@ func (p *inputTranslator) sequence(seq string, now time.Time) error {
 			return nil
 		}
 		if p.position && (x != p.x || y != p.y) {
+			p.trackEdge(x, now)
 			if dx, dy := p.pointerDelta(x, y); dx != 0 || dy != 0 {
 				if err := p.motion(dx, dy); err != nil {
 					return err
@@ -745,6 +750,7 @@ func (p *inputTranslator) motion(dx, dy int) error {
 // releaseInput pairs every terminal-mode press with a release when focus or
 // the explicit grab-release binding ends input capture.
 func (p *inputTranslator) releaseInput() error {
+	p.edge = edgeTurn{} // first, so that a failed release cannot leave it turning
 	for scan, held := range p.held {
 		e := held.event
 		e.put(0, 0x301)

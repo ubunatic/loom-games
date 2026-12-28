@@ -428,10 +428,15 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 	}
 	screen := loom.OpenRawScreen(r.Out)
 	var pointerShape terminalPointerShape
-	defer func() { result = errors.Join(result, screen.Close()) }()
+	isTerm := term.IsTerminal(int(r.Out.Fd()))
 	defer func() {
-		_, err := io.WriteString(r.Out, mouseTracking(false)+pointerShape.cleanup(r.InputMode))
-		result = errors.Join(result, err)
+		seq := mouseTracking(false) + pointerShape.cleanup(r.InputMode)
+		if isTerm {
+			// Same sequence loom.RawScreen.Close emits, combined into a single
+			// bounded write so reset order holds and exit cannot hang on a dead PTY.
+			seq += "\x1b[?7h\x1b[?25h\n"
+		}
+		result = errors.Join(result, writeTerminalBounded(r.Out, seq, terminalExitWriteTimeout))
 	}()
 	state := renderState{mode: r.Mode, color: r.Color, scale: r.Scale, clearMode: r.ClearMode, debug: r.Debug, info: r.Debug, capture: r.Capture, input: r.input, notice: r.Notice, hint: r.Hint, keyboard: r.keyboard, terminalMouse: r.InputMode == "terminal" && r.input != nil, started: time.Now(), updateMode: RowUpdateFullIncremental, incremental: true, pipeline: [3]float64{-1, -1, -1}}
 	if state.mode == "" {

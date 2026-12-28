@@ -144,7 +144,7 @@ func RunSession(ctx context.Context, runner Runner, renderer Renderer, fps int) 
 			return err
 		}
 		defer func() {
-			result = errors.Join(result, writeTerminalBounded(out, "\x1b[?1004l\x1b[<u", 250*time.Millisecond))
+			result = errors.Join(result, writeTerminalBounded(out, "\x1b[?1004l\x1b[<u", terminalExitWriteTimeout))
 		}()
 	}
 	// The terminal reader is the sole consumer of stdin. Doom receives native
@@ -174,6 +174,8 @@ func RunSession(ctx context.Context, runner Runner, renderer Renderer, fps int) 
 	childErr := <-done
 	return errors.Join(err, childErr)
 }
+
+const terminalExitWriteTimeout = 250 * time.Millisecond
 
 // writeTerminalBounded writes terminal mode reset sequences with a timeout so
 // a dead SSH connection or hung PTY cannot block session cleanup.

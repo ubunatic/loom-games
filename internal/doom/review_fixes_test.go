@@ -287,3 +287,72 @@ func TestClickToGrabAndFocusLossWhenShortcutChannelFull(t *testing.T) {
 		t.Fatalf("expected button release event 0x402 on focus loss, got %v", emitted)
 	}
 }
+
+func TestRendererRunExitWriteBounded(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	defer w.Close()
+
+	// Fill the pipe so any write to w blocks.
+	fd := int(w.Fd())
+	if err := syscall.SetNonblock(fd, true); err != nil {
+		t.Fatal(err)
+	}
+	chunk := make([]byte, 4096)
+	for {
+		if _, err := syscall.Write(fd, chunk); err != nil {
+			break
+		}
+	}
+	if err := syscall.SetNonblock(fd, false); err != nil {
+		t.Fatal(err)
+	}
+
+	ctxDone := make(chan struct{})
+	close(ctxDone)
+
+	done := make(chan error, 1)
+	go func() {
+		renderer := Renderer{Out: w, InputMode: "terminal"}
+		done <- renderer.Run(ctxDone, nil, 30)
+	}()
+
+	select {
+	case err := <-done:
+		if err == nil || !strings.Contains(err.Error(), "timed out") {
+			t.Fatalf("Renderer.Run exit err = %v, want timeout", err)
+		}
+	case <-time.After(750 * time.Millisecond):
+		// Unblock the writer so the goroutine exits before the test finishes.
+		_ = r.Close()
+		t.Fatal("Renderer.Run blocked on exit write to full pipe")
+	}
+}
+
+func TestRendererRunExitWriteHealthyOrder(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+
+	ctxDone := make(chan struct{})
+	close(ctxDone)
+
+	renderer := Renderer{Out: w, InputMode: "terminal"}
+	if err := renderer.Run(ctxDone, nil, 30); err != nil {
+		t.Fatalf("Renderer.Run failed on healthy pipe: %v", err)
+	}
+	_ = w.Close()
+
+	buf := make([]byte, 4096)
+	n, _ := r.Read(buf)
+	got := string(buf[:n])
+	want := mouseTracking(false)
+	if got != want {
+		t.Fatalf("Renderer.Run exit sequence = %q, want %q", got, want)
+	}
+}

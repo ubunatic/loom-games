@@ -105,7 +105,7 @@ func RunSession(ctx context.Context, runner Runner, renderer Renderer, fps int) 
 				cols, rows = w, h
 			}
 		}
-		translator = &inputTranslator{mode: mode, emit: queue.push, cols: cols, rows: rows, clickToGrab: mode == "terminal"}
+		translator = &inputTranslator{mode: mode, emit: queue.push, free: queue.free, cols: cols, rows: rows, clickToGrab: mode == "terminal"}
 		if mode == "terminal" {
 			translator.pixel = newPixelMouse()
 			renderer.pixel = translator.pixel
@@ -143,7 +143,9 @@ func RunSession(ctx context.Context, runner Runner, renderer Renderer, fps int) 
 		if _, err := out.WriteString("\x1b[>11u\x1b[?u\x1b[?1004h" + pixelQuery); err != nil {
 			return err
 		}
-		defer func() { _, err := out.WriteString("\x1b[?1004l\x1b[<u"); result = errors.Join(result, err) }()
+		defer func() {
+			result = errors.Join(result, writeTerminalBounded(out, "\x1b[?1004l\x1b[<u", 250*time.Millisecond))
+		}()
 	}
 	// The terminal reader is the sole consumer of stdin. Doom receives native
 	// window input through SDL, and must not steal our terminal hotkeys.
@@ -171,6 +173,27 @@ func RunSession(ctx context.Context, runner Runner, renderer Renderer, fps int) 
 	_ = closeInput()
 	childErr := <-done
 	return errors.Join(err, childErr)
+}
+
+// writeTerminalBounded writes terminal mode reset sequences with a timeout so
+// a dead SSH connection or hung PTY cannot block session cleanup.
+func writeTerminalBounded(out *os.File, s string, timeout time.Duration) error {
+	if out == nil {
+		return nil
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := out.WriteString(s)
+		done <- err
+	}()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case err := <-done:
+		return err
+	case <-timer.C:
+		return fmt.Errorf("timed out writing to terminal")
+	}
 }
 
 // startCaptureInput starts the helper and returns the input mode to use: a

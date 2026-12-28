@@ -344,30 +344,33 @@ func localActionKey(code int) bool {
 }
 
 type inputTranslator struct {
-	mode          string
-	captureRegrab func() bool
-	emit          func(sdlEvent) error
-	held          map[int]heldKey
-	mouse         bool
-	clickToGrab   bool
-	x, y          int
-	position      bool
-	buttons       uint32
-	shortcut      func(int) error
-	kittyReports  bool
-	cols, rows    int
-	mouseScale    int
-	pixel         *pixelMouse
-	probed        bool
-	pixels        bool // reports currently carry pixel coordinates
-	size          winSize
-	cellW, cellH  float64
-	remX, remY    float64
-	edge          edgeTurn
-	edgeState     *edgeState
-	paused        bool
-	pauseReset    uint64
-	keyboard      *keyboardCheck
+	mode           string
+	captureRegrab  func() bool
+	emit           func(sdlEvent) error
+	free           func() uint32
+	pendDX, pendDY int
+	pending        []sdlEvent
+	held           map[int]heldKey
+	mouse          bool
+	clickToGrab    bool
+	x, y           int
+	position       bool
+	buttons        uint32
+	shortcut       func(int) error
+	kittyReports   bool
+	cols, rows     int
+	mouseScale     int
+	pixel          *pixelMouse
+	probed         bool
+	pixels         bool // reports currently carry pixel coordinates
+	size           winSize
+	cellW, cellH   float64
+	remX, remY     float64
+	edge           edgeTurn
+	edgeState      *edgeState
+	paused         bool
+	pauseReset     uint64
+	keyboard       *keyboardCheck
 }
 
 func (p *inputTranslator) sensitivity() int {
@@ -456,7 +459,7 @@ func (p *inputTranslator) key(code, action, mods int, kitty bool, now time.Time)
 	if action == 3 {
 		e.put(0, 0x301)
 		e[12] = 0
-		if err := p.emit(e); err != nil {
+		if err := p.emitNonMotion(e); err != nil {
 			return err
 		}
 		delete(p.held, scan)
@@ -466,7 +469,7 @@ func (p *inputTranslator) key(code, action, mods int, kitty bool, now time.Time)
 	if exists {
 		e[13] = 1
 	}
-	if err := p.emit(e); err != nil {
+	if err := p.emitNonMotion(e); err != nil {
 		return err
 	}
 	deadline := time.Time{}
@@ -482,13 +485,63 @@ func (p *inputTranslator) key(code, action, mods int, kitty bool, now time.Time)
 	return nil
 }
 
+func (p *inputTranslator) flushPending() error {
+	for len(p.pending) > 0 {
+		err := p.emit(p.pending[0])
+		if errors.Is(err, errInputQueueFull) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		p.pending = p.pending[1:]
+	}
+	if (p.pendDX != 0 || p.pendDY != 0) && (p.free == nil || p.free() > inputMotionReserve) {
+		e := sdlEvent{}
+		e.put(0, 0x400)
+		e.put(16, int(p.buttons))
+		e.put(28, p.pendDX)
+		e.put(32, p.pendDY)
+		err := p.emit(e)
+		if errors.Is(err, errInputQueueFull) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		p.pendDX, p.pendDY = 0, 0
+	}
+	return nil
+}
+
+func (p *inputTranslator) emitNonMotion(e sdlEvent) error {
+	if err := p.flushPending(); err != nil {
+		return err
+	}
+	if len(p.pending) > 0 {
+		p.pending = append(p.pending, e)
+		return nil
+	}
+	if err := p.emit(e); err != nil {
+		if errors.Is(err, errInputQueueFull) {
+			p.pending = append(p.pending, e)
+			return nil
+		}
+		return err
+	}
+	return nil
+}
+
 func (p *inputTranslator) expire(now time.Time) error {
+	if err := p.flushPending(); err != nil {
+		return err
+	}
 	for scan, held := range p.held {
 		if !held.deadline.IsZero() && !now.Before(held.deadline) {
 			e := held.event
 			e.put(0, 0x301)
 			e[12], e[13] = 0, 0
-			if err := p.emit(e); err != nil {
+			if err := p.emitNonMotion(e); err != nil {
 				return err
 			}
 			delete(p.held, scan)
@@ -508,7 +561,7 @@ func (p *inputTranslator) toggleMouse() error {
 				e := sdlEvent{}
 				e.put(0, 0x402)
 				e[16] = byte(button)
-				if err := p.emit(e); err != nil {
+				if err := p.emitNonMotion(e); err != nil {
 					return err
 				}
 			}
@@ -598,7 +651,6 @@ func (p *inputTranslator) sequence(seq string, now time.Time) error {
 				if err == nil && b >= 0 && b&(32|64) == 0 && b&3 != 3 {
 					button := (b & 3) + 1
 					if button == 1 || button == 3 {
-						p.clickToGrab = false
 						if p.shortcut != nil {
 							bindings := doomSpec.Controls.Actions["mouse_toggle"]
 							if len(bindings) > 0 {
@@ -671,7 +723,7 @@ func (p *inputTranslator) sequence(seq string, now time.Time) error {
 		}
 		e.put(20, x)
 		e.put(24, y)
-		return p.emit(e)
+		return p.emitNonMotion(e)
 	}
 	if strings.HasSuffix(seq, "u") {
 		parts := strings.Split(seq[2:len(seq)-1], ";")
@@ -768,17 +820,33 @@ func (p *inputTranslator) sequence(seq string, now time.Time) error {
 	return nil
 }
 
-// motion queues one relative mouse event. A full queue drops the motion:
-// pixel reports arrive faster than the game may drain them.
+// motion queues one relative mouse event. When the queue is near full
+// (<= inputMotionReserve free slots) or pending key/button events are waiting,
+// deltas are accumulated so no movement is lost and key/button slots stay free.
 func (p *inputTranslator) motion(dx, dy int) error {
+	if err := p.flushPending(); err != nil {
+		return err
+	}
+	p.pendDX += dx
+	p.pendDY += dy
+	if len(p.pending) > 0 {
+		return nil
+	}
+	if p.free != nil && p.free() <= inputMotionReserve {
+		return nil
+	}
 	e := sdlEvent{}
 	e.put(0, 0x400)
 	e.put(16, int(p.buttons))
-	e.put(28, dx)
-	e.put(32, dy)
-	if err := p.emit(e); err != nil && !errors.Is(err, errInputQueueFull) {
+	e.put(28, p.pendDX)
+	e.put(32, p.pendDY)
+	if err := p.emit(e); err != nil {
+		if errors.Is(err, errInputQueueFull) {
+			return nil
+		}
 		return err
 	}
+	p.pendDX, p.pendDY = 0, 0
 	return nil
 }
 
@@ -790,7 +858,7 @@ func (p *inputTranslator) releaseInput() error {
 		e := held.event
 		e.put(0, 0x301)
 		e[12], e[13] = 0, 0
-		if err := p.emit(e); err != nil {
+		if err := p.emitNonMotion(e); err != nil {
 			return err
 		}
 		delete(p.held, scan)
@@ -802,7 +870,7 @@ func (p *inputTranslator) releaseInput() error {
 		e := sdlEvent{}
 		e.put(0, 0x402)
 		e[16] = byte(button)
-		if err := p.emit(e); err != nil {
+		if err := p.emitNonMotion(e); err != nil {
 			return err
 		}
 	}
@@ -813,12 +881,21 @@ func (p *inputTranslator) releaseInput() error {
 		if len(bindings) > 0 {
 			binding := []rune(bindings[0])
 			if len(binding) > 0 {
-				return p.shortcut(int(binding[0]))
+				err := p.shortcut(int(binding[0]))
+				// If the shortcut channel was full, toggleMouse did not run;
+				// never lose a grab release on focus loss.
+				if p.mouse {
+					p.mouse = false
+					p.clickToGrab = true
+					p.pixels = false
+				}
+				return err
 			}
 		}
 	}
 	p.mouse = false
 	p.clickToGrab = true
+	p.pixels = false
 	return nil
 }
 

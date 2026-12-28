@@ -144,10 +144,30 @@ func (r Runner) Run(ctx context.Context) error {
 		}
 		cmd.Args = append(cmd.Args, "-extraconfig", config)
 	}
+	// Pass the read end of a pipe whose write end only this parent process holds.
+	// Unlike Pdeathsig (tied to the spawning OS thread in Go), pipe EOF fires
+	// reliably when the parent dies for any reason, including SIGKILL.
+	parentR, parentW, err := os.Pipe()
+	if err != nil {
+		return fmt.Errorf("create parent death pipe: %w", err)
+	}
+	defer parentW.Close()
+	cmd.ExtraFiles = []*os.File{parentR}
+	cmd.Env = replaceEnv(cmd.Env, ParentFDEnv, "3")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if goom && len(args) > 0 && args[0] == EngineCommand {
+		// Upstream goom still opens /dev/shm/loom_doom_shm directly; give its
+		// subprocess a private mount namespace so it can bind-mount this
+		// session's framebuffer over that path without touching the host file.
+		cmd.SysProcAttr.Cloneflags = syscall.CLONE_NEWUSER | syscall.CLONE_NEWNS
+		cmd.SysProcAttr.UidMappings = []syscall.SysProcIDMap{{ContainerID: os.Getuid(), HostID: os.Getuid(), Size: 1}}
+		cmd.SysProcAttr.GidMappings = []syscall.SysProcIDMap{{ContainerID: os.Getgid(), HostID: os.Getgid(), Size: 1}}
+	}
 	if err := cmd.Start(); err != nil {
+		_ = parentR.Close()
 		return fmt.Errorf("start %s: %w", name, err)
 	}
+	_ = parentR.Close()
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
 	select {
@@ -244,4 +264,47 @@ func replaceEnv(env []string, key, value string) []string {
 		out = append(out, key+"="+value)
 	}
 	return out
+}
+
+// StartParentWatcher watches the parent-death pipe fd. When the parent process
+// exits for any reason (including SIGKILL), the kernel closes the write end,
+// Read returns EOF, and this process terminates cleanly (or exits after a short
+// grace period).
+func StartParentWatcher(fd int) {
+	if fd < 3 {
+		return
+	}
+	syscall.CloseOnExec(fd)
+	go func() {
+		var buf [1]byte
+		for {
+			n, err := syscall.Read(fd, buf[:])
+			if err == syscall.EINTR {
+				continue
+			}
+			if n <= 0 {
+				break
+			}
+		}
+		_ = syscall.Close(fd)
+		_ = syscall.Kill(os.Getpid(), syscall.SIGTERM)
+		time.Sleep(500 * time.Millisecond)
+		os.Exit(0)
+	}()
+}
+
+// BindGoomFrameSHM bind-mounts framePath over defaultSHMPath inside the
+// subprocess's private mount namespace so upstream goom writes to this
+// session's private framebuffer without touching the host file.
+func BindGoomFrameSHM(framePath string) error {
+	if framePath == "" {
+		return nil
+	}
+	if !strings.HasPrefix(framePath, "/") || strings.Contains(framePath, "/../") || strings.HasSuffix(framePath, "/..") {
+		return fmt.Errorf("invalid %s path: %q", FrameSHMEnv, framePath)
+	}
+	if err := syscall.Mount(framePath, defaultSHMPath, "", syscall.MS_BIND, ""); err != nil {
+		return fmt.Errorf("bind-mount session framebuffer onto %s: %w", defaultSHMPath, err)
+	}
+	return nil
 }

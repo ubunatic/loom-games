@@ -34,11 +34,19 @@ func RunSession(ctx context.Context, runner Runner, renderer Renderer, fps int) 
 	// second. The preload shim scales SDL_GetTicks so the engine and renderer
 	// can run at the requested rate.
 	runner.Env = append(runner.Env, fmt.Sprintf("LOOM_DOOM_FPS=%d", fps))
+	// Each session gets its own mode-0600 framebuffer file, removed on every exit path.
+	frameFile, err := createFrameBuffer(frameSHMDir)
+	if err != nil {
+		return err
+	}
+	framePath := frameFile.Name()
+	defer func() { result = errors.Join(result, frameFile.Close(), os.Remove(framePath)) }()
+	runner.Env = append(runner.Env, FrameSHMEnv+"="+framePath)
 	var translator *inputTranslator
 	var captureDiagnostics *CaptureDiagnostics
 	if mode != "choco" {
 		// Each session owns a fresh object; never reset another game's queue.
-		file, err := os.CreateTemp("/dev/shm", "loom_doom_input_*")
+		file, err := os.CreateTemp(frameSHMDir, "loom_doom_input_*")
 		if err != nil {
 			return err
 		}
@@ -122,9 +130,6 @@ func RunSession(ctx context.Context, runner Runner, renderer Renderer, fps int) 
 	// The terminal reader is the sole consumer of stdin. Doom receives native
 	// window input through SDL, and must not steal our terminal hotkeys.
 	runner.Stdin = nil
-	if err := invalidateSHMSequence(defaultSHMPath); err != nil {
-		return err
-	}
 	if renderer.ClearMode == "transparent" {
 		out := renderer.Out
 		if out == nil {
@@ -142,7 +147,7 @@ func RunSession(ctx context.Context, runner Runner, renderer Renderer, fps int) 
 		cancel()
 		done <- err
 	}()
-	err = renderStream(ctx, renderer, fps)
+	err = renderStream(ctx, renderer, fps, framePath)
 	cancel()
 	// Restore cooked input promptly, even if the child needs its kill grace.
 	_ = closeInput()
@@ -169,7 +174,7 @@ func startCaptureInput(ctx context.Context, path string, cancel context.CancelFu
 	return "capture", stop, nil
 }
 
-func renderStream(ctx context.Context, renderer Renderer, fps int) error {
+func renderStream(ctx context.Context, renderer Renderer, fps int, framePath string) error {
 	ticker := time.NewTicker(20 * time.Millisecond)
 	defer ticker.Stop()
 	timeout := time.NewTimer(10 * time.Second)
@@ -181,13 +186,13 @@ func renderStream(ctx context.Context, renderer Renderer, fps int) error {
 		case <-timeout.C:
 			return fmt.Errorf("timed out waiting for Doom capture shared memory")
 		case <-ticker.C:
-			reader, err := OpenSHM()
+			reader, err := OpenSHMPath(framePath)
 			if err != nil {
 				if errors.Is(err, os.ErrNotExist) {
 					continue
 				}
 				// The shim may have created the file but not yet sized it.
-				info, statErr := os.Stat("/dev/shm/loom_doom_shm")
+				info, statErr := os.Stat(framePath)
 				if statErr == nil && info.Size() < shmSize {
 					continue
 				}

@@ -10,6 +10,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"syscall"
 
@@ -189,6 +190,16 @@ func execute(args []string, out io.Writer) error {
 	root.AddCommand(setupCommand(root, out))
 	// The goom engine has its own flags and runs as our subprocess.
 	root.AddCommand(&cobra.Command{Use: doom.EngineCommand, Short: "Run the built-in goom engine", Hidden: true, DisableFlagParsing: true, RunE: func(_ *cobra.Command, args []string) error {
+		if fdStr := os.Getenv(doom.ParentFDEnv); fdStr != "" {
+			if fd, err := strconv.Atoi(fdStr); err == nil && fd >= 3 {
+				doom.StartParentWatcher(fd)
+			}
+		}
+		if framePath := os.Getenv(doom.FrameSHMEnv); framePath != "" {
+			if err := doom.BindGoomFrameSHM(framePath); err != nil {
+				return err
+			}
+		}
 		if !hasFlag(args, "iwad") {
 			if _, path, ok := doom.FindDefaultIWAD(loaded.IWADs); ok {
 				args = append([]string{"-iwad", path}, args...)

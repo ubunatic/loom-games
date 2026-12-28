@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/unix"
@@ -22,7 +24,15 @@ const (
 	shmStatsOffset = shmHeaderSize + shmPixelSize
 	shmSize        = shmStatsOffset + 64
 	defaultSHMPath = "/dev/shm/loom_doom_shm"
+	// FrameSHMEnv passes each session's private framebuffer file path to the engine.
+	FrameSHMEnv = "LOOM_DOOM_FRAME_SHM"
+	// ParentFDEnv passes the read end of a pipe whose write end only the parent holds.
+	ParentFDEnv = "LOOM_DOOM_PARENT_FD"
 )
+
+// frameSHMDir is the directory for per-session SHM files; tests override it to
+// stay out of /dev/shm.
+var frameSHMDir = "/dev/shm"
 
 // Input IPC is a single-producer/single-consumer queue. Counters are monotonic
 // uint32 values; publishing head transfers ownership of a complete SDL2 event.
@@ -226,6 +236,74 @@ type SHMReader struct {
 
 // OpenSHM maps the default capture shim shared-memory object.
 func OpenSHM() (*SHMReader, error) { return OpenSHMPath(defaultSHMPath) }
+
+const (
+	frameSHMPrefix = "loom_doom_frame_"
+	staleFrameAge  = 10 * time.Second
+)
+
+// createFrameBuffer creates a unique mode-0600 framebuffer file in dir and
+// holds an exclusive flock on it for the session's lifetime so stale-file
+// cleanup never deletes a live session's buffer.
+func createFrameBuffer(dir string) (*os.File, error) {
+	cleanupStaleFrameBuffers(dir, staleFrameAge)
+	f, err := os.CreateTemp(dir, frameSHMPrefix+"*")
+	if err != nil {
+		return nil, fmt.Errorf("create Doom frame buffer: %w", err)
+	}
+	if err := unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
+		name := f.Name()
+		_ = f.Close()
+		_ = os.Remove(name)
+		return nil, fmt.Errorf("lock Doom frame buffer: %w", err)
+	}
+	return f, nil
+}
+
+// cleanupStaleFrameBuffers removes dead loom_doom_frame_* files owned by the
+// current user that are older than minAge and not locked by any live session.
+// It intentionally leaves loom_doom_shm and loom_doom_input_* untouched: older
+// loom-doom binaries do not flock input queues, so an unlocked file could still
+// belong to a running game.
+func cleanupStaleFrameBuffers(dir string, minAge time.Duration) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	euid := uint32(os.Geteuid())
+	now := time.Now()
+	for _, entry := range entries {
+		name := entry.Name()
+		if !strings.HasPrefix(name, frameSHMPrefix) || !entry.Type().IsRegular() {
+			continue
+		}
+		path := filepath.Join(dir, name)
+		info, err := os.Lstat(path)
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		stat, ok := info.Sys().(*syscall.Stat_t)
+		if !ok || stat.Uid != euid {
+			continue
+		}
+		if now.Sub(info.ModTime()) < minAge {
+			continue
+		}
+		fd, err := syscall.Open(path, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+		if err != nil {
+			continue
+		}
+		if err := unix.Flock(fd, unix.LOCK_EX|unix.LOCK_NB); err != nil {
+			_ = syscall.Close(fd)
+			continue
+		}
+		var fdStat syscall.Stat_t
+		if err := syscall.Fstat(fd, &fdStat); err == nil && fdStat.Ino == stat.Ino && fdStat.Dev == stat.Dev {
+			_ = os.Remove(path)
+		}
+		_ = syscall.Close(fd)
+	}
+}
 
 // invalidateSHMSequence prevents a prior run's stable frame from being read as
 // the first frame of a new session, and wipes any corrupt header bytes left in

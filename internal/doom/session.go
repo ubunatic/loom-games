@@ -83,6 +83,11 @@ func RunSession(ctx context.Context, runner Runner, renderer Renderer, fps int) 
 		if mode == "terminal" {
 			translator.pixel = newPixelMouse()
 			renderer.pixel = translator.pixel
+			if renderer.SSH {
+				// Over SSH only Kitty keyboard protocol terminals are
+				// supported. Set before the input reader starts.
+				translator.keyboard = &keyboardCheck{}
+			}
 		}
 		if captureDiagnostics != nil {
 			translator.captureRegrab = captureDiagnostics.regrabEnabled
@@ -103,6 +108,10 @@ func RunSession(ctx context.Context, runner Runner, renderer Renderer, fps int) 
 		// without Kitty support ignore this and use bounded legacy presses.
 		// The 1016 query is answered through the input reader; nothing waits
 		// for it, and without an answer the mouse stays on cell reports.
+		if renderer.SSH {
+			translator.keyboard.asked = time.Now()
+			renderer.keyboard = translator.keyboard
+		}
 		if _, err := out.WriteString("\x1b[>11u\x1b[?u\x1b[?1004h" + pixelQuery); err != nil {
 			return err
 		}

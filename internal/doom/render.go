@@ -121,9 +121,12 @@ type Renderer struct {
 	// CaptureFallback, if set, replaces capture with terminal mode when the
 	// helper cannot start, and is shown as the notice.
 	CaptureFallback string
-	pixel           *pixelMouse
-	keys            <-chan int
-	input           *inputQueue
+	// SSH marks a session started from an SSH login.
+	SSH      bool
+	keyboard *keyboardCheck
+	pixel    *pixelMouse
+	keys     <-chan int
+	input    *inputQueue
 }
 
 // terminalPointerShape tracks the one OSC 22 shape pushed for a terminal grab.
@@ -427,7 +430,7 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 		_, err := io.WriteString(r.Out, mouseTracking(false)+pointerShape.cleanup(r.InputMode))
 		result = errors.Join(result, err)
 	}()
-	state := renderState{mode: r.Mode, color: r.Color, scale: r.Scale, clearMode: r.ClearMode, debug: r.Debug, info: r.Debug, capture: r.Capture, input: r.input, notice: r.Notice, terminalMouse: r.InputMode == "terminal" && r.input != nil, started: time.Now(), updateMode: RowUpdateFullIncremental, incremental: true, pipeline: [3]float64{-1, -1, -1}}
+	state := renderState{mode: r.Mode, color: r.Color, scale: r.Scale, clearMode: r.ClearMode, debug: r.Debug, info: r.Debug, capture: r.Capture, input: r.input, notice: r.Notice, keyboard: r.keyboard, terminalMouse: r.InputMode == "terminal" && r.input != nil, started: time.Now(), updateMode: RowUpdateFullIncremental, incremental: true, pipeline: [3]float64{-1, -1, -1}}
 	if state.mode == "" {
 		state.mode = defaultRenderMode()
 	}
@@ -503,6 +506,7 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 				}
 			}
 			renderStarted := monotonicNS()
+			state.updateWarning(time.Now())
 			canvas := state.frameRows(frame, cols, rows, fps, time.Now())
 			state.stats = frame.Stats
 			v := state.viewport(frame.Width, frame.Height, cols, rows-state.statusHeight(cols, rows))
@@ -546,6 +550,8 @@ type renderState struct {
 	capture               *CaptureDiagnostics
 	notice                string
 	terminalMouse         bool
+	keyboard              *keyboardCheck
+	warning               string
 	input                 *inputQueue
 	measured              float64
 	started               time.Time
@@ -865,8 +871,10 @@ func (s renderState) frameRows(frame Frame, cols, height, target int, now time.T
 	if status := s.statusLine(); status != "" && height > 2 && cols > 0 {
 		lines = append([]string{status}, lines...)
 	}
-	if s.notice != "" && height > 2 && cols > 0 {
-		lines = append(lines, s.notice)
+	for _, notice := range []string{s.notice, s.warning} {
+		if notice != "" && height > 2 && cols > 0 {
+			lines = append(lines, notice)
+		}
 	}
 	for _, text := range lines {
 		line := loom.ClipRow(text, cols)
@@ -1160,8 +1168,10 @@ func (s renderState) statusHeight(cols, rows int) int {
 	if (s.stats.Known || s.terminalMouse) && rows > 2 {
 		height = 1
 	}
-	if s.notice != "" && rows > 2 {
-		height++
+	for _, notice := range []string{s.notice, s.warning} {
+		if notice != "" && rows > 2 {
+			height++
+		}
 	}
 	if !s.infoVisible() {
 		return height
@@ -1644,4 +1654,12 @@ func evalFastSextantCell(p [6][4]byte, totalR, totalG, totalB, totalLuma int) co
 
 	_ = bestMask
 	return bestCell
+}
+
+// updateWarning shows the unsupported-terminal notice while the reply is overdue.
+func (s *renderState) updateWarning(now time.Time) {
+	s.warning = ""
+	if s.keyboard.overdue(now) {
+		s.warning = doomSpec.HUD.InfoBar.SSHUnsupportedNotice
+	}
 }

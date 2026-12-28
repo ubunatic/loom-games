@@ -115,10 +115,12 @@ type HUDInfoBarSpec struct {
 	SSHCaptureNotice string `yaml:"ssh_capture_notice"`
 	// SSHCaptureFallbackNotice is shown when automatic capture cannot start.
 	SSHCaptureFallbackNotice string `yaml:"ssh_capture_fallback_notice"`
-	MouseReleasedHint        string `yaml:"mouse_released_hint"`
-	MouseGrabbedHint         string `yaml:"mouse_grabbed_hint"`
-	InfoLabel                string `yaml:"info_label"`
-	ColorLabel               string `yaml:"color_label"`
+	// SSHUnsupportedNotice is shown without the Kitty keyboard protocol.
+	SSHUnsupportedNotice string `yaml:"ssh_unsupported_notice"`
+	MouseReleasedHint    string `yaml:"mouse_released_hint"`
+	MouseGrabbedHint     string `yaml:"mouse_grabbed_hint"`
+	InfoLabel            string `yaml:"info_label"`
+	ColorLabel           string `yaml:"color_label"`
 }
 
 // IWADSpec describes an installable or system-provided Doom IWAD.

@@ -362,6 +362,7 @@ type inputTranslator struct {
 	cellW, cellH  float64
 	remX, remY    float64
 	edge          edgeTurn
+	keyboard      *keyboardCheck
 }
 
 func (p *inputTranslator) sensitivity() int {
@@ -547,6 +548,9 @@ func (p *inputTranslator) sequence(seq string, now time.Time) error {
 		}
 		flags, err := strconv.Atoi(fields[0])
 		if err == nil && flags >= 0 && (flags == 0 || flags == 1 || flags == 3 || flags == 7 || flags == 11 || flags == 15) {
+			if p.keyboard != nil {
+				p.keyboard.confirmed.Store(true)
+			}
 			p.kittyReports = flags&2 != 0
 		}
 		return nil

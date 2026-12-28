@@ -28,6 +28,7 @@ hud:
     mouse_grabbed_hint: "mouse grabbed: m releases"
     ssh_capture_notice: "SSH: capture cannot see your mouse; use waypipe ssh or --mode terminal"
     ssh_capture_fallback_notice: "SSH: capture failed to start; using terminal mode"
+    ssh_unsupported_notice: "Terminal not supported over SSH: use Alacritty, Kitty or Foot"
     info_label: "info"
     color_label: "color"
 runtime:

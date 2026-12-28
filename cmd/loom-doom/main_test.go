@@ -338,7 +338,7 @@ func TestApplySSH(t *testing.T) {
 	} {
 		var r doom.Renderer
 		applySSH(&r, info, tc.mode, tc.modeSet, tc.ssh, tc.forwarded)
-		if r.Notice != tc.notice || r.CaptureFallback != tc.fallback {
+		if r.SSH != tc.ssh || r.Notice != tc.notice || r.CaptureFallback != tc.fallback {
 			t.Errorf("applySSH(%+v) = notice %q, fallback %q", tc, r.Notice, r.CaptureFallback)
 		}
 	}

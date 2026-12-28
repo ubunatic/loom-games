@@ -45,8 +45,9 @@ containers, `make test-install VERSION=latest` checks the released version.
             v                                     |
 +-------------------------------------------------+-----------+
 |          POSIX Shared Memory IPC Channels                   |
-|  - Framebuffer: /dev/shm/loom_doom_shm (Lock-free atomic)   |
+|  - Framebuffer: LOOM_DOOM_FRAME_SHM    (Lock-free atomic)   |
 |  - Input Ring:  LOOM_DOOM_INPUT_SHM    (SGR -> SDL_Event)   |
+|  - Parent Pipe: LOOM_DOOM_PARENT_FD    (EOF -> exit)        |
 +-------------------------------------------------------------+
 ```
 
@@ -94,7 +95,7 @@ boundaries used by multiple processes.
 
 ## 2. Frame Interception & IPC Protocol
 
-### Framebuffer SHM Protocol (`/dev/shm/loom_doom_shm`)
+### Framebuffer SHM Protocol (`LOOM_DOOM_FRAME_SHM`)
 * **Header Structure** (64 bytes):
   * `seq` (`uint64` atomic sequence counter: odd during write, even when stable).
   * `width`, `height`, `pitch`, `format` (`TARGET_W=320`, `TARGET_H=200`, little-endian RGBA).
@@ -102,9 +103,14 @@ boundaries used by multiple processes.
   * `src_width`, `src_height`, `win_width`, `win_height`, `capture_source`.
 * **Pixel Buffer** (256,000 bytes): $320 \times 200 \times 4$ bytes RGBA.
 
-The POSIX object persists in `/dev/shm` across runs; shim cleanup unmaps and closes it but does not unlink it. Before launching the next producer, the Go session sets `seq` to zero in any existing object. The shim also resets its local sequence and the shared header during initialization. The reader treats zero as uninitialized and waits until this run publishes a frame: publication sets an odd sequence while copying pixels and an even sequence once the frame is stable. Pixel bytes can remain from an earlier run, so consumers must never use them when `seq` is zero.
+Each `loom-doom` session creates its own mode-`0600` file `loom_doom_frame_*` in `/dev/shm` and passes its path via `LOOM_DOOM_FRAME_SHM` (issue 077). The session holds `flock(LOCK_EX|LOCK_NB)` on the file for its lifetime and unlinks it on normal exit and engine start failure. In `loomdoom_shim.c`, `LOOM_DOOM_FRAME_SHM` is validated (absolute path, `< 4096` bytes, no `/../`, opened with `O_NOFOLLOW`, verified `S_ISREG`); invalid values fail without falling back. The legacy path `/dev/shm/loom_doom_shm` is kept only as a fallback when `LOOM_DOOM_FRAME_SHM` is unset or empty. For the embedded `goom` engine (whose external module currently hardcodes `/dev/shm/loom_doom_shm`), `loom-doom` launches the engine subprocess inside a private user+mount namespace (`CLONE_NEWUSER|CLONE_NEWNS`) and bind-mounts the session's `LOOM_DOOM_FRAME_SHM` file onto `/dev/shm/loom_doom_shm` within that namespace only. (Requires the host `/dev/shm/loom_doom_shm` mount target to exist until upstream `goom` reads `LOOM_DOOM_FRAME_SHM` directly.)
 
-Startup hardening (issue 058): the Go session zeroes the whole 64-byte header, not only `seq`, so a corrupt header from an earlier run cannot surface as `invalid doom frame header`. The shim keeps its shared-memory and input-queue descriptors at fd 3 or higher (`F_DUPFD_CLOEXEC`): if the engine starts with a closed stdout, the lowest free descriptor would otherwise be the framebuffer and the engine's startup banner would overwrite the header. The runner leaves Doom's stdout and stderr unset (discarded) so engine logs never reach the terminal view.
+Stale cleanup runs at session start and only removes `loom_doom_frame_*` files that are regular files, owned by the current euid, at least 10 seconds old, unlocked under `flock(LOCK_EX|LOCK_NB)`, and still matching the same inode/device. `loom_doom_input_*` is intentionally left alone because older binaries do not flock it, and `/dev/shm/loom_doom_shm` is never deleted.
+
+### Orphan Prevention (`LOOM_DOOM_PARENT_FD`)
+Both the engine subprocess (Chocolate Doom via `libloomdoom.so`, or `goom` via `cmd/loom-doom`) and the capture helper (`doom-capture`) receive the read end of a pipe in `LOOM_DOOM_PARENT_FD` (fd 3, via `cmd.ExtraFiles`). Only the parent `loom-doom` process holds the write end, so if `loom-doom` dies for any reason—including `SIGKILL`—the kernel closes the write end and the children see EOF and exit promptly. Pipe EOF is used instead of Linux `Pdeathsig` because `Pdeathsig` in Go is tied to the spawning OS thread rather than the parent process.
+
+Startup hardening (issue 058): the shim keeps its shared-memory, input-queue, and parent-pipe descriptors at fd 3 or higher (`F_DUPFD_CLOEXEC`): if the engine starts with a closed stdout, the lowest free descriptor would otherwise be the framebuffer and the engine's startup banner would overwrite the header. The runner leaves Doom's stdout and stderr unset (discarded) so engine logs never reach the terminal view.
 
 ### Clear Mode (`--clear-mode`)
 The default mode clears the screen and fills the background when the layout changes. `transparent` clears once at session start and then only redraws the game rows, so the terminal background shows through; on a terminal resize it clears again without painting a background (issue 059). Choices live in the spec (`runtime.clear_mode`).

@@ -423,7 +423,7 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 		_, err := io.WriteString(r.Out, mouseTracking(false)+pointerShape.cleanup(r.InputMode))
 		result = errors.Join(result, err)
 	}()
-	state := renderState{mode: r.Mode, color: r.Color, scale: r.Scale, clearMode: r.ClearMode, debug: r.Debug, info: r.Debug, capture: r.Capture, input: r.input, notice: r.Notice, started: time.Now(), updateMode: RowUpdateFullIncremental, incremental: true, pipeline: [3]float64{-1, -1, -1}}
+	state := renderState{mode: r.Mode, color: r.Color, scale: r.Scale, clearMode: r.ClearMode, debug: r.Debug, info: r.Debug, capture: r.Capture, input: r.input, notice: r.Notice, terminalMouse: r.InputMode == "terminal" && r.input != nil, started: time.Now(), updateMode: RowUpdateFullIncremental, incremental: true, pipeline: [3]float64{-1, -1, -1}}
 	if state.mode == "" {
 		state.mode = defaultRenderMode()
 	}
@@ -530,6 +530,7 @@ type renderState struct {
 	mouse                 bool
 	capture               *CaptureDiagnostics
 	notice                string
+	terminalMouse         bool
 	input                 *inputQueue
 	measured              float64
 	started               time.Time
@@ -841,8 +842,8 @@ func (s renderState) frameRows(frame Frame, cols, height, target int, now time.T
 		}
 	}
 	// Shown whenever values are readable, so the image never jumps.
-	if s.stats.Known && height > 2 && cols > 0 {
-		lines = append([]string{s.stats.line()}, lines...)
+	if status := s.statusLine(); status != "" && height > 2 && cols > 0 {
+		lines = append([]string{status}, lines...)
 	}
 	if s.notice != "" && height > 2 && cols > 0 {
 		lines = append(lines, s.notice)
@@ -860,6 +861,22 @@ func (s renderState) frameRows(frame Frame, cols, height, target int, now time.T
 		canvas = drawHUD(canvas, frame, cols, height, s.mode, s.color, lines, v)
 	}
 	return canvas
+}
+
+// statusLine is the always-visible game row. Terminal mode keeps it in every
+// grab state and puts the grab hint first, so clipping cannot hide it.
+func (s renderState) statusLine() string {
+	var parts []string
+	if s.terminalMouse && !s.mouse {
+		parts = append(parts, doomSpec.HUD.InfoBar.MouseReleasedHint)
+	}
+	if s.stats.Known {
+		parts = append(parts, s.stats.line())
+	}
+	if len(parts) == 0 && s.terminalMouse {
+		return doomSpec.HUD.InfoBar.MouseGrabbedHint
+	}
+	return strings.Join(parts, " | ")
 }
 
 func (s renderState) hudLines(frame Frame, cols, target, rows int) []string {
@@ -1120,7 +1137,7 @@ func (s renderState) statusHeight(cols, rows int) int {
 		return 0
 	}
 	height := 0
-	if s.stats.Known && rows > 2 {
+	if (s.stats.Known || s.terminalMouse) && rows > 2 {
 		height = 1
 	}
 	if s.notice != "" && rows > 2 {

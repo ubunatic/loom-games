@@ -24,6 +24,8 @@ hud:
     view_label: "view"
     mouse_label: "mouse"
     grab_label: "grab"
+    mouse_released_hint: "m or click: grab mouse"
+    mouse_grabbed_hint: "mouse grabbed: m releases"
     ssh_capture_notice: "SSH: capture cannot see your mouse; restart with --mode terminal"
     info_label: "info"
     color_label: "color"

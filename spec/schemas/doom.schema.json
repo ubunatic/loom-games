@@ -109,7 +109,7 @@
         },
         "info_bar": {
           "type": "object",
-          "required": ["foreground", "background", "quit_label", "mode_label", "view_label", "mouse_label", "grab_label", "info_label", "color_label", "ssh_capture_notice"],
+          "required": ["foreground", "background", "quit_label", "mode_label", "view_label", "mouse_label", "grab_label", "info_label", "color_label", "ssh_capture_notice", "mouse_released_hint", "mouse_grabbed_hint"],
           "properties": {
             "foreground": {"$ref": "#/definitions/color"},
             "background": {"$ref": "#/definitions/color"},
@@ -120,7 +120,9 @@
             "grab_label": {"type": "string", "minLength": 1},
             "info_label": {"type": "string", "minLength": 1},
             "color_label": {"type": "string", "minLength": 1},
-            "ssh_capture_notice": {"type": "string", "minLength": 1}
+            "ssh_capture_notice": {"type": "string", "minLength": 1},
+            "mouse_released_hint": {"type": "string", "minLength": 1},
+            "mouse_grabbed_hint": {"type": "string", "minLength": 1}
           },
           "additionalProperties": false
         }

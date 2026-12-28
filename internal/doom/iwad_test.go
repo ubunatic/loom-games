@@ -46,6 +46,51 @@ func TestResolveIWAD(t *testing.T) {
 	}
 }
 
+func TestDefaultIWAD(t *testing.T) {
+	entries := []spec.IWADSpec{
+		{Name: "doom1", File: "doom1.wad"},
+		{Name: "freedoom1", File: "freedoom1.wad"},
+		{Name: "freedoom2", File: "freedoom2.wad"},
+	}
+	t.Run("missing names setup", func(t *testing.T) {
+		t.Setenv("HOME", t.TempDir())
+		t.Setenv("DOOMWADDIR", "")
+		if _, _, err := DefaultIWAD(entries); err == nil || !strings.Contains(err.Error(), "loom-doom setup") {
+			t.Fatalf("DefaultIWAD() error = %v, want loom-doom setup hint", err)
+		}
+	})
+	t.Run("DOOMWADDIR doom1", func(t *testing.T) {
+		t.Setenv("HOME", t.TempDir())
+		wadDir := t.TempDir()
+		t.Setenv("DOOMWADDIR", wadDir)
+		want := filepath.Join(wadDir, "doom1.wad")
+		if err := os.WriteFile(want, []byte("IWAD"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		name, got, err := DefaultIWAD(entries)
+		if err != nil || name != "doom1" || got != want {
+			t.Fatalf("DefaultIWAD() = (%q, %q, %v), want (doom1, %q, nil)", name, got, err, want)
+		}
+	})
+	t.Run("HOME freedoom1", func(t *testing.T) {
+		home := t.TempDir()
+		t.Setenv("HOME", home)
+		t.Setenv("DOOMWADDIR", "")
+		dir := filepath.Join(home, ".local", "share", "games", "doom")
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+		want := filepath.Join(dir, "freedoom1.wad")
+		if err := os.WriteFile(want, []byte("IWAD"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		name, got, err := DefaultIWAD(entries)
+		if err != nil || name != "freedoom1" || got != want {
+			t.Fatalf("DefaultIWAD() = (%q, %q, %v), want (freedoom1, %q, nil)", name, got, err, want)
+		}
+	})
+}
+
 func TestFetchIWAD(t *testing.T) {
 	data := []byte("fixture IWAD bytes")
 	digest := sha1.Sum(data)

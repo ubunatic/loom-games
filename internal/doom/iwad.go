@@ -23,13 +23,22 @@ func ResolveIWAD(value string, entries []spec.IWADSpec) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("unknown IWAD %q", value)
 	}
-	for _, dir := range iwadDirs() {
-		candidate := filepath.Join(dir, entry.File)
-		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
-			return candidate, nil
-		}
+	locations := IWADLocations(entries)
+	if path, ok := locations[entry.Name]; ok {
+		return path, nil
 	}
 	return "", fmt.Errorf("IWAD %q is not installed; run loom-doom wad fetch %s", value, value)
+}
+
+// DefaultIWAD returns the first installed known IWAD in spec order.
+func DefaultIWAD(entries []spec.IWADSpec) (string, string, error) {
+	locations := IWADLocations(entries)
+	for _, entry := range entries {
+		if path, ok := locations[entry.Name]; ok {
+			return entry.Name, path, nil
+		}
+	}
+	return "", "", fmt.Errorf("no IWAD found; run loom-doom setup")
 }
 
 // IWADLocations returns the first installed location for each known entry.

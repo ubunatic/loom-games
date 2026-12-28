@@ -1,6 +1,6 @@
 # 073 — goom engine finds no IWAD where loom-doom lists one (without --wad)
 
-**Status**: Open
+**Status**: Closed — resolved IWAD in loom-doom for both engines and engine subcommand; fails naming loom-doom setup when missing
 **Priority**: P2 (Medium)
 **Severity**: Major
 **Category**: Bug

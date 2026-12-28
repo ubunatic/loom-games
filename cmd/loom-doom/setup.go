@@ -83,7 +83,7 @@ func installWAD(out io.Writer, dryRun bool) error {
 	if err != nil {
 		return err
 	}
-	for name, path := range doom.IWADLocations(loaded.IWADs) {
+	if name, path, err := doom.DefaultIWAD(loaded.IWADs); err == nil {
 		fmt.Fprintf(out, "wad: found %s at %s\n", name, path)
 		return nil
 	}

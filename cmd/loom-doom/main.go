@@ -56,6 +56,11 @@ func execute(args []string, out io.Writer) error {
 			if err != nil {
 				return err
 			}
+		} else {
+			_, wad, err = doom.DefaultIWAD(loaded.IWADs)
+			if err != nil {
+				return err
+			}
 		}
 		ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
@@ -176,9 +181,29 @@ func execute(args []string, out io.Writer) error {
 	root.AddCommand(setupCommand(root, out))
 	// The goom engine has its own flags and runs as our subprocess.
 	root.AddCommand(&cobra.Command{Use: doom.EngineCommand, Short: "Run the built-in goom engine", Hidden: true, DisableFlagParsing: true, RunE: func(_ *cobra.Command, args []string) error {
+		if !hasFlag(args, "iwad") {
+			_, path, err := doom.DefaultIWAD(loaded.IWADs)
+			if err != nil {
+				return err
+			}
+			args = append([]string{"-iwad", path}, args...)
+		}
 		return goomengine.Run(args)
 	}})
 	return root.Execute()
+}
+
+func hasFlag(args []string, name string) bool {
+	for _, arg := range args {
+		if arg == "--" {
+			return false
+		}
+		if arg == "-"+name || arg == "--"+name ||
+			strings.HasPrefix(arg, "-"+name+"=") || strings.HasPrefix(arg, "--"+name+"=") {
+			return true
+		}
+	}
+	return false
 }
 
 // resolveEngine fills the unset engine and mode. goom is the default engine,

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -18,7 +19,26 @@ func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == doom.EngineCommand {
 		os.Exit(2)
 	}
-	os.Exit(m.Run())
+	dir, err := os.MkdirTemp("", "loom-doom-cmd-test-*")
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "create test frame dir: %v\n", err)
+		os.Exit(1)
+	}
+	// Do not overwrite an explicit LOOM_DOOM_FRAME_SHM passed to a test helper subprocess.
+	if os.Getenv(doom.FrameSHMEnv) == "" {
+		if err := os.Setenv(doom.FrameSHMEnv, filepath.Join(dir, "default_frame.shm")); err != nil {
+			_ = os.RemoveAll(dir)
+			fmt.Fprintf(os.Stderr, "set %s: %v\n", doom.FrameSHMEnv, err)
+			os.Exit(1)
+		}
+	}
+	// Never let a test invoke the real goom engine, which hardcodes /dev/shm/loom_doom_shm.
+	runGoomEngine = func(args []string) error {
+		return fmt.Errorf("test guard: real goomengine.Run blocked (args=%v)", args)
+	}
+	code := m.Run()
+	_ = os.RemoveAll(dir)
+	os.Exit(code)
 }
 
 func TestHelpAndFlagValidation(t *testing.T) {
@@ -372,6 +392,22 @@ func TestEngineAndRootIWADResolution(t *testing.T) {
 	origSystem := doom.SystemIWADDirs
 	doom.SystemIWADDirs = nil
 	t.Cleanup(func() { doom.SystemIWADDirs = origSystem })
+	origRunGoom := runGoomEngine
+	runGoomEngine = func(args []string) error {
+		if hasFlag(args, "h") {
+			return nil
+		}
+		for i := 0; i < len(args)-1; i++ {
+			if args[i] == "-iwad" {
+				return errors.New("fake goom iwad: " + args[i+1])
+			}
+		}
+		if _, err := os.Stat("doom1.wad"); err == nil {
+			return errors.New("fake goom cwd iwad: doom1.wad")
+		}
+		return errors.New("no IWAD found")
+	}
+	t.Cleanup(func() { runGoomEngine = origRunGoom })
 	t.Run("missing IWAD names setup", func(t *testing.T) {
 		t.Chdir(t.TempDir())
 		t.Setenv("HOME", t.TempDir())

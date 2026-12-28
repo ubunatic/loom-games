@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"os"
-	"strconv"
 	"syscall"
 	"testing"
 	"time"
@@ -26,14 +25,10 @@ func TestSessionSignalContextIncludesSIGHUP(t *testing.T) {
 }
 
 func TestGoomEngineSubcommandUnsetsParentAndLockEnv(t *testing.T) {
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer r.Close()
-	defer w.Close()
-	t.Setenv(doom.ParentFDEnv, strconv.Itoa(int(r.Fd())))
-	t.Setenv(doom.FrameLockFDEnv, "998")
+	// Use fd=2 (< 3) so StartParentWatcher is not spawned in-process and cannot
+	// SIGTERM the go test runner when a pipe closes; Unsetenv still runs.
+	t.Setenv(doom.ParentFDEnv, "2")
+	t.Setenv(doom.FrameLockFDEnv, "2")
 	var out bytes.Buffer
 	_ = execute([]string{"engine", "-h"}, &out)
 	if got := os.Getenv(doom.ParentFDEnv); got != "" {

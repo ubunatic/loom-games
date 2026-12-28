@@ -32,6 +32,10 @@ func sessionSignalContext(parent context.Context) (context.Context, context.Canc
 	return signal.NotifyContext(parent, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 }
 
+// runGoomEngine invokes the built-in goom engine; tests override it so they
+// never touch the hardcoded /dev/shm/loom_doom_shm framebuffer.
+var runGoomEngine = goomengine.Run
+
 func execute(args []string, out io.Writer) error {
 	loaded, err := spec.LoadDoomSpec()
 	if err != nil {
@@ -215,7 +219,7 @@ func execute(args []string, out io.Writer) error {
 				args = append([]string{"-iwad", path}, args...)
 			}
 		}
-		err := goomengine.Run(args)
+		err := runGoomEngine(args)
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
 		}

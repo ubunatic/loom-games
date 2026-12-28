@@ -95,6 +95,65 @@ func TestIsolationHelper(t *testing.T) {
 		}
 		time.Sleep(10 * time.Second)
 		os.Exit(3)
+	case "goom-fake-engine":
+		framePath := os.Getenv("LOOM_DOOM_ISO_FRAME")
+		reportPath := os.Getenv("LOOM_DOOM_ISO_REPORT")
+		releaseFile := os.Getenv("LOOM_DOOM_ISO_RELEASE")
+		lockFD := os.Getenv("LOOM_DOOM_FRAME_LOCK_FD")
+		if lockFD != "" {
+			if fd, err := strconv.Atoi(lockFD); err == nil && fd >= 3 {
+				syscall.CloseOnExec(fd)
+			}
+		}
+		if reportPath != "" {
+			_ = os.WriteFile(reportPath, []byte(lockFD), 0600)
+		}
+		if framePath != "" {
+			data := make([]byte, shmSize)
+			binary.LittleEndian.PutUint64(data[0:8], 2)
+			binary.LittleEndian.PutUint32(data[8:12], FrameWidth)
+			binary.LittleEndian.PutUint32(data[12:16], FrameHeight)
+			binary.LittleEndian.PutUint32(data[16:20], FrameWidth*4)
+			binary.LittleEndian.PutUint32(data[20:24], 2)
+			_ = os.WriteFile(framePath, data, 0600)
+		}
+		if releaseFile != "" {
+			deadline := time.Now().Add(5 * time.Second)
+			for time.Now().Before(deadline) {
+				if _, err := os.Stat(releaseFile); err == nil {
+					os.Exit(0)
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			os.Exit(4)
+		}
+		time.Sleep(250 * time.Millisecond)
+		os.Exit(0)
+	case "goom-parent-orphan":
+		dir := os.Getenv("LOOM_DOOM_ISO_DIR")
+		bin := os.Getenv("LOOM_DOOM_ISO_CHILD")
+		report := os.Getenv("LOOM_DOOM_ISO_REPORT")
+		release := os.Getenv("LOOM_DOOM_ISO_RELEASE")
+		lockFile, err := acquireGoomLock(dir, 50*time.Millisecond)
+		if err != nil {
+			os.Exit(10)
+		}
+		r := Runner{
+			Engine:        EngineGoom,
+			Mode:          "terminal",
+			Binary:        bin,
+			Args:          []string{"-test.run=^TestIsolationHelper$"},
+			frameLockFile: lockFile,
+			Env: []string{
+				"LOOM_DOOM_ISO_HELPER=goom-fake-engine",
+				"LOOM_DOOM_ISO_FRAME=" + filepath.Join(dir, "loom_doom_shm"),
+				"LOOM_DOOM_ISO_REPORT=" + report,
+				"LOOM_DOOM_ISO_RELEASE=" + release,
+			},
+		}
+		_ = r.Run(context.Background())
+		_ = lockFile.Close()
+		os.Exit(0)
 	}
 }
 
@@ -538,14 +597,256 @@ func TestParentSIGKILLTerminatesChild(t *testing.T) {
 	t.Fatalf("child pid %d survived >2s after parent SIGKILL", childPID)
 }
 
-func TestBindGoomFrameSHMRejectsInvalidPaths(t *testing.T) {
-	if err := BindGoomFrameSHM(""); err != nil {
-		t.Errorf("BindGoomFrameSHM(\"\") returned %v, want nil (no-op when unset)", err)
+func TestGoomLockRefusesSecondSession(t *testing.T) {
+	dir := t.TempDir()
+	origDir, origTimeout := frameSHMDir, goomLockRetryTimeout
+	frameSHMDir = dir
+	goomLockRetryTimeout = 150 * time.Millisecond
+	t.Cleanup(func() {
+		frameSHMDir = origDir
+		goomLockRetryTimeout = origTimeout
+	})
+
+	bin, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, bad := range []string{"relative/path", "/dev/shm/../escape", "/dev/shm/.."} {
-		if err := BindGoomFrameSHM(bad); err == nil {
-			t.Errorf("BindGoomFrameSHM(%q) succeeded, want error", bad)
+	report := filepath.Join(dir, "ready")
+	release := filepath.Join(dir, "release")
+	in1, err := os.CreateTemp(dir, "in1-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in1.Close()
+	in2, err := os.CreateTemp(dir, "in2-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in2.Close()
+	devNull, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer devNull.Close()
+
+	r1 := Runner{
+		Engine: EngineGoom,
+		Mode:   "terminal",
+		Binary: bin,
+		Args:   []string{"-test.run=^TestIsolationHelper$"},
+		Env: []string{
+			"LOOM_DOOM_ISO_HELPER=goom-fake-engine",
+			"LOOM_DOOM_ISO_FRAME=" + filepath.Join(dir, "loom_doom_shm"),
+			"LOOM_DOOM_ISO_REPORT=" + report,
+			"LOOM_DOOM_ISO_RELEASE=" + release,
+		},
+	}
+	ctx1, cancel1 := context.WithCancel(context.Background())
+	defer cancel1()
+	done1 := make(chan error, 1)
+	go func() { done1 <- RunSession(ctx1, r1, Renderer{In: in1, Out: devNull}, 35) }()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(report); err == nil {
+			break
 		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if _, err := os.Stat(report); err != nil {
+		cancel1()
+		<-done1
+		t.Fatalf("first goom session did not start: %v", err)
+	}
+
+	r2 := Runner{Engine: EngineGoom, Mode: "terminal", Binary: bin, Args: []string{"-test.run=^TestIsolationHelper$"}}
+	err2 := RunSession(context.Background(), r2, Renderer{In: in2, Out: devNull}, 35)
+	want := "another loom-doom game with the built-in goom engine is running, close it first or use another engine"
+	if err2 == nil || err2.Error() != want {
+		t.Fatalf("second goom session err = %v, want %q", err2, want)
+	}
+
+	// Release first session and verify it exits cleanly.
+	if err := os.WriteFile(release, []byte("go"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cancel1()
+	if err := <-done1; err != nil {
+		t.Fatalf("first goom session failed: %v", err)
+	}
+}
+
+func TestGoomLockReleasedOnNormalEndAndStartError(t *testing.T) {
+	dir := t.TempDir()
+	origDir, origTimeout := frameSHMDir, goomLockRetryTimeout
+	frameSHMDir = dir
+	goomLockRetryTimeout = 100 * time.Millisecond
+	t.Cleanup(func() {
+		frameSHMDir = origDir
+		goomLockRetryTimeout = origTimeout
+	})
+
+	bin, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, err := os.CreateTemp(dir, "in-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Close()
+	devNull, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer devNull.Close()
+
+	// Normal end on a fresh directory (missing loom_doom_shm and lock).
+	r := Runner{
+		Engine: EngineGoom,
+		Mode:   "terminal",
+		Binary: bin,
+		Args:   []string{"-test.run=^TestIsolationHelper$"},
+		Env: []string{
+			"LOOM_DOOM_ISO_HELPER=goom-fake-engine",
+			"LOOM_DOOM_ISO_FRAME=" + filepath.Join(dir, "loom_doom_shm"),
+		},
+	}
+	if err := RunSession(context.Background(), r, Renderer{In: in, Out: devNull}, 35); err != nil {
+		t.Fatalf("fresh goom session failed: %v", err)
+	}
+	lockPath := filepath.Join(dir, goomLockName)
+	if _, err := os.Stat(lockPath); err != nil {
+		t.Fatalf("lock file must never be deleted, stat err=%v", err)
+	}
+	f, err := acquireGoomLock(dir, 50*time.Millisecond)
+	if err != nil {
+		t.Fatalf("lock not released after normal end: %v", err)
+	}
+	_ = f.Close()
+
+	// Start failure must also release the lock without deleting the lock file.
+	bad := Runner{Engine: EngineGoom, Mode: "terminal", Binary: filepath.Join(dir, "missing-goom")}
+	if err := RunSession(context.Background(), bad, Renderer{In: in, Out: devNull}, 35); err == nil {
+		t.Fatal("expected start failure")
+	}
+	if _, err := os.Stat(lockPath); err != nil {
+		t.Fatalf("lock file deleted on start error: %v", err)
+	}
+	f, err = acquireGoomLock(dir, 50*time.Millisecond)
+	if err != nil {
+		t.Fatalf("lock not released after start error: %v", err)
+	}
+	_ = f.Close()
+}
+
+func TestGoomLockHeldByOrphanAfterParentSIGKILL(t *testing.T) {
+	dir := t.TempDir()
+	bin, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	report := filepath.Join(dir, "lockfd")
+	release := filepath.Join(dir, "release")
+	parent := exec.Command(bin, "-test.run=^TestIsolationHelper$")
+	parent.Env = append(os.Environ(),
+		"LOOM_DOOM_ISO_HELPER=goom-parent-orphan",
+		"LOOM_DOOM_ISO_DIR="+dir,
+		"LOOM_DOOM_ISO_CHILD="+bin,
+		"LOOM_DOOM_ISO_REPORT="+report,
+		"LOOM_DOOM_ISO_RELEASE="+release,
+	)
+	if err := parent.Start(); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(report); err == nil {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if _, err := os.Stat(report); err != nil {
+		_ = parent.Process.Kill()
+		_ = parent.Wait()
+		t.Fatalf("orphan engine did not start: %v", err)
+	}
+	b, _ := os.ReadFile(report)
+	if got := strings.TrimSpace(string(b)); got != "4" {
+		_ = os.WriteFile(release, []byte("go"), 0600)
+		_ = parent.Process.Kill()
+		_ = parent.Wait()
+		t.Fatalf("expected LOOM_DOOM_FRAME_LOCK_FD=4 in goom engine, got %q", got)
+	}
+
+	// Kill parent with SIGKILL while orphan child is still alive.
+	if err := parent.Process.Signal(syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	_ = parent.Wait()
+
+	// Lock MUST still be held by the orphan child.
+	if f, err := acquireGoomLock(dir, 100*time.Millisecond); err == nil {
+		_ = f.Close()
+		_ = os.WriteFile(release, []byte("go"), 0600)
+		t.Fatal("lock was released while orphan goom engine is still alive")
+	}
+
+	// Release the orphan child; lock must become available promptly.
+	if err := os.WriteFile(release, []byte("go"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := acquireGoomLock(dir, 2*time.Second)
+	if err != nil {
+		t.Fatalf("lock not released after orphan goom engine exited: %v", err)
+	}
+	_ = f.Close()
+}
+
+func TestGoomMissingSharedFileWorks(t *testing.T) {
+	dir := t.TempDir()
+	origDir, origTimeout := frameSHMDir, goomLockRetryTimeout
+	frameSHMDir = dir
+	goomLockRetryTimeout = 100 * time.Millisecond
+	t.Cleanup(func() {
+		frameSHMDir = origDir
+		goomLockRetryTimeout = origTimeout
+	})
+
+	framePath := filepath.Join(dir, "loom_doom_shm")
+	if _, err := os.Stat(framePath); !os.IsNotExist(err) {
+		t.Fatalf("expected fresh directory without %s", framePath)
+	}
+	bin, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, err := os.CreateTemp(dir, "in-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Close()
+	devNull, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer devNull.Close()
+
+	r := Runner{
+		Engine: EngineGoom,
+		Mode:   "terminal",
+		Binary: bin,
+		Args:   []string{"-test.run=^TestIsolationHelper$"},
+		Env: []string{
+			"LOOM_DOOM_ISO_HELPER=goom-fake-engine",
+			"LOOM_DOOM_ISO_FRAME=" + framePath,
+		},
+	}
+	if err := RunSession(context.Background(), r, Renderer{In: in, Out: devNull}, 35); err != nil {
+		t.Fatalf("goom session failed on fresh directory: %v", err)
+	}
+	if _, err := os.Stat(framePath); err != nil {
+		t.Fatalf("expected fake goom engine to create %s: %v", framePath, err)
 	}
 }
 

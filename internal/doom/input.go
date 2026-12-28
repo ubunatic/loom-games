@@ -492,16 +492,54 @@ func (p *inputTranslator) key(code, action, mods int, kitty bool, now time.Time)
 	return nil
 }
 
+const maxPendingEvents = 256
+
+func isReleaseEvent(e sdlEvent) bool {
+	typ := binary.LittleEndian.Uint32(e[0:4])
+	return typ == 0x301 || typ == 0x402
+}
+
+func (p *inputTranslator) enqueuePending(e sdlEvent) {
+	if len(p.pending) >= maxPendingEvents && !isReleaseEvent(e) {
+		return
+	}
+	p.pending = append(p.pending, e)
+}
+
+func (p *inputTranslator) dropPendingPrefix(n int) {
+	rem := len(p.pending) - n
+	if rem <= 0 {
+		p.pending = nil
+		return
+	}
+	if cap(p.pending) > 2*maxPendingEvents && rem <= maxPendingEvents {
+		fresh := make([]sdlEvent, rem)
+		copy(fresh, p.pending[n:])
+		p.pending = fresh
+		return
+	}
+	copy(p.pending, p.pending[n:])
+	p.pending = p.pending[:rem]
+}
+
 func (p *inputTranslator) flushPending() error {
-	for len(p.pending) > 0 {
-		err := p.emit(p.pending[0])
+	consumed := 0
+	for consumed < len(p.pending) {
+		err := p.emit(p.pending[consumed])
 		if errors.Is(err, errInputQueueFull) {
-			return nil
+			break
 		}
 		if err != nil {
+			p.dropPendingPrefix(consumed)
 			return err
 		}
-		p.pending = p.pending[1:]
+		consumed++
+	}
+	if consumed > 0 {
+		p.dropPendingPrefix(consumed)
+	}
+	if len(p.pending) > 0 {
+		return nil
 	}
 	if (p.pendDX != 0 || p.pendDY != 0) && (p.free == nil || p.free() > inputMotionReserve) {
 		e := sdlEvent{}
@@ -526,12 +564,12 @@ func (p *inputTranslator) emitNonMotion(e sdlEvent) error {
 		return err
 	}
 	if len(p.pending) > 0 {
-		p.pending = append(p.pending, e)
+		p.enqueuePending(e)
 		return nil
 	}
 	if err := p.emit(e); err != nil {
 		if errors.Is(err, errInputQueueFull) {
-			p.pending = append(p.pending, e)
+			p.enqueuePending(e)
 			return nil
 		}
 		return err

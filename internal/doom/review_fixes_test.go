@@ -436,3 +436,81 @@ func TestMouseGrabSyncFullShortcutChannel(t *testing.T) {
 		t.Fatalf("after release+click with full channel: parser=%v renderer=%v, want both true", translator.mouse, state.mouse)
 	}
 }
+
+func TestForgetPointerClearsPendingDeltas(t *testing.T) {
+	var emitted []sdlEvent
+	full := true
+	p := &inputTranslator{
+		mode:  "terminal",
+		mouse: true,
+		emit: func(e sdlEvent) error {
+			if full {
+				return errInputQueueFull
+			}
+			emitted = append(emitted, e)
+			return nil
+		},
+	}
+	if err := p.motion(150, -40); err != nil {
+		t.Fatal(err)
+	}
+	if p.pendDX != 150 || p.pendDY != -40 {
+		t.Fatalf("expected pending delta (150, -40), got (%d, %d)", p.pendDX, p.pendDY)
+	}
+	p.forgetPointer()
+	if p.pendDX != 0 || p.pendDY != 0 {
+		t.Fatalf("forgetPointer left pending delta (%d, %d), want (0, 0)", p.pendDX, p.pendDY)
+	}
+	full = false
+	if err := p.flushPending(); err != nil {
+		t.Fatal(err)
+	}
+	if len(emitted) != 0 {
+		t.Fatalf("delayed motion event emitted after forgetPointer: %v", emitted)
+	}
+}
+
+func TestPendingQueueCapPreservesReleasesAndFreesBackingArray(t *testing.T) {
+	var emitted []sdlEvent
+	full := true
+	p := &inputTranslator{
+		mode: "terminal",
+		emit: func(e sdlEvent) error {
+			if full {
+				return errInputQueueFull
+			}
+			emitted = append(emitted, e)
+			return nil
+		},
+	}
+	now := time.Now()
+	for i := 0; i < 400; i++ {
+		if err := p.key('w', 1, 0, true, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(p.pending) > 256 {
+		t.Fatalf("pending queue grew past cap: len=%d, want <= 256", len(p.pending))
+	}
+	// Key release must never be dropped even when pending is at cap.
+	if err := p.key('w', 3, 0, true, now); err != nil {
+		t.Fatal(err)
+	}
+	full = false
+	if err := p.flushPending(); err != nil {
+		t.Fatal(err)
+	}
+	if cap(p.pending) != 0 {
+		t.Fatalf("pending kept old backing array after drain: cap=%d, want 0", cap(p.pending))
+	}
+	foundRelease := false
+	for _, e := range emitted {
+		if binary.LittleEndian.Uint32(e[0:4]) == 0x301 {
+			foundRelease = true
+			break
+		}
+	}
+	if !foundRelease {
+		t.Fatal("key release was dropped when pending queue was at cap")
+	}
+}

@@ -137,10 +137,11 @@ func (p *inputTranslator) resize(size winSize) {
 	}
 }
 
-// forgetPointer drops the last position and pending fractions.
+// forgetPointer drops the last position, pending fractions, and queued deltas.
 func (p *inputTranslator) forgetPointer() {
 	p.position = false
 	p.remX, p.remY = 0, 0
+	p.pendDX, p.pendDY = 0, 0
 	p.edge = edgeTurn{}
 }
 

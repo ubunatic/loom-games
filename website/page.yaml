@@ -4,9 +4,10 @@
 title: loom-games — Doom in any Terminal
 title_lead: loom-games
 title_main: Doom in any Terminal
-lead: loom-doom renders live Chocolate Doom frames as ANSI colors and Unicode glyphs, with half-block,
-  quad, or sextant modes.
+lead: Loom Doom plays Doom in your terminal, drawn with colored text blocks. One command installs
+  it on Linux; the Doom engine is built in.
 go_package: true
+install: go install ubunatic.com/loom-games/cmd/loom-doom@latest && "$(go env GOPATH)/bin/loom-doom" setup
 sections:
 - id: why
   tag: Why loom-games
@@ -15,48 +16,55 @@ sections:
   - text: 'A Snake prototype became a test bed for a harder question: how far can terminal rendering go?
       Doom brings a real game’s pixels and responsive controls into the terminal, exposing the boundaries
       between game rendering, terminal geometry, and desktop input.'
+- id: install
+  tag: Install and play
+  title: Install and play
+  blocks:
+  - text: You need x86-64 Linux based on Arch or Debian/Ubuntu, and Go 1.26 or newer.
+  - shell: |
+      go install ubunatic.com/loom-games/cmd/loom-doom@latest && "$(go env GOPATH)/bin/loom-doom" setup
+      loom-doom    # in a new terminal
+  - text: |-
+      `setup` installs missing system packages after your package manager asks (on Arch this includes a
+      system upgrade), downloads the shareware version of Doom, and sets up your PATH and shell completion.
+      `loom-doom setup --dry-run` only shows the plan.
+
+      | Key | Action |
+      | --- | --- |
+      | WASD or arrows | Move |
+      | Space | Use, open doors |
+      | Ctrl | Fire |
+      | 1 to 7 | Switch weapons |
+      | R | Change the block size of the picture |
+      | F12 | Show frame rate and timing |
+      | F10 | Quit |
 - id: capabilities
   tag: What it does
   title: What it does
   blocks:
-  - text: |-
-      ### Three glyph modes
-
-      Go maps captured pixels into half-block, quad, or sextant Unicode cells, fitting Doom’s 320×200 frame to terminal geometry.
-
-
-
-      ### Desktop input capture
-
-      A transparent SDL capture surface forwards mouse and key events while the game remains visible in the terminal. Terminal and hybrid input paths are also documented.
-
-
-
-      ### Measured rendering
-
-      Telemetry, repaint benchmarks, and real-frame probes make rendering performance and frame recognition inspectable.
-
-
-
-      - Chocolate Doom
-      - C / SDL shim
-      - POSIX shared memory
-      - Go + Cati
-      - ANSI colors + Unicode glyphs
-
-      The SDL rendering path is captured and turned into terminal cells.
+  - cards:
+    - title: Built-in engine
+      text: Loom Doom includes goom, a Doom engine written in Go. It needs no separate Doom program.
+        Chocolate Doom remains available as a second engine.
+    - title: Three picture modes
+      text: Each terminal cell shows two, four or six blocks of the picture. More blocks give a sharper
+        image; six is the default.
+    - title: Real keyboard and mouse input
+      text: A small capture window passes on held keys and fine mouse movement, which many terminals cannot
+        report. A terminal-only mode is available too.
+    - title: Visible performance
+      text: An on-screen display shows frame rate, frame times and input delay while you play.
 - id: milestones
   tag: Recent milestones
   title: Recent milestones
   blocks:
   - text: |-
-      - 2026-10-01 — SDL3 transparency verified live on GNOME Wayland, with an SDL2 fallback. [dcb3f38](https://codeberg.org/ubunatic/loom-games/commit/dcb3f38)
-      - 2026-10-02 — Multi-level Doom rendering telemetry HUD delivered. [07fb41c](https://codeberg.org/ubunatic/loom-games/commit/07fb41c)
-      - 2026-10-03 — Adopted Loom v0.3.0 and Cati v0.2.9 alongside repaint benchmark work. [34f2da3](https://codeberg.org/ubunatic/loom-games/commit/34f2da3)
+      - 2026-12-27 — v0.2.1: install with one command, tested in clean Arch and Ubuntu containers. [b32eed6](https://codeberg.org/ubunatic/loom-games/commit/b32eed6)
+      - 2026-12-27 — v0.2.0: built-in goom engine, WASD keys and a setup command. [74f1730](https://codeberg.org/ubunatic/loom-games/commit/74f1730)
+      - 2026-10-02 — On-screen display for Doom rendering performance. [07fb41c](https://codeberg.org/ubunatic/loom-games/commit/07fb41c)
+      - 2026-10-01 — Transparent capture window verified on GNOME Wayland. [dcb3f38](https://codeberg.org/ubunatic/loom-games/commit/dcb3f38)
 
-
-
-      Historical milestones from the review through October 4, 2026.
+      Read [how the one-line install was built](https://codeberg.org/ubunatic/loom-games/src/branch/main/docs/studies/2026-12-27-loom-doom-one-line-install-story.md), including what went wrong.
 - id: engineering
   tag: Testing the desktop boundary
   title: Testing the desktop boundary
@@ -75,10 +83,9 @@ sections:
   tag: Current scope and limits
   title: Current scope and limits
   blocks:
-  - text: Doom has been tested and is playable in the seven terminals listed below. That evidence does
-      not establish support in every terminal. Issues 061 and 062 still track live checks for grab bindings
-      and renderer cycling. Chocolate Doom is GPL-licensed, and running Doom requires separately supplied,
-      legally obtained WAD game data.
+  - text: The one-line install covers x86-64 Linux based on Arch or Debian/Ubuntu. The terminals below were
+      tested before the new engine became the default; other terminals may work but are untested. Setup
+      downloads the shareware version of Doom. For the full game, use your own legally obtained WAD file.
 - id: tested-terminals
   tag: Tested terminals
   title: Tested terminals

@@ -361,8 +361,10 @@ func TestRunnerOutOfTreeEmbeddedShim(t *testing.T) {
 	}
 	preload := strings.Split(string(data), "\n")[0]
 	expectedCacheShim := filepath.Join(cacheDir, "loom-doom", "libloomdoom.so")
-	if preload != expectedCacheShim {
-		t.Fatalf("LD_PRELOAD = %q, want %q", preload, expectedCacheShim)
+	// The loaded shim scrubs itself from LD_PRELOAD during its constructor so
+	// grandchildren (such as external MIDI players) do not inherit it.
+	if preload != "" {
+		t.Fatalf("LD_PRELOAD = %q, want empty after shim constructor scrubs self", preload)
 	}
 
 	extracted, err := os.ReadFile(expectedCacheShim)

@@ -195,9 +195,12 @@ func execute(args []string, out io.Writer) error {
 				doom.StartParentWatcher(fd)
 			}
 		}
-		if framePath := os.Getenv(doom.FrameSHMEnv); framePath != "" {
-			if err := doom.BindGoomFrameSHM(framePath); err != nil {
-				return err
+		if lockStr := os.Getenv(doom.FrameLockFDEnv); lockStr != "" {
+			if fd, err := strconv.Atoi(lockStr); err == nil && fd >= 3 {
+				// Keep the inherited lock fd open for this engine's lifetime
+				// so an orphan blocks new goom sessions, but don't leak it to
+				// grandchildren.
+				syscall.CloseOnExec(fd)
 			}
 		}
 		if !hasFlag(args, "iwad") {

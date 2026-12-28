@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"time"
 
 	"golang.org/x/term"
@@ -34,14 +35,31 @@ func RunSession(ctx context.Context, runner Runner, renderer Renderer, fps int) 
 	// second. The preload shim scales SDL_GetTicks so the engine and renderer
 	// can run at the requested rate.
 	runner.Env = append(runner.Env, fmt.Sprintf("LOOM_DOOM_FPS=%d", fps))
-	// Each session gets its own mode-0600 framebuffer file, removed on every exit path.
-	frameFile, err := createFrameBuffer(frameSHMDir)
-	if err != nil {
-		return err
+	var framePath string
+	if runner.Engine == EngineGoom {
+		// The external goom module hardcodes /dev/shm/loom_doom_shm. Hold an
+		// exclusive flock on a separate lock file (never deleted) and pass it
+		// to the engine subprocess so even an orphan blocks a second goom game.
+		lockFile, err := acquireGoomLock(frameSHMDir, goomLockRetryTimeout)
+		if err != nil {
+			return err
+		}
+		defer func() { result = errors.Join(result, lockFile.Close()) }()
+		runner.frameLockFile = lockFile
+		framePath = filepath.Join(frameSHMDir, filepath.Base(defaultSHMPath))
+		if err := invalidateSHMSequence(framePath); err != nil {
+			return err
+		}
+	} else {
+		// Each non-goom session gets its own mode-0600 framebuffer file, removed on every exit path.
+		frameFile, err := createFrameBuffer(frameSHMDir)
+		if err != nil {
+			return err
+		}
+		framePath = frameFile.Name()
+		defer func() { result = errors.Join(result, frameFile.Close(), os.Remove(framePath)) }()
+		runner.Env = append(runner.Env, FrameSHMEnv+"="+framePath)
 	}
-	framePath := frameFile.Name()
-	defer func() { result = errors.Join(result, frameFile.Close(), os.Remove(framePath)) }()
-	runner.Env = append(runner.Env, FrameSHMEnv+"="+framePath)
 	var translator *inputTranslator
 	var captureDiagnostics *CaptureDiagnostics
 	if mode != "choco" {

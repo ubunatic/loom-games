@@ -37,6 +37,9 @@ type Runner struct {
 	Stderr *os.File
 	// Stdin optionally supplies child input; nil disconnects terminal input.
 	Stdin io.Reader
+	// frameLockFile is inherited by the goom engine subprocess so an orphan
+	// still holds the flock until it exits.
+	frameLockFile *os.File
 }
 
 // Run launches the engine and waits for exit or a termination signal.
@@ -154,15 +157,11 @@ func (r Runner) Run(ctx context.Context) error {
 	defer parentW.Close()
 	cmd.ExtraFiles = []*os.File{parentR}
 	cmd.Env = replaceEnv(cmd.Env, ParentFDEnv, "3")
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	if goom && len(args) > 0 && args[0] == EngineCommand {
-		// Upstream goom still opens /dev/shm/loom_doom_shm directly; give its
-		// subprocess a private mount namespace so it can bind-mount this
-		// session's framebuffer over that path without touching the host file.
-		cmd.SysProcAttr.Cloneflags = syscall.CLONE_NEWUSER | syscall.CLONE_NEWNS
-		cmd.SysProcAttr.UidMappings = []syscall.SysProcIDMap{{ContainerID: os.Getuid(), HostID: os.Getuid(), Size: 1}}
-		cmd.SysProcAttr.GidMappings = []syscall.SysProcIDMap{{ContainerID: os.Getgid(), HostID: os.Getgid(), Size: 1}}
+	if goom && r.frameLockFile != nil {
+		cmd.ExtraFiles = append(cmd.ExtraFiles, r.frameLockFile)
+		cmd.Env = replaceEnv(cmd.Env, FrameLockFDEnv, "4")
 	}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
 		_ = parentR.Close()
 		return fmt.Errorf("start %s: %w", name, err)
@@ -291,20 +290,4 @@ func StartParentWatcher(fd int) {
 		time.Sleep(500 * time.Millisecond)
 		os.Exit(0)
 	}()
-}
-
-// BindGoomFrameSHM bind-mounts framePath over defaultSHMPath inside the
-// subprocess's private mount namespace so upstream goom writes to this
-// session's private framebuffer without touching the host file.
-func BindGoomFrameSHM(framePath string) error {
-	if framePath == "" {
-		return nil
-	}
-	if !strings.HasPrefix(framePath, "/") || strings.Contains(framePath, "/../") || strings.HasSuffix(framePath, "/..") {
-		return fmt.Errorf("invalid %s path: %q", FrameSHMEnv, framePath)
-	}
-	if err := syscall.Mount(framePath, defaultSHMPath, "", syscall.MS_BIND, ""); err != nil {
-		return fmt.Errorf("bind-mount session framebuffer onto %s: %w", defaultSHMPath, err)
-	}
-	return nil
 }

@@ -28,11 +28,18 @@ const (
 	FrameSHMEnv = "LOOM_DOOM_FRAME_SHM"
 	// ParentFDEnv passes the read end of a pipe whose write end only the parent holds.
 	ParentFDEnv = "LOOM_DOOM_PARENT_FD"
+	// FrameLockFDEnv passes the inherited goom lock file descriptor to the engine subprocess.
+	FrameLockFDEnv = "LOOM_DOOM_FRAME_LOCK_FD"
+	goomLockName   = "loom_doom_shm.lock"
 )
 
 // frameSHMDir is the directory for per-session SHM files; tests override it to
 // stay out of /dev/shm.
-var frameSHMDir = "/dev/shm"
+var (
+	frameSHMDir          = "/dev/shm"
+	goomLockRetryTimeout = 3 * time.Second
+	errGoomAlreadyRunning = errors.New("another loom-doom game with the built-in goom engine is running, close it first or use another engine")
+)
 
 // Input IPC is a single-producer/single-consumer queue. Counters are monotonic
 // uint32 values; publishing head transfers ownership of a complete SDL2 event.
@@ -241,6 +248,31 @@ const (
 	frameSHMPrefix = "loom_doom_frame_"
 	staleFrameAge  = 10 * time.Second
 )
+
+func acquireGoomLock(dir string, timeout time.Duration) (*os.File, error) {
+	lockPath := filepath.Join(dir, goomLockName)
+	fd, err := syscall.Open(lockPath, syscall.O_CREAT|syscall.O_RDWR|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0600)
+	if err != nil {
+		return nil, fmt.Errorf("open goom lock file: %w", err)
+	}
+	f := os.NewFile(uintptr(fd), lockPath)
+	deadline := time.Now().Add(timeout)
+	for {
+		err = unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB)
+		if err == nil {
+			return f, nil
+		}
+		if !errors.Is(err, syscall.EWOULDBLOCK) && !errors.Is(err, syscall.EAGAIN) {
+			_ = f.Close()
+			return nil, fmt.Errorf("lock goom framebuffer: %w", err)
+		}
+		if time.Now().After(deadline) {
+			_ = f.Close()
+			return nil, errGoomAlreadyRunning
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
 
 // createFrameBuffer creates a unique mode-0600 framebuffer file in dir and
 // holds an exclusive flock on it for the session's lifetime so stale-file

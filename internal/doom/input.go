@@ -285,6 +285,8 @@ func keyMapping(code int) (scan, sym int) {
 		scan = 82
 	case 57353:
 		scan = 81
+	case 57362:
+		scan = 72 // Kitty Pause
 	case 57441:
 		scan = 225 // left shift
 	case 57442:
@@ -362,6 +364,9 @@ type inputTranslator struct {
 	cellW, cellH  float64
 	remX, remY    float64
 	edge          edgeTurn
+	edgeState     *edgeState
+	paused        bool
+	pauseReset    uint64
 	keyboard      *keyboardCheck
 }
 
@@ -397,8 +402,17 @@ func (p *inputTranslator) key(code, action, mods int, kitty bool, now time.Time)
 	if p.mode != "terminal" && p.mode != "capture" {
 		return nil
 	}
-	if p.mode == "terminal" && action == 1 && code == 'g' && mods&4 != 0 && doomSpec.HasBinding("grab_release", "Ctrl+G") {
-		return p.toggleMouseGrab()
+	if p.mode == "terminal" && (code == 'g' || code == 'G') && mods&4 != 0 && doomSpec.HasBinding("grab_release", "Ctrl+G") {
+		if action == 1 {
+			return p.toggleMouseGrab()
+		}
+		return nil
+	}
+	if p.mode == "terminal" && code == 57362 && action == 1 {
+		p.syncPauseReset()
+		if !p.edgeState.isBlocked() {
+			p.paused = !p.paused
+		}
 	}
 	scan, sym := keyMapping(code)
 	if scan == 0 {
@@ -574,10 +588,10 @@ func (p *inputTranslator) sequence(seq string, now time.Time) error {
 		return nil
 	}
 	if strings.HasPrefix(seq, "\x1b[<") {
+		if len(seq) < len("\x1b[<0M") || seq[len(seq)-1] != 'M' && seq[len(seq)-1] != 'm' {
+			return nil
+		}
 		if p.mode == "terminal" && !p.mouse && p.clickToGrab {
-			if len(seq) < len("\x1b[<0M") || seq[len(seq)-1] != 'M' && seq[len(seq)-1] != 'm' {
-				return nil
-			}
 			parts := strings.Split(seq[3:len(seq)-1], ";")
 			if len(parts) == 3 && seq[len(seq)-1] == 'M' {
 				b, err := strconv.Atoi(parts[0])
@@ -681,8 +695,25 @@ func (p *inputTranslator) sequence(seq string, now time.Time) error {
 				}
 			}
 		}
-		if action == 1 && code == 'g' && mods&4 != 0 && doomSpec.HasBinding("grab_release", "Ctrl+G") && p.mode == "terminal" {
-			return p.toggleMouseGrab()
+		if (code == 'g' || code == 'G') && mods&4 != 0 && doomSpec.HasBinding("grab_release", "Ctrl+G") && p.mode == "terminal" {
+			if action == 1 {
+				return p.toggleMouseGrab()
+			}
+			return nil
+		}
+		if code == 27 && p.mode == "terminal" && doomSpec.HasBinding("grab_release", "Esc") {
+			if action == 1 {
+				if err := p.key(27, 1, mods, kitty, now); err != nil {
+					return err
+				}
+				return p.releaseInput()
+			}
+			if action == 3 {
+				if _, held := p.held[41]; held {
+					return p.key(27, 3, mods, kitty, now)
+				}
+			}
+			return nil
 		}
 		if code == 57373 || code == 99 && mods&4 != 0 {
 			if action != 3 && p.shortcut != nil {

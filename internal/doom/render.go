@@ -124,11 +124,12 @@ type Renderer struct {
 	// SSH marks a session started from an SSH login.
 	SSH bool
 	// Hint is added to the terminal-mode status line when there is room.
-	Hint     string
-	keyboard *keyboardCheck
-	pixel    *pixelMouse
-	keys     <-chan int
-	input    *inputQueue
+	Hint      string
+	keyboard  *keyboardCheck
+	pixel     *pixelMouse
+	edgeState *edgeState
+	keys      <-chan int
+	input     *inputQueue
 }
 
 // terminalPointerShape tracks the one OSC 22 shape pushed for a terminal grab.
@@ -470,7 +471,7 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 		case <-pixelChanged:
 			// The reply came after the grab: upgrade it now.
 			if state.mouse {
-				if _, err := io.WriteString(r.Out, r.mouseTracking(true)); err != nil {
+				if _, err := io.WriteString(r.Out, r.sendMouseTracking(true)); err != nil {
 					return err
 				}
 			}
@@ -481,7 +482,7 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 			}
 			state.handleKey(key)
 			if (key == 'm' || key == 'M' || key == grabKey) && !(state.capture != nil && state.capture.regrabEnabled()) {
-				tracking := r.mouseTracking(state.mouse) + pointerShape.transition(r.InputMode, state.mouse)
+				tracking := r.sendMouseTracking(state.mouse) + pointerShape.transition(r.InputMode, state.mouse)
 				if _, err := io.WriteString(r.Out, tracking); err != nil {
 					return err
 				}
@@ -511,6 +512,7 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 			state.updateWarning(time.Now())
 			canvas := state.frameRows(frame, cols, rows, fps, time.Now())
 			state.stats = frame.Stats
+			r.edgeState.update(frame.Stats)
 			v := state.viewport(frame.Width, frame.Height, cols, rows-state.statusHeight(cols, rows))
 			renderDone := monotonicNS()
 			state.updatePipeline(frame, goStarted, renderStarted, renderDone)
@@ -783,6 +785,13 @@ func mouseTracking(enabled bool) string {
 		return "\x1b[?1000h\x1b[?1003h\x1b[?1006h\x1b[?1004h"
 	}
 	return pixelDisable + "\x1b[?1000l\x1b[?1003l\x1b[?1006l\x1b[?1004l"
+}
+
+func (r Renderer) sendMouseTracking(enabled bool) string {
+	if r.InputMode == "terminal" && enabled && r.pixel != nil && r.pixel.supported.Load() {
+		r.pixel.queries.Add(1)
+	}
+	return r.mouseTracking(enabled)
 }
 
 func (r Renderer) mouseTracking(enabled bool) string {

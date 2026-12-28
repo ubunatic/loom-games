@@ -166,6 +166,7 @@ func TestPixelMouseScalingKeepsRemainders(t *testing.T) {
 		t.Fatalf("cell motion before acknowledgement = %d, want 16", x)
 	}
 	events = nil
+	p.pixel.queries.Add(1)
 	feed(t, p, now, "\x1b[?1016;1$y")
 	// One cell's width in one-pixel steps turns as far as one cell step, and
 	// switching units causes no jump.
@@ -379,6 +380,7 @@ func TestEdgeTurningWithPixelReports(t *testing.T) {
 	now := time.Unix(100, 0)
 	feed(t, p, now, "\x1b[?1016;2$y")
 	p.mouse = true
+	p.pixel.queries.Add(1)
 	feed(t, p, now, "\x1b[?1016;1$y", "\x1b[<35;400;100M", "\x1b[<35;780;100M")
 	if got := run(t, p, &events, &now, time.Second); got != 0 {
 		t.Fatalf("turned %d outside the two edge columns", got)
@@ -394,5 +396,224 @@ func TestEdgeTurningWithPixelReports(t *testing.T) {
 	feed(t, p, now, "\x1b[<35;20;100M")
 	if got := run(t, p, &events, &now, time.Second); got >= 0 {
 		t.Fatalf("left edge turned %d", got)
+	}
+}
+
+func TestKittyEscReleasesMouseAndSendsEscOnce(t *testing.T) {
+	encodings := []string{
+		"\x1b[27u",
+		"\x1b[27;1u",
+		"\x1b[27;1:1u",
+		"\x1b[27;2:1u",
+		"\x1b[27;65:1u",  // Caps Lock
+		"\x1b[27;129:1u", // Num Lock
+		"\x1b[27;193:1u", // Caps Lock + Num Lock
+	}
+	for _, seq := range encodings {
+		t.Run(seq, func(t *testing.T) {
+			var events []sdlEvent
+			var shortcuts []int
+			p := &inputTranslator{
+				mode: "terminal",
+				emit: func(e sdlEvent) error { events = append(events, e); return nil },
+			}
+			p.shortcut = func(key int) error {
+				shortcuts = append(shortcuts, key)
+				if keyHasBinding("mouse_toggle", key) {
+					return p.toggleMouse()
+				}
+				return nil
+			}
+			now := time.Unix(100, 0)
+			p.resize(winSize{cols: 80, rows: 24})
+			p.mouse = true
+			feed(t, p, now, "\x1b[<35;40;7M", "\x1b[<35;80;7M")
+			events = nil
+
+			feed(t, p, now, seq)
+			if p.mouse {
+				t.Fatalf("mouse still grabbed after %q", seq)
+			}
+			if p.edge.dir != 0 {
+				t.Fatalf("edge turning still active (%d) after %q", p.edge.dir, seq)
+			}
+			if len(shortcuts) != 1 || shortcuts[0] != 'm' {
+				t.Fatalf("shortcuts = %v, want ['m']", shortcuts)
+			}
+			var downs, ups int
+			for _, e := range events {
+				typ := binary.LittleEndian.Uint32(e[0:4])
+				scan := binary.LittleEndian.Uint32(e[16:20])
+				if scan == 41 {
+					if typ == 0x300 {
+						downs++
+					} else if typ == 0x301 {
+						ups++
+					}
+				}
+			}
+			if downs != 1 || ups != 1 {
+				t.Fatalf("Esc down=%d up=%d, want 1/1", downs, ups)
+			}
+			if len(p.held) != 0 {
+				t.Fatalf("held keys left after %q: %v", seq, p.held)
+			}
+
+			// Repeat and release must not release twice or leave Esc stuck.
+			events = nil
+			shortcuts = nil
+			feed(t, p, now, "\x1b[27;1:2u", "\x1b[27;1:3u")
+			if len(shortcuts) != 0 || len(events) != 0 || len(p.held) != 0 {
+				t.Fatalf("repeat/release produced shortcuts=%v events=%d held=%v", shortcuts, len(events), p.held)
+			}
+		})
+	}
+}
+
+func TestKittyCtrlGRepeatReleaseAndUppercase(t *testing.T) {
+	var events []sdlEvent
+	var shortcuts []int
+	p := &inputTranslator{
+		mode:  "terminal",
+		mouse: true,
+		emit:  func(e sdlEvent) error { events = append(events, e); return nil },
+	}
+	p.shortcut = func(key int) error {
+		shortcuts = append(shortcuts, key)
+		if keyHasBinding("mouse_toggle", key) {
+			return p.toggleMouse()
+		}
+		return nil
+	}
+	now := time.Unix(100, 0)
+	// Uppercase Ctrl+G (e.g. Shift/Caps Lock) toggles.
+	feed(t, p, now, "\x1b[71;6:1u")
+	if p.mouse || len(shortcuts) != 1 || len(events) != 0 {
+		t.Fatalf("uppercase Ctrl+G: mouse=%v shortcuts=%v events=%d", p.mouse, shortcuts, len(events))
+	}
+	// Repeat and release of Ctrl+G must not leak 'g' to the game.
+	shortcuts = nil
+	events = nil
+	feed(t, p, now, "\x1b[103;5:2u", "\x1b[103;5:3u", "\x1b[71;6:2u", "\x1b[71;6:3u")
+	if len(shortcuts) != 0 || len(events) != 0 {
+		t.Fatalf("Ctrl+G repeat/release leaked shortcuts=%v events=%d", shortcuts, len(events))
+	}
+}
+
+func TestGrabbedCSILessThanRequiresMouseFinalByte(t *testing.T) {
+	var events []sdlEvent
+	p := &inputTranslator{
+		mode:  "terminal",
+		mouse: true,
+		emit:  func(e sdlEvent) error { events = append(events, e); return nil },
+	}
+	now := time.Unix(100, 0)
+	for _, seq := range []string{"\x1b[<0;10;10X", "\x1b[<0;10;10u", "\x1b[<35;10;10~", "\x1b[<0;10;10A"} {
+		feed(t, p, now, seq)
+	}
+	if len(events) != 0 || p.buttons != 0 || p.position {
+		t.Fatalf("invalid CSI < accepted: events=%d buttons=%d position=%v", len(events), p.buttons, p.position)
+	}
+	feed(t, p, now, "\x1b[<0;10;10M", "\x1b[<0;10;10m")
+	if len(events) != 2 {
+		t.Fatalf("valid SGR mouse press/release produced %d events, want 2", len(events))
+	}
+}
+
+func TestEdgeTurningStopsWhenNotPlayingMenuOrPaused(t *testing.T) {
+	var events []sdlEvent
+	es := &edgeState{}
+	p := &inputTranslator{
+		mode:      "terminal",
+		mouse:     true,
+		edgeState: es,
+		emit:      func(e sdlEvent) error { events = append(events, e); return nil },
+	}
+	now := time.Unix(100, 0)
+	p.resize(winSize{cols: 80, rows: 24})
+	es.update(GameStats{Known: true, Playing: true, Menu: false})
+	feed(t, p, now, "\x1b[<35;40;7M", "\x1b[<35;80;7M")
+	if got := run(t, p, &events, &now, time.Second); got <= 0 {
+		t.Fatalf("expected turning during active play, got %d", got)
+	}
+
+	// Menu open stops turning; closing resumes while still at the edge.
+	es.update(GameStats{Known: true, Playing: true, Menu: true})
+	if got := run(t, p, &events, &now, time.Second); got != 0 {
+		t.Fatalf("turned %d while menu open", got)
+	}
+	es.update(GameStats{Known: true, Playing: true, Menu: false})
+	if got := run(t, p, &events, &now, time.Second); got <= 0 {
+		t.Fatalf("expected turning to resume after menu closed, got %d", got)
+	}
+
+	// Not playing stops turning; starting a level resumes.
+	es.update(GameStats{Known: true, Playing: false, Menu: false})
+	if got := run(t, p, &events, &now, time.Second); got != 0 {
+		t.Fatalf("turned %d while not playing", got)
+	}
+	es.update(GameStats{Known: true, Playing: true, Menu: false})
+	if got := run(t, p, &events, &now, time.Second); got <= 0 {
+		t.Fatalf("expected turning to resume when playing, got %d", got)
+	}
+
+	// Unknown stats (stripped binary) keep turning allowed.
+	es.update(GameStats{Known: false})
+	if got := run(t, p, &events, &now, time.Second); got <= 0 {
+		t.Fatalf("expected turning when stats unknown, got %d", got)
+	}
+
+	// Pause key toggles pause: repeat and release must not toggle again.
+	es.update(GameStats{Known: true, Playing: true, Menu: false})
+	feed(t, p, now, "\x1b[57362;1:1u", "\x1b[57362;1:2u", "\x1b[57362;1:3u")
+	if got := run(t, p, &events, &now, time.Second); got != 0 {
+		t.Fatalf("turned %d while paused", got)
+	}
+	// Second Pause press resumes.
+	feed(t, p, now, "\x1b[57362u")
+	if got := run(t, p, &events, &now, time.Second); got <= 0 {
+		t.Fatalf("expected turning to resume after unpause, got %d", got)
+	}
+
+	// Leaving a level while paused clears pause for the next level.
+	feed(t, p, now, "\x1b[57362u")
+	es.update(GameStats{Known: true, Playing: false, Menu: false})
+	es.update(GameStats{Known: true, Playing: true, Menu: false})
+	if got := run(t, p, &events, &now, time.Second); got <= 0 {
+		t.Fatalf("expected pause cleared after leaving level, got %d", got)
+	}
+}
+
+func TestPixelMouseIgnoresStaleModeReport(t *testing.T) {
+	var events []sdlEvent
+	p := pixelTranslator(&events)
+	r := Renderer{InputMode: "terminal", pixel: p.pixel}
+	now := time.Now()
+	feed(t, p, now, "\x1b[?1016;2$y")
+
+	// Quick grab #1, release, grab #2 before grab #1's DECRPM arrives.
+	_ = r.sendMouseTracking(true)
+	p.mouse = true
+	if err := p.toggleMouse(); err != nil {
+		t.Fatal(err)
+	}
+	_ = r.sendMouseTracking(true)
+	p.mouse = true
+
+	// Stale reply from grab #1 must not enable pixel scaling while cell
+	// reports are still in flight.
+	feed(t, p, now, "\x1b[?1016;1$y")
+	if p.pixels {
+		t.Fatal("stale DECRPM reply switched to pixel scaling")
+	}
+	feed(t, p, now, "\x1b[<35;10;5M", "\x1b[<35;11;5M")
+	if x, _ := motion(events); x != 16 {
+		t.Fatalf("cell motion after stale reply = %d, want 16", x)
+	}
+
+	// Current reply from grab #2 enables pixel scaling.
+	feed(t, p, now, "\x1b[?1016;1$y")
+	if !p.pixels {
+		t.Fatal("latest DECRPM reply did not enable pixel scaling")
 	}
 }

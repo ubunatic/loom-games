@@ -238,10 +238,15 @@ the game host. The status line mentions waypipe when there is room.
   them; startup does not wait. The cell pixel size comes from the terminal size ioctl, which SSH
   fills from the client's `pty-req` and `window-change` messages. Without a reply or a pixel size,
   motion stays in cells. Motion is divided by the cell size, keeping fractions, so crossing the
-  window turns about as far as in cell mode. The mode is reset on release and on exit.
+  window turns about as far as in cell mode. Only the reply to the latest grab's query switches to
+  pixel reports, so a stale reply after a quick release and regrab cannot mis-scale in-flight cell
+  coordinates. The mode is reset on release and on exit.
 * **Edge turning.** While grabbed, moving the pointer into the two outermost columns on the left or
   right keeps turning that way until it moves back, the grab ends, focus is lost or the window is
-  resized. A pointer already resting there does nothing until it moves outwards. Terminals stop
+  resized. It also stops while a menu is open or no game is being played (from `GameStats`) and when
+  paused with the Pause key (`CSI 57362 u`, as `GameStats` does not report pause), and resumes when
+  play resumes if the pointer still rests at the edge. A pointer already resting there does nothing
+  until it moves outwards. Terminals stop
   reporting once the pointer leaves the window, so turning continues after it leaves through a side:
   move back in or press `m`. Set `controls.mouse.edge_turn` (`enabled`, `columns`, `rate` in mouse
   units per second) in `spec/doom.yaml` and rebuild.

@@ -83,6 +83,8 @@ func RunSession(ctx context.Context, runner Runner, renderer Renderer, fps int) 
 		if mode == "terminal" {
 			translator.pixel = newPixelMouse()
 			renderer.pixel = translator.pixel
+			translator.edgeState = &edgeState{}
+			renderer.edgeState = translator.edgeState
 			if renderer.SSH {
 				// Over SSH only Kitty keyboard protocol terminals are
 				// supported. Set before the input reader starts.

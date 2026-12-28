@@ -21,9 +21,46 @@ const (
 type pixelMouse struct {
 	supported atomic.Bool
 	changed   chan struct{}
+	queries   atomic.Int64
 }
 
 func newPixelMouse() *pixelMouse { return &pixelMouse{changed: make(chan struct{}, 1)} }
+
+// ack consumes one pending post-probe query reply and reports whether it
+// matched the latest query.
+func (pm *pixelMouse) ack() bool {
+	for {
+		n := pm.queries.Load()
+		if n <= 0 {
+			return false
+		}
+		if pm.queries.CompareAndSwap(n, n-1) {
+			return n == 1
+		}
+	}
+}
+
+// edgeState shares whether the game is in active play between the renderer
+// (which reads GameStats) and the input reader (which ticks edge turning).
+// When Known is false, turning stays allowed.
+type edgeState struct {
+	blocked atomic.Bool
+	resets  atomic.Uint64
+}
+
+func (e *edgeState) update(stats GameStats) {
+	if e == nil {
+		return
+	}
+	e.blocked.Store(stats.Known && (!stats.Playing || stats.Menu))
+	if stats.Known && !stats.Playing {
+		e.resets.Add(1)
+	}
+}
+
+func (e *edgeState) isBlocked() bool {
+	return e != nil && e.blocked.Load()
+}
 
 // winSize is the terminal size in cells and, if the terminal reports it, pixels.
 type winSize struct{ cols, rows, width, height int }
@@ -81,6 +118,9 @@ func (p *inputTranslator) modeReport(seq string) {
 			default:
 			}
 		}
+		return
+	}
+	if !p.pixel.ack() {
 		return
 	}
 	if state == 1 && p.mouse && p.pixel.supported.Load() && !p.pixels {
@@ -142,9 +182,29 @@ func (p *inputTranslator) trackEdge(x int, now time.Time) {
 	p.edge = edgeTurn{dir: side, at: now}
 }
 
+func (p *inputTranslator) syncPauseReset() {
+	if p.edgeState == nil {
+		return
+	}
+	if r := p.edgeState.resets.Load(); r != p.pauseReset {
+		p.pauseReset = r
+		p.paused = false
+	}
+}
+
+func (p *inputTranslator) edgeBlocked() bool {
+	return p.paused || p.edgeState.isBlocked()
+}
+
 // tick turns at the spec rate while the pointer rests at an edge.
 func (p *inputTranslator) tick(now time.Time) error {
+	p.syncPauseReset()
 	if p.edge.dir == 0 || !p.mouse {
+		return nil
+	}
+	if p.edgeBlocked() {
+		p.edge.at = now
+		p.edge.rem = 0
 		return nil
 	}
 	elapsed := now.Sub(p.edge.at)

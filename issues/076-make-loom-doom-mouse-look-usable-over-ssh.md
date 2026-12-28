@@ -21,8 +21,9 @@ the player's mouse. Terminal mode reports whole cells only, and turning stops at
   does not confirm it gets a notice after five seconds.
 - waypipe needs a Wayland desktop on the player's computer, so macOS is not covered.
 - Alacritty has no mode 1016 and stays with whole cells (accepted by the owner).
-- SGR pixel reports (1016) only after a DECRQM reply, with cells as the fallback.
-- Turning at the side edges, tuned by `controls.mouse.edge_turn` in the spec.
+- SGR pixel reports (1016) only after the latest grab's DECRQM reply, with cells as the fallback.
+- Turning at the side edges, tuned by `controls.mouse.edge_turn` in the spec; stops in menus, when
+  not playing (`GameStats`), and when paused with the Kitty Pause key (`CSI 57362 u`).
 - Terminal mode cannot lock or hide the pointer from the remote side. A helper on the player's
   computer could; it is sketched in [LoomDoom](../docs/LoomDoom.md) and not built.
 

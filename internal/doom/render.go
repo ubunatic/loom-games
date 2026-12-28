@@ -502,7 +502,7 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 		case <-ctxDone:
 			return nil
 		case <-mouseGrabChanged:
-			if want, ok := r.mouseGrab.take(); ok && want != state.mouse {
+			if want, ok := r.mouseGrab.take(); ok && (want || want != state.mouse) {
 				state.mouse = want
 				tracking := r.sendMouseTracking(state.mouse) + pointerShape.transition(r.InputMode, state.mouse)
 				if err := write(tracking); err != nil {

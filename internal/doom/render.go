@@ -116,8 +116,10 @@ type Renderer struct {
 	ClearMode string
 	Debug     bool
 	Capture   *CaptureDiagnostics
-	keys      <-chan int
-	input     *inputQueue
+	// Notice is a short line kept on its own status row while the game runs.
+	Notice string
+	keys   <-chan int
+	input  *inputQueue
 }
 
 // terminalPointerShape tracks the one OSC 22 shape pushed for a terminal grab.
@@ -421,7 +423,7 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 		_, err := io.WriteString(r.Out, mouseTracking(false)+pointerShape.cleanup(r.InputMode))
 		result = errors.Join(result, err)
 	}()
-	state := renderState{mode: r.Mode, color: r.Color, scale: r.Scale, clearMode: r.ClearMode, debug: r.Debug, info: r.Debug, capture: r.Capture, input: r.input, started: time.Now(), updateMode: RowUpdateFullIncremental, incremental: true, pipeline: [3]float64{-1, -1, -1}}
+	state := renderState{mode: r.Mode, color: r.Color, scale: r.Scale, clearMode: r.ClearMode, debug: r.Debug, info: r.Debug, capture: r.Capture, input: r.input, notice: r.Notice, started: time.Now(), updateMode: RowUpdateFullIncremental, incremental: true, pipeline: [3]float64{-1, -1, -1}}
 	if state.mode == "" {
 		state.mode = defaultRenderMode()
 	}
@@ -527,6 +529,7 @@ type renderState struct {
 	outputMS              float64
 	mouse                 bool
 	capture               *CaptureDiagnostics
+	notice                string
 	input                 *inputQueue
 	measured              float64
 	started               time.Time
@@ -841,6 +844,9 @@ func (s renderState) frameRows(frame Frame, cols, height, target int, now time.T
 	if s.stats.Known && height > 2 && cols > 0 {
 		lines = append([]string{s.stats.line()}, lines...)
 	}
+	if s.notice != "" && height > 2 && cols > 0 {
+		lines = append(lines, s.notice)
+	}
 	for _, text := range lines {
 		line := loom.ClipRow(text, cols)
 		bar := doomSpec.HUD.InfoBar
@@ -1116,6 +1122,9 @@ func (s renderState) statusHeight(cols, rows int) int {
 	height := 0
 	if s.stats.Known && rows > 2 {
 		height = 1
+	}
+	if s.notice != "" && rows > 2 {
+		height++
 	}
 	if !s.infoVisible() {
 		return height

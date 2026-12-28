@@ -92,15 +92,16 @@ type HUDColorsSpec struct {
 
 // HUDInfoBarSpec defines user-facing labels in the renderer status line.
 type HUDInfoBarSpec struct {
-	Foreground []int  `yaml:"foreground"`
-	Background []int  `yaml:"background"`
-	QuitLabel  string `yaml:"quit_label"`
-	ModeLabel  string `yaml:"mode_label"`
-	ViewLabel  string `yaml:"view_label"`
-	MouseLabel string `yaml:"mouse_label"`
-	GrabLabel  string `yaml:"grab_label"`
-	InfoLabel  string `yaml:"info_label"`
-	ColorLabel string `yaml:"color_label"`
+	Foreground       []int  `yaml:"foreground"`
+	Background       []int  `yaml:"background"`
+	QuitLabel        string `yaml:"quit_label"`
+	ModeLabel        string `yaml:"mode_label"`
+	ViewLabel        string `yaml:"view_label"`
+	MouseLabel       string `yaml:"mouse_label"`
+	GrabLabel        string `yaml:"grab_label"`
+	SSHCaptureNotice string `yaml:"ssh_capture_notice"`
+	InfoLabel        string `yaml:"info_label"`
+	ColorLabel       string `yaml:"color_label"`
 }
 
 // IWADSpec describes an installable or system-provided Doom IWAD.

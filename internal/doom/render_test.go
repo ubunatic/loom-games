@@ -1744,3 +1744,16 @@ func TestCaptureTerminalKeysReachGameAndGrab(t *testing.T) {
 		})
 	}
 }
+
+func TestNoticeStaysOnAStatusRow(t *testing.T) {
+	frame := Frame{Width: 320, Height: 200, Pixels: make([]byte, 320*200*4)}
+	notice := doomSpec.HUD.InfoBar.SSHCaptureNotice
+	if !strings.Contains(notice, "--mode terminal") || len(notice) > 72 {
+		t.Fatalf("notice = %q", notice)
+	}
+	s := renderState{mode: RenderHalf, notice: notice}
+	rows := s.frameRows(frame, 100, 30, 35, time.Unix(1, 0))
+	if len(rows) != 30 || !strings.Contains(stripColor(rows[29]), notice) {
+		t.Fatalf("notice row missing: %q", stripColor(rows[len(rows)-1]))
+	}
+}

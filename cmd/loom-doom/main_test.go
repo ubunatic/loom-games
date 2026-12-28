@@ -273,19 +273,38 @@ func TestScaleFlags(t *testing.T) {
 func TestResolveEngine(t *testing.T) {
 	for _, tc := range []struct {
 		engine, mode         string
-		modeSet              bool
+		modeSet, ssh         bool
 		wantEngine, wantMode string
 	}{
-		{"", "", false, "goom", "capture"},
-		{"", "terminal", true, "goom", "terminal"},
-		{"", "hybrid", true, "chocolate", "hybrid"},
-		{"", "", true, "chocolate", ""},
-		{"chocolate", "", false, "chocolate", "default"},
-		{"goom", "choco", true, "goom", "choco"},
+		{"", "", false, false, "goom", "capture"},
+		{"", "terminal", true, false, "goom", "terminal"},
+		{"", "hybrid", true, false, "chocolate", "hybrid"},
+		{"", "", true, false, "chocolate", ""},
+		{"chocolate", "", false, false, "chocolate", "default"},
+		{"goom", "choco", true, false, "goom", "choco"},
+		// Over SSH the capture window would open on the wrong machine.
+		{"", "", false, true, "goom", "terminal"},
+		{"goom", "", false, true, "goom", "terminal"},
+		{"chocolate", "", false, true, "chocolate", "default"},
+		{"", "capture", true, true, "goom", "capture"},
+		{"", "hybrid", true, true, "chocolate", "hybrid"},
 	} {
-		engine, mode := resolveEngine(tc.engine, tc.mode, "default", tc.modeSet)
+		engine, mode := resolveEngine(tc.engine, tc.mode, "default", tc.modeSet, tc.ssh)
 		if engine != tc.wantEngine || mode != tc.wantMode {
-			t.Errorf("resolveEngine(%q, %q, %v) = %q, %q", tc.engine, tc.mode, tc.modeSet, engine, mode)
+			t.Errorf("resolveEngine(%q, %q, %v, ssh=%v) = %q, %q", tc.engine, tc.mode, tc.modeSet, tc.ssh, engine, mode)
+		}
+	}
+}
+
+func TestSSHSession(t *testing.T) {
+	for _, tc := range []struct {
+		connection, tty string
+		want            bool
+	}{{"", "", false}, {"198.51.100.1 1 198.51.100.2 22", "", true}, {"", "/dev/pts/1", true}} {
+		t.Setenv("SSH_CONNECTION", tc.connection)
+		t.Setenv("SSH_TTY", tc.tty)
+		if got := sshSession(); got != tc.want {
+			t.Errorf("sshSession(%q, %q) = %v", tc.connection, tc.tty, got)
 		}
 	}
 }

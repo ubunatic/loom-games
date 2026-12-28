@@ -34,7 +34,8 @@ func execute(args []string, out io.Writer) error {
 	var fps int
 	var debug bool
 	root := &cobra.Command{Use: "loom-doom", Short: "Play Doom in the terminal (goom) or in Chocolate Doom", SilenceUsage: true, SilenceErrors: true, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
-		engine, mode := resolveEngine(engine, mode, loaded.Runtime.Mode.Default, cmd.Flags().Changed("mode"))
+		ssh := sshSession()
+		engine, mode := resolveEngine(engine, mode, loaded.Runtime.Mode.Default, cmd.Flags().Changed("mode"), ssh)
 		if !contains(loaded.Runtime.Mode.ChoiceNames(), mode) {
 			return fmt.Errorf("invalid --mode %q: expected %s", mode, strings.Join(loaded.Runtime.Mode.ChoiceNames(), ", "))
 		}
@@ -78,12 +79,21 @@ func execute(args []string, out io.Writer) error {
 		if mode == "terminal" || mode == "capture" {
 			runner.Env = []string{"SDL_VIDEODRIVER=dummy", "SDL_RENDER_DRIVER=software"}
 		}
-		return doom.RunSession(ctx, runner, doom.Renderer{Out: os.Stdout, Mode: doom.RenderMode(renderMode), Color: doom.ColorMode(colorMode), Scale: doom.ScaleMode(scaleMode), ClearMode: clearMode, Debug: debug}, fps)
+		renderer := doom.Renderer{Out: os.Stdout, Mode: doom.RenderMode(renderMode), Color: doom.ColorMode(colorMode), Scale: doom.ScaleMode(scaleMode), ClearMode: clearMode, Debug: debug}
+		if ssh && mode == "capture" {
+			renderer.Notice = loaded.HUD.InfoBar.SSHCaptureNotice
+		}
+		err = doom.RunSession(ctx, runner, renderer, fps)
+		if err != nil && renderer.Notice != "" {
+			// The game may have ended before it drew the notice row.
+			fmt.Fprintln(cmd.ErrOrStderr(), renderer.Notice)
+		}
+		return err
 	}}
 	root.SetOut(out)
 	root.Long = root.Short + "\n\n" + doomHelp(loaded)
 	root.SetArgs(args)
-	root.Flags().StringVar(&mode, "mode", "", choiceFlagUsage(loaded.Runtime.Mode)+" (default: capture with goom, "+loaded.Runtime.Mode.Default+" with chocolate)")
+	root.Flags().StringVar(&mode, "mode", "", choiceFlagUsage(loaded.Runtime.Mode)+" (default: capture with goom, terminal with goom over SSH, "+loaded.Runtime.Mode.Default+" with chocolate)")
 	root.Flags().StringVar(&engine, "engine", "", "game engine: goom (built in; terminal and capture mode) or chocolate (default: goom, chocolate for window modes)")
 	root.Flags().IntVar(&fps, "fps", loaded.Runtime.FPS.Default, fmt.Sprintf("engine and terminal frame rate (%d..%d)", loaded.Runtime.FPS.Minimum, loaded.Runtime.FPS.Maximum))
 	root.Flags().BoolVar(&debug, "debug", false, "show the info bar from startup, including capture backend and diagnostics")
@@ -210,9 +220,16 @@ func hasFlag(args []string, name string) bool {
 	return false
 }
 
+// sshSession reports whether this process was started from an SSH login.
+func sshSession() bool {
+	return os.Getenv("SSH_CONNECTION") != "" || os.Getenv("SSH_TTY") != ""
+}
+
 // resolveEngine fills the unset engine and mode. goom is the default engine,
-// but has no window, so a window mode picks Chocolate Doom.
-func resolveEngine(engine, mode, defaultMode string, modeSet bool) (string, string) {
+// but has no window, so a window mode picks Chocolate Doom. Over SSH goom
+// defaults to terminal mode: the capture window would open on this machine,
+// not on the player's.
+func resolveEngine(engine, mode, defaultMode string, modeSet, ssh bool) (string, string) {
 	if engine == "" {
 		engine = doom.EngineGoom
 		if modeSet && mode != "terminal" && mode != "capture" {
@@ -221,6 +238,9 @@ func resolveEngine(engine, mode, defaultMode string, modeSet bool) (string, stri
 	}
 	if !modeSet {
 		mode = "capture"
+		if ssh {
+			mode = "terminal"
+		}
 		if engine != doom.EngineGoom {
 			mode = defaultMode
 		}

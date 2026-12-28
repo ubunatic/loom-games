@@ -1,6 +1,6 @@
 # 075 — Building loom-doom rewrites the tracked doom-capture binary
 
-**Status**: Open
+**Status**: Closed — normal builds leave committed embedded helpers untouched; make refresh-doom-helpers updates them and internal/doom/helpers.sha256, checked by make check-doom-helpers
 **Priority**: P2 (Medium)
 **Severity**: Moderate
 **Category**: Infrastructure

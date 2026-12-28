@@ -27,16 +27,25 @@ ran for 24 minutes at 116% CPU and painted its title screen inside the owner's g
   with `F_DUPFD_CLOEXEC`, and requires `S_ISREG`. Invalid values fail without falling
   back to `SHM_NAME`. The fixed `/loom_doom_shm` name is kept only when
   `LOOM_DOOM_FRAME_SHM` is unset or empty.
-- `goom` engine (`internal/doom/runner.go`, `cmd/loom-doom/main.go`): The external
-  module `github.com/ubunatic/goom@v0.0.0-20261227142454-5d4da1929f3a` hardcodes
-  `framePath = "/dev/shm/loom_doom_shm"` in `engine/host.go:19`. As an in-repo
-  workaround, `Runner.Run` starts the `loom-doom engine` subprocess in a private
-  user+mount namespace (`CLONE_NEWUSER|CLONE_NEWNS` with 1:1 uid/gid mappings) and
-  `BindGoomFrameSHM` bind-mounts the session's `LOOM_DOOM_FRAME_SHM` file onto
-  `/dev/shm/loom_doom_shm` inside that namespace only.
-  - **Limitation / upstream follow-up**: `BindGoomFrameSHM` requires the mount target
-    `/dev/shm/loom_doom_shm` to already exist on the host (`ENOENT` otherwise). The
-    permanent fix is to read `LOOM_DOOM_FRAME_SHM` directly in upstream `goom`.
+- `goom` engine (`internal/doom/shm.go`, `internal/doom/session.go`,
+  `internal/doom/runner.go`, `cmd/loom-doom/main.go`): The external module
+  `github.com/ubunatic/goom@v0.0.0-20261227142454-5d4da1929f3a` hardcodes
+  `framePath = "/dev/shm/loom_doom_shm"` in `engine/host.go:19`. Rather than using
+  user/mount namespaces (blocked in many containers and fails if the mount target is
+  missing), `goom` sessions use `/dev/shm/loom_doom_shm` guarded by an exclusive
+  non-blocking `flock` on a separate mode-`0600` lock file
+  `/dev/shm/loom_doom_shm.lock` opened with `O_NOFOLLOW|O_CLOEXEC` (never deleted).
+  - If held, `loom-doom` retries for up to 3 seconds before refusing with:
+    `another loom-doom game with the built-in goom engine is running, close it first or use another engine`.
+  - The same open lock file description is inherited by the `loom-doom engine`
+    subprocess via `cmd.ExtraFiles` (`LOOM_DOOM_FRAME_LOCK_FD=4`) and marked
+    close-on-exec inside `engine`, so an orphaned `goom` engine still blocks a new
+    game until it exits.
+  - Once the lock is held, `invalidateSHMSequence` clears the header on the fixed
+    path (tolerating a missing file on a fresh machine).
+  - **Follow-up**: Once upstream `goom` honours `LOOM_DOOM_FRAME_SHM`, `goom`
+    sessions can switch to the same per-session `loom_doom_frame_*` buffer as
+    Chocolate Doom and drop `loom_doom_shm.lock`.
 
 ### Orphan prevention (`LOOM_DOOM_PARENT_FD`)
 - Pipe EOF via `cmd.ExtraFiles` (fd 3, `LOOM_DOOM_PARENT_FD=3`) is used instead of
@@ -81,5 +90,8 @@ Unit tests in `internal/doom/isolation_test.go`:
 - `TestShimParentWatcherExitsOnPipeEOF`
 - `TestCaptureParentWatcherDetectsPipeEOF`
 - `TestGoomParentWatcherExitsOnPipeEOF`
-- `TestBindGoomFrameSHMRejectsInvalidPaths`
+- `TestGoomLockRefusesSecondSession`
+- `TestGoomLockReleasedOnNormalEndAndStartError`
+- `TestGoomLockHeldByOrphanAfterParentSIGKILL`
+- `TestGoomMissingSharedFileWorks`
 - `TestCleanupStaleFrameBuffers`

@@ -287,7 +287,7 @@ int SDL_SetRelativeMouseMode(SDL_bool enabled) {
 void SDL_SetWindowGrab(SDL_Window *window, SDL_bool grabbed) {
     static void (*real_fn)(SDL_Window *, SDL_bool);
     if (!real_fn) real_fn = (void (*)(SDL_Window *, SDL_bool))dlsym(RTLD_NEXT, "SDL_SetWindowGrab");
-    const char *mode = getenv("LOOM_DOOM_INPUT_MODE");
+    const char *mode = env_scrubbed ? cached_input_mode : getenv("LOOM_DOOM_INPUT_MODE");
     if (mode && strcmp(mode, "hybrid") == 0) grabbed = 0;
     if (real_fn) real_fn(window, grabbed);
 }

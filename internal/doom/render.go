@@ -118,9 +118,12 @@ type Renderer struct {
 	Capture   *CaptureDiagnostics
 	// Notice is a short line kept on its own status row while the game runs.
 	Notice string
-	pixel  *pixelMouse
-	keys   <-chan int
-	input  *inputQueue
+	// CaptureFallback, if set, replaces capture with terminal mode when the
+	// helper cannot start, and is shown as the notice.
+	CaptureFallback string
+	pixel           *pixelMouse
+	keys            <-chan int
+	input           *inputQueue
 }
 
 // terminalPointerShape tracks the one OSC 22 shape pushed for a terminal grab.

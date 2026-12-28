@@ -26,7 +26,8 @@ hud:
     grab_label: "grab"
     mouse_released_hint: "m or click: grab mouse"
     mouse_grabbed_hint: "mouse grabbed: m releases"
-    ssh_capture_notice: "SSH: capture cannot see your mouse; restart with --mode terminal"
+    ssh_capture_notice: "SSH: capture cannot see your mouse; use waypipe ssh or --mode terminal"
+    ssh_capture_fallback_notice: "SSH: capture failed to start; using terminal mode"
     info_label: "info"
     color_label: "color"
 runtime:

@@ -461,3 +461,31 @@ func TestGrabCaptureTestFlagAndEventForwarding(t *testing.T) {
 		t.Fatalf("expected release scancode 16 (SDL_SCANCODE_M), got %d", scancode1)
 	}
 }
+
+func TestCaptureFallsBackToTerminalMode(t *testing.T) {
+	// A helper that exits before it is ready.
+	helper, err := exec.LookPath("false")
+	if err != nil {
+		t.Skip("no false command")
+	}
+	t.Setenv("LOOM_DOOM_CAPTURE", helper)
+	start := func(r *Renderer) (string, func() error, error) {
+		d := &CaptureDiagnostics{}
+		r.Capture, r.InputMode = d, "capture"
+		return startCaptureInput(context.Background(), filepath.Join(t.TempDir(), "input"), func() {}, r, d)
+	}
+
+	r := Renderer{CaptureFallback: "fell back", Debug: true}
+	mode, stop, err := start(&r)
+	if err != nil || mode != "terminal" || stop != nil || r.InputMode != "terminal" || r.Capture != nil || r.Notice != "fell back" {
+		t.Fatalf("automatic capture = %q, %v; renderer %+v", mode, err, r)
+	}
+	r = Renderer{}
+	if _, _, err := start(&r); err == nil {
+		t.Fatal("explicit capture did not report the helper error")
+	}
+	r = Renderer{Debug: true}
+	if mode, _, err := start(&r); err != nil || mode != "capture" || r.Capture == nil {
+		t.Fatalf("debug capture = %q, %v", mode, err)
+	}
+}

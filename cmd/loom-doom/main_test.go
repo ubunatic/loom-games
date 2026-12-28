@@ -275,23 +275,71 @@ func TestResolveEngine(t *testing.T) {
 		engine, mode         string
 		modeSet, ssh         bool
 		wantEngine, wantMode string
+		forwarded            bool
 	}{
-		{"", "", false, false, "goom", "capture"},
-		{"", "terminal", true, false, "goom", "terminal"},
-		{"", "hybrid", true, false, "chocolate", "hybrid"},
-		{"", "", true, false, "chocolate", ""},
-		{"chocolate", "", false, false, "chocolate", "default"},
-		{"goom", "choco", true, false, "goom", "choco"},
+		{"", "", false, false, "goom", "capture", false},
+		{"", "terminal", true, false, "goom", "terminal", false},
+		{"", "hybrid", true, false, "chocolate", "hybrid", false},
+		{"", "", true, false, "chocolate", "", false},
+		{"chocolate", "", false, false, "chocolate", "default", false},
+		{"goom", "choco", true, false, "goom", "choco", false},
 		// Over SSH the capture window would open on the wrong machine.
-		{"", "", false, true, "goom", "terminal"},
-		{"goom", "", false, true, "goom", "terminal"},
-		{"chocolate", "", false, true, "chocolate", "default"},
-		{"", "capture", true, true, "goom", "capture"},
-		{"", "hybrid", true, true, "chocolate", "hybrid"},
+		{"", "", false, true, "goom", "terminal", false},
+		{"goom", "", false, true, "goom", "terminal", false},
+		{"chocolate", "", false, true, "chocolate", "default", false},
+		{"", "capture", true, true, "goom", "capture", false},
+		{"", "hybrid", true, true, "chocolate", "hybrid", false},
+		// A forwarded display puts the capture window on the player's computer.
+		{"", "", false, true, "goom", "capture", true},
+		{"", "terminal", true, true, "goom", "terminal", true},
+		{"chocolate", "", false, true, "chocolate", "default", true},
 	} {
-		engine, mode := resolveEngine(tc.engine, tc.mode, "default", tc.modeSet, tc.ssh)
+		engine, mode := resolveEngine(tc.engine, tc.mode, "default", tc.modeSet, tc.ssh, tc.forwarded)
 		if engine != tc.wantEngine || mode != tc.wantMode {
-			t.Errorf("resolveEngine(%q, %q, %v, ssh=%v) = %q, %q", tc.engine, tc.mode, tc.modeSet, tc.ssh, engine, mode)
+			t.Errorf("resolveEngine(%q, %q, %v, ssh=%v, forwarded=%v) = %q, %q", tc.engine, tc.mode, tc.modeSet, tc.ssh, tc.forwarded, engine, mode)
+		}
+	}
+}
+
+func TestForwardedDisplay(t *testing.T) {
+	for display, want := range map[string]bool{
+		"":                         false,
+		"wayland-0":                false,
+		"wayland-1":                false,
+		"wayland-custom":           false,
+		"/run/user/1000/wayland-0": false,
+		"wayland-Ab3dEf9hIj":       true,
+		"wayland-Ab3dEf9hIj0":      false,
+	} {
+		t.Setenv("WAYLAND_DISPLAY", display)
+		if got := forwardedDisplay(); got != want {
+			t.Errorf("forwardedDisplay(%q) = %v", display, got)
+		}
+	}
+}
+
+func TestApplySSH(t *testing.T) {
+	loaded, err := spec.LoadDoomSpec()
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := loaded.HUD.InfoBar
+	for _, tc := range []struct {
+		mode                    string
+		modeSet, ssh, forwarded bool
+		notice, fallback        string
+	}{
+		{"capture", false, false, false, "", ""},
+		{"capture", true, false, true, "", ""},
+		{"capture", true, true, false, info.SSHCaptureNotice, ""},
+		{"capture", true, true, true, "", ""},
+		{"capture", false, true, true, "", info.SSHCaptureFallbackNotice},
+		{"terminal", false, true, false, "", ""},
+	} {
+		var r doom.Renderer
+		applySSH(&r, info, tc.mode, tc.modeSet, tc.ssh, tc.forwarded)
+		if r.Notice != tc.notice || r.CaptureFallback != tc.fallback {
+			t.Errorf("applySSH(%+v) = notice %q, fallback %q", tc, r.Notice, r.CaptureFallback)
 		}
 	}
 }

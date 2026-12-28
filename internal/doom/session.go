@@ -56,20 +56,23 @@ func RunSession(ctx context.Context, runner Runner, renderer Renderer, fps int) 
 		}
 		defer func() { result = errors.Join(result, queue.close()) }()
 		renderer.input = queue
-		runner.Env = append(runner.Env, "LOOM_DOOM_INPUT_SHM="+path, "LOOM_DOOM_INPUT_MODE="+mode)
 		if mode == "capture" {
 			captureDiagnostics = &CaptureDiagnostics{queue: queue}
 			renderer.Capture = captureDiagnostics
-			stopCapture, _, err := startGrabCaptureWithCmd(ctx, path, cancel, captureDiagnostics)
+			var stopCapture func() error
+			mode, stopCapture, err = startCaptureInput(ctx, path, cancel, &renderer, captureDiagnostics)
 			if err != nil {
-				captureDiagnostics.markRunning(false, err)
-				if !renderer.Debug {
-					return err
-				}
-			} else {
+				return err
+			}
+			if mode != "capture" {
+				captureDiagnostics = nil
+			}
+			if stopCapture != nil {
 				defer func() { result = errors.Join(result, stopCapture()) }()
 			}
 		}
+		runner.Mode = mode
+		runner.Env = append(runner.Env, "LOOM_DOOM_INPUT_SHM="+path, "LOOM_DOOM_INPUT_MODE="+mode)
 		cols, rows := 0, 0
 		if renderer.Out != nil && term.IsTerminal(int(renderer.Out.Fd())) {
 			if w, h, err := term.GetSize(int(renderer.Out.Fd())); err == nil {
@@ -134,6 +137,25 @@ func RunSession(ctx context.Context, runner Runner, renderer Renderer, fps int) 
 	_ = closeInput()
 	childErr := <-done
 	return errors.Join(err, childErr)
+}
+
+// startCaptureInput starts the helper and returns the input mode to use: a
+// renderer with a CaptureFallback gets terminal mode if the helper cannot start.
+func startCaptureInput(ctx context.Context, path string, cancel context.CancelFunc, renderer *Renderer, diagnostics *CaptureDiagnostics) (string, func() error, error) {
+	stop, _, err := startGrabCaptureWithCmd(ctx, path, cancel, diagnostics)
+	if err != nil {
+		diagnostics.markRunning(false, err)
+		if renderer.CaptureFallback != "" && ctx.Err() == nil {
+			renderer.InputMode, renderer.Capture = "terminal", nil
+			renderer.Notice = renderer.CaptureFallback
+			return "terminal", nil, nil
+		}
+		if !renderer.Debug {
+			return "", nil, err
+		}
+		return "capture", nil, nil
+	}
+	return "capture", stop, nil
 }
 
 func renderStream(ctx context.Context, renderer Renderer, fps int) error {

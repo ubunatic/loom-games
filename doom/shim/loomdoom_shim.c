@@ -146,6 +146,7 @@ static void queue_text(const SDL_Event *key) {
 static char cached_input_shm[4096];
 static char cached_input_mode[64];
 static char cached_frame_shm[4096];
+static int cached_frame_shm_invalid;
 static int env_scrubbed;
 
 static void cache_and_scrub_env(int *out_parent_fd);
@@ -383,6 +384,10 @@ static int parent_watcher_started;
 static int parent_watcher_fd = -1;
 
 static int open_frame_shm(void) {
+    if (env_scrubbed && cached_frame_shm_invalid) {
+        fprintf(stderr, "loomdoom_shim: LOOM_DOOM_FRAME_SHM path too long (>= %zu bytes)\n", sizeof(cached_frame_shm));
+        return -1;
+    }
     const char *path = env_scrubbed ? cached_frame_shm : getenv("LOOM_DOOM_FRAME_SHM");
     if (!path || !*path) {
         int fd = shm_open(SHM_NAME, O_CREAT | O_RDWR, 0600);
@@ -488,8 +493,12 @@ static void cache_and_scrub_env(int *out_parent_fd) {
     if (env_scrubbed) return;
     env_scrubbed = 1;
     const char *frame = getenv("LOOM_DOOM_FRAME_SHM");
-    if (frame && *frame && strlen(frame) < sizeof(cached_frame_shm)) {
-        strcpy(cached_frame_shm, frame);
+    if (frame && *frame) {
+        if (strlen(frame) < sizeof(cached_frame_shm)) {
+            strcpy(cached_frame_shm, frame);
+        } else {
+            cached_frame_shm_invalid = 1;
+        }
     }
     const char *input = getenv("LOOM_DOOM_INPUT_SHM");
     if (input && *input && strlen(input) < sizeof(cached_input_shm)) {

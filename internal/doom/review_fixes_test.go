@@ -514,3 +514,59 @@ func TestPendingQueueCapPreservesReleasesAndFreesBackingArray(t *testing.T) {
 		t.Fatal("key release was dropped when pending queue was at cap")
 	}
 }
+
+func TestShimRejectsOversizedFrameSHM(t *testing.T) {
+	if _, err := exec.LookPath("cc"); err != nil {
+		t.Skip("cc not installed")
+	}
+	dir := t.TempDir()
+	// Intercept shm_open so a buggy fallback never touches /dev/shm/loom_doom_shm.
+	interceptSrc := filepath.Join(dir, "intercept.c")
+	interceptSO := filepath.Join(dir, "libintercept.so")
+	const interceptCode = `
+#include <errno.h>
+#include <stdio.h>
+int shm_open(const char *name, int oflag, unsigned int mode) {
+    (void)oflag; (void)mode;
+    fprintf(stderr, "FALLBACK_TO_SHM_OPEN:%s\n", name ? name : "");
+    errno = EACCES;
+    return -1;
+}
+`
+	if err := os.WriteFile(interceptSrc, []byte(interceptCode), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("cc", "-O2", "-shared", "-fPIC", "-o", interceptSO, interceptSrc).CombinedOutput(); err != nil {
+		t.Fatalf("compile libintercept.so: %v\n%s", err, out)
+	}
+	shimSO := filepath.Join(dir, "libloomdoom.so")
+	if err := os.WriteFile(shimSO, embeddedShim, 0600); err != nil {
+		t.Fatal(err)
+	}
+	stubSrc := filepath.Join(dir, "stub.c")
+	stubBin := filepath.Join(dir, "stub")
+	if err := os.WriteFile(stubSrc, []byte("int main(void) { return 0; }\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("cc", "-O2", "-o", stubBin, stubSrc).CombinedOutput(); err != nil {
+		t.Fatalf("compile stub: %v\n%s", err, out)
+	}
+
+	oversized := "/" + strings.Repeat("a", 4096)
+	cmd := exec.Command(stubBin)
+	cmd.Env = append(os.Environ(),
+		"LD_PRELOAD="+interceptSO+":"+shimSO,
+		FrameSHMEnv+"="+oversized,
+	)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("stub exited unexpectedly: %v\n%s", err, out)
+	}
+	text := string(out)
+	if strings.Contains(text, "FALLBACK_TO_SHM_OPEN") {
+		t.Fatalf("shim fell back to shared shm_open for oversized %s:\n%s", FrameSHMEnv, text)
+	}
+	if !strings.Contains(text, "LOOM_DOOM_FRAME_SHM path too long") {
+		t.Fatalf("expected clear too-long error for %s, got:\n%s", FrameSHMEnv, text)
+	}
+}

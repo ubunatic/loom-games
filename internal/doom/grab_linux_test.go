@@ -1,6 +1,7 @@
 package doom
 
 import (
+	"context"
 	"os"
 	"strings"
 	"sync"
@@ -100,5 +101,53 @@ func TestQuickRegrabDuringStalledWriteResendsPixelMode(t *testing.T) {
 	reply() // to the second query
 	if !parser.pixels {
 		t.Fatal("parser counts cells while the terminal reports pixels")
+	}
+}
+
+func TestMouseGrabSyncFullShortcutChannel(t *testing.T) {
+	in, typed, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Close()
+	defer typed.Close()
+	keys := make(chan int, 32) // like openKeyboard
+	fillKeys := func() {
+		for len(keys) < cap(keys) {
+			keys <- 'x' // ignored by the renderer
+		}
+	}
+	grab := newMouseGrabState()
+	parser := &inputTranslator{mode: "terminal", mouseGrab: grab, mouse: true, emit: func(sdlEvent) error { return nil }}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- readKeys(ctx, int(in.Fd()), keys, cancel, parser) }()
+	defer func() {
+		cancel()
+		<-done
+	}()
+	out := runRenderer(t, Renderer{mouseGrab: grab, keys: keys})
+	send := func(s string) {
+		if _, err := typed.WriteString(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// The renderer takes a grab and blocks writing the tracking modes.
+	grab.request(true)
+	waitFor(t, "the renderer to take the grab", func() bool { return grab.wanted.Load() == mouseGrabUnset })
+	// Focus is lost while the shortcut channel is completely full.
+	fillKeys()
+	send("\x1b[O")
+	waitFor(t, "the release request", func() bool { return grab.wanted.Load() == mouseGrabOff })
+	out.drain()
+	released := terminalMouseTracking(false)
+	if !out.has(terminalMouseTracking(true), 1) || !out.has(released, 1) {
+		t.Fatal("renderer did not follow the grab and release")
+	}
+	fillKeys()
+	send("\x1b[<0;10;10M")
+	if !out.has(terminalMouseTracking(true), 2) {
+		t.Fatal("renderer did not follow the second grab")
 	}
 }

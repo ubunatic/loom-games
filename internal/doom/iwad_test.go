@@ -41,8 +41,11 @@ func TestResolveIWAD(t *testing.T) {
 	if _, err := ResolveIWAD("unknown", entries); err == nil || !strings.Contains(err.Error(), "unknown IWAD") {
 		t.Fatalf("unknown: %v", err)
 	}
-	if _, err := ResolveIWAD("known", []spec.IWADSpec{{Name: "known", File: "absent.wad"}}); err == nil || !strings.Contains(err.Error(), "loom-doom wad fetch known") {
-		t.Fatalf("missing known: %v", err)
+	if _, err := ResolveIWAD("known", []spec.IWADSpec{{Name: "known", File: "absent.wad", URL: "https://example.invalid/known.wad"}}); err == nil || !strings.Contains(err.Error(), "loom-doom wad fetch known") {
+		t.Fatalf("missing fetchable IWAD: %v", err)
+	}
+	if _, err := ResolveIWAD("freedoom1", []spec.IWADSpec{{Name: "freedoom1", File: "absent-freedoom1.wad"}}); err == nil || !strings.Contains(err.Error(), "Freedoom package") || strings.Contains(err.Error(), "wad fetch") {
+		t.Fatalf("missing non-fetchable IWAD: %v", err)
 	}
 }
 

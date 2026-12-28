@@ -27,7 +27,15 @@ func ResolveIWAD(value string, entries []spec.IWADSpec) (string, error) {
 	if path, ok := locations[entry.Name]; ok {
 		return path, nil
 	}
-	return "", fmt.Errorf("IWAD %q is not installed; run loom-doom wad fetch %s", value, value)
+	return "", fmt.Errorf("IWAD %q is not installed; %s", value, IWADInstallHint(entry))
+}
+
+// IWADInstallHint describes how to obtain a missing known IWAD.
+func IWADInstallHint(entry spec.IWADSpec) string {
+	if entry.URL != "" {
+		return "run loom-doom wad fetch " + entry.Name
+	}
+	return "install your distribution's Freedoom package"
 }
 
 // DefaultIWAD returns the first installed known IWAD in spec order.

@@ -169,7 +169,7 @@ func execute(args []string, out io.Writer) error {
 		for _, entry := range loaded.IWADs {
 			path, ok := locations[entry.Name]
 			if !ok {
-				path = "not installed (loom-doom wad fetch " + entry.Name + ")"
+				path = "not installed (" + doom.IWADInstallHint(entry) + ")"
 			}
 			if _, err := fmt.Fprintf(out, "%s\t%s\t%s\n", entry.Name, entry.File, path); err != nil {
 				return err

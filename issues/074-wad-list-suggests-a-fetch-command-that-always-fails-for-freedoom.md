@@ -1,6 +1,6 @@
 # 074 — wad list suggests a fetch command that always fails for Freedoom
 
-**Status**: Open
+**Status**: Closed — wad fetch hint shown only for IWAD entries with a URL; others advise installing the distro's Freedoom package
 **Priority**: P3 (Low)
 **Severity**: Minor
 **Category**: Bug

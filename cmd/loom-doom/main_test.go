@@ -379,3 +379,24 @@ func TestEngineAndRootIWADResolution(t *testing.T) {
 		}
 	})
 }
+
+func TestWadListInstallHints(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("DOOMWADDIR", "")
+	var out bytes.Buffer
+	if err := execute([]string{"wad", "list"}, &out); err != nil {
+		t.Fatalf("wad list: %v", err)
+	}
+	for _, line := range strings.Split(strings.TrimSpace(out.String()), "\n") {
+		switch {
+		case strings.HasPrefix(line, "doom1\t"):
+			if !strings.Contains(line, "loom-doom wad fetch doom1") {
+				t.Errorf("doom1 line = %q, want wad fetch hint", line)
+			}
+		case strings.HasPrefix(line, "freedoom1\t"), strings.HasPrefix(line, "freedoom2\t"):
+			if !strings.Contains(line, "Freedoom package") || strings.Contains(line, "wad fetch") {
+				t.Errorf("freedoom line = %q, want Freedoom package hint without wad fetch", line)
+			}
+		}
+	}
+}

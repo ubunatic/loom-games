@@ -5,9 +5,11 @@
 #include <fcntl.h>
 #include <link.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdatomic.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -369,21 +371,103 @@ static void cleanup(void) {
     pthread_mutex_unlock(&capture_lock);
 }
 
+static int parent_watcher_started;
+static int parent_watcher_fd = -1;
+
+static int open_frame_shm(void) {
+    const char *path = getenv("LOOM_DOOM_FRAME_SHM");
+    if (!path || !*path) {
+        int fd = shm_open(SHM_NAME, O_CREAT | O_RDWR, 0600);
+        if (fd >= 0 && fd < 3) {
+            int safe = fcntl(fd, F_DUPFD_CLOEXEC, 3);
+            close(fd);
+            fd = safe;
+        }
+        return fd;
+    }
+    size_t len = strlen(path);
+    if (len == 0 || len >= 4096 || path[0] != '/' ||
+        strstr(path, "/../") != NULL ||
+        (len >= 3 && strcmp(path + len - 3, "/..") == 0)) {
+        fprintf(stderr, "loomdoom_shim: invalid LOOM_DOOM_FRAME_SHM path\n");
+        return -1;
+    }
+    int fd = open(path, O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0600);
+    if (fd < 0) {
+        fprintf(stderr, "loomdoom_shim: open LOOM_DOOM_FRAME_SHM failed: %s\n", strerror(errno));
+        return -1;
+    }
+    if (fd < 3) {
+        /* A closed stdio descriptor would make the lowest free fd our
+           framebuffer, so engine log output would overwrite the header. */
+        int safe = fcntl(fd, F_DUPFD_CLOEXEC, 3);
+        close(fd);
+        fd = safe;
+        if (fd < 0) return -1;
+    }
+    struct stat st;
+    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+        fprintf(stderr, "loomdoom_shim: LOOM_DOOM_FRAME_SHM is not a regular file\n");
+        close(fd);
+        return -1;
+    }
+    return fd;
+}
+
+static void *parent_watcher_main(void *arg) {
+    (void)arg;
+    unsigned char buf;
+    for (;;) {
+        ssize_t n = read(parent_watcher_fd, &buf, 1);
+        if (n < 0 && errno == EINTR) continue;
+        break;
+    }
+    kill(getpid(), SIGTERM);
+    struct timespec ts = {0, 200000000L};
+    nanosleep(&ts, NULL);
+    _exit(0);
+    return NULL;
+}
+
+static void start_parent_watcher(void) {
+    if (parent_watcher_started) return;
+    parent_watcher_started = 1;
+    const char *env = getenv("LOOM_DOOM_PARENT_FD");
+    if (!env || !*env) return;
+    char *end = NULL;
+    errno = 0;
+    long raw = strtol(env, &end, 10);
+    if (errno != 0 || end == env || *end != '\0' || raw < 3 || raw > 1048576) {
+        return;
+    }
+    int dupfd = fcntl((int)raw, F_DUPFD_CLOEXEC, 3);
+    close((int)raw);
+    if (dupfd < 0) return;
+    parent_watcher_fd = dupfd;
+    pthread_t th;
+    pthread_attr_t attr;
+    if (pthread_attr_init(&attr) == 0) {
+        pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+        if (pthread_create(&th, &attr, parent_watcher_main, NULL) != 0) {
+            close(parent_watcher_fd);
+            parent_watcher_fd = -1;
+        }
+        pthread_attr_destroy(&attr);
+    } else {
+        close(parent_watcher_fd);
+        parent_watcher_fd = -1;
+    }
+}
+
 static void find_doom_symbols(void);
 
 static void initialize(void) {
     pthread_mutex_lock(&capture_lock);
     if (!initialized) {
         initialized = 1;
+        start_parent_watcher();
         find_doom_symbols();
-        shm_fd = shm_open(SHM_NAME, O_CREAT | O_RDWR, 0600);
-        if (shm_fd >= 0 && shm_fd < 3) {
-            /* A closed stdio descriptor would make the lowest free fd our
-               framebuffer, so engine log output would overwrite the header. */
-            int safe = fcntl(shm_fd, F_DUPFD_CLOEXEC, 3);
-            close(shm_fd);
-            shm_fd = safe;
-        }
+        shm_fd = open_frame_shm();
         if (shm_fd >= 0 && ftruncate(shm_fd, SHM_BYTES) == 0) {
             shm_map = mmap(NULL, SHM_BYTES, PROT_READ | PROT_WRITE, MAP_SHARED, shm_fd, 0);
             if (shm_map != MAP_FAILED) {

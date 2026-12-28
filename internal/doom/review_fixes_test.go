@@ -570,3 +570,27 @@ int shm_open(const char *name, int oflag, unsigned int mode) {
 		t.Fatalf("expected clear too-long error for %s, got:\n%s", FrameSHMEnv, text)
 	}
 }
+
+func TestInvalidateSHMSequenceRejectsFIFO(t *testing.T) {
+	fifo := filepath.Join(t.TempDir(), "loom_doom_fifo")
+	if err := syscall.Mkfifo(fifo, 0600); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		done <- invalidateSHMSequence(fifo)
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("invalidateSHMSequence succeeded on a FIFO, want error")
+		}
+	case <-time.After(500 * time.Millisecond):
+		// Unblock the open(O_WRONLY) goroutine before failing.
+		if fd, err := syscall.Open(fifo, syscall.O_RDONLY|syscall.O_NONBLOCK, 0); err == nil {
+			_ = syscall.Close(fd)
+		}
+		<-done
+		t.Fatal("invalidateSHMSequence blocked on a FIFO without O_NONBLOCK")
+	}
+}

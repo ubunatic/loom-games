@@ -352,7 +352,7 @@ func cleanupStaleFrameBuffers(dir string, minAge time.Duration) {
 // the first frame of a new session, and wipes any corrupt header bytes left in
 // the file. Call before starting the current producer.
 func invalidateSHMSequence(path string) error {
-	fd, err := syscall.Open(path, syscall.O_WRONLY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+	fd, err := syscall.Open(path, syscall.O_WRONLY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC|syscall.O_NONBLOCK, 0)
 	if errors.Is(err, syscall.ENOENT) {
 		return nil
 	}

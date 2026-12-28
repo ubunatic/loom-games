@@ -2,8 +2,10 @@ package doom
 
 import (
 	"context"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -103,4 +105,23 @@ func TestSessionCancelWithStalledTerminalStopsEngineAndFreesLock(t *testing.T) {
 		t.Fatalf("goom lock not released: %v", err)
 	}
 	_ = lock.Close()
+}
+
+func TestRunExitWritesReachSlowLink(t *testing.T) {
+	r, w := stalledPipe(t)
+	received := make(chan string, 1)
+	go func() {
+		time.Sleep(700 * time.Millisecond) // a slow link catching up
+		data, _ := io.ReadAll(r)
+		received <- string(data)
+	}()
+	stop := make(chan struct{})
+	close(stop)
+	if err := (Renderer{Out: w, InputMode: "terminal"}).Run(stop, nil, 30); err != nil {
+		t.Fatalf("Run on a slow link: %v", err)
+	}
+	_ = w.Close()
+	if got := <-received; !strings.HasSuffix(got, mouseTracking(false)) {
+		t.Fatal("slow link did not receive the exit sequence")
+	}
 }

@@ -326,7 +326,7 @@ func TestRendererRunExitWriteBounded(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "timed out") {
 			t.Fatalf("Renderer.Run exit err = %v, want timeout", err)
 		}
-	case <-time.After(750 * time.Millisecond):
+	case <-time.After(2 * time.Second):
 		// Unblock the writer so the goroutine exits before the test finishes.
 		_ = r.Close()
 		t.Fatal("Renderer.Run blocked on exit write to full pipe")

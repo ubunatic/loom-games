@@ -176,7 +176,12 @@ func RunSession(ctx context.Context, runner Runner, renderer Renderer, fps int) 
 	return errors.Join(err, childErr)
 }
 
-const terminalExitWriteTimeout = 250 * time.Millisecond
+// terminalExitWriteTimeout bounds the wait for the terminal reset writes. It is
+// long enough for a slow but live link to drain the frame queued before them,
+// so mouse tracking does not stay on and the cursor hidden, and short enough
+// that a canceled session on a dead link still exits within 2 seconds (all
+// exit writes share this one wait).
+const terminalExitWriteTimeout = 1500 * time.Millisecond
 
 // writeTerminalBounded writes terminal mode reset sequences with a timeout so
 // a dead SSH connection or hung PTY cannot block session cleanup.

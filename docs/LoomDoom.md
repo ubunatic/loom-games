@@ -178,12 +178,57 @@ Terminal mode requests focus reports while it owns the keyboard. While mouse mot
 released, it keeps button-only SGR tracking active; an eligible click grabs motion tracking
 and its initiating press is consumed. Losing focus, or using `Ctrl+G` / `Esc`, releases held
 keys and mouse buttons; focus return does not recapture automatically. The terminal input
-protocol reports cell positions and button events, but provides no pointer confinement,
+protocol reports pointer positions and button events, but provides no pointer confinement,
 visibility control, or reliable pointer-leave event. Terminal mode pushes the documented OSC 22
 `default` pointer shape during a grab and pops it on release where supported; this requests the
 normal pointer shape but does not hide the pointer. The documented shape list has no hidden value.
 Hiding the desktop pointer and releasing on leave therefore require terminal-specific support and
 live validation; terminal mode does not claim either behavior.
+
+### Playing over SSH
+
+Capture mode opens its SDL window on the machine that runs the game, so over SSH it cannot see the
+player's mouse, although keys still arrive through the terminal.
+
+* **Default mode.** Without `--mode`, goom uses terminal mode when `SSH_CONNECTION` or `SSH_TTY` is
+  set. An explicit `--mode` always wins; local runs and `--engine chocolate` are unchanged. With
+  `--mode capture` over SSH, a status row says to restart with `--mode terminal`.
+* **tmux and screen.** Only the game process's environment is read. It describes how that shell was
+  started, not which client is attached now: in tmux started locally and attached over SSH, expect
+  capture mode, so pass `--mode terminal`. The reverse case may pick terminal mode for a local
+  player. Neither case was tried.
+* **Grab.** `m` or a click grabs; `m` or `Ctrl+G` toggles; `Esc` and focus loss release. The status
+  row shows the hint.
+* **Finer motion.** Terminal mode asks whether the terminal knows SGR-Pixels mouse reports (DECRQM
+  `CSI ? 1016 $ p`). Only a reply `CSI ? 1016 ; Ps $ y` with `Ps` 1 (set) or 2 (reset) enables
+  them; startup does not wait. The cell pixel size comes from the terminal size ioctl, which SSH
+  fills from the client's `pty-req` and `window-change` messages. Without a reply or a pixel size,
+  motion stays in cells. Motion is divided by the cell size, keeping fractions, so crossing the
+  window turns about as far as in cell mode. The mode is reset on release and on exit.
+* **Edge turning.** While grabbed, moving the pointer into the two outermost columns on the left or
+  right keeps turning that way until it moves back, the grab ends, focus is lost or the window is
+  resized. A pointer already resting there does nothing until it moves outwards. Terminals stop
+  reporting once the pointer leaves the window, so turning continues after it leaves through a side:
+  move back in or press `m`. Set `controls.mouse.edge_turn` (`enabled`, `columns`, `rate` in mouse
+  units per second) in `spec/doom.yaml` and rebuild.
+* **Limits.** The remote side cannot lock, re-center or hide the player's pointer.
+* **Possible helper (not built).** A small program on the player's own computer could lock and hide
+  the pointer there and send relative motion, buttons and key-up events to the remote game, for
+  example over a forwarded Unix socket (`ssh -R`) feeding the input ring. It would need a
+  versioned protocol, access control on the socket, and release of held input on disconnect.
+
+Sources: [xterm control sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html)
+(DECRQM, DECRPM reply values, SGR-Pixels 1016);
+[foot-ctlseqs(7)](https://codeberg.org/dnkl/foot/src/branch/master/doc/foot-ctlseqs.7.scd) and
+foot's [csi.c](https://codeberg.org/dnkl/foot/src/branch/master/csi.c) (1016 set, reset and query);
+[kitty protocol extensions](https://sw.kovidgoyal.net/kitty/misc-protocol/) (leave events) and
+kitty's [screen.c](https://github.com/kovidgoyal/kitty/blob/master/kitty/screen.c) and
+[mouse.c](https://github.com/kovidgoyal/kitty/blob/master/kitty/mouse.c) (1016 query and
+reports); [RFC 4254](https://www.rfc-editor.org/rfc/rfc4254.txt) §6.2 and §6.7 (pixel sizes).
+
+In foot and kitty, 1016 replaces the 1006 report format rather than adding to it, so it is
+enabled after 1006, and 1006 is restored after disabling it. Kitty's pointer-leave report (button
+bit 256) is ignored. None of this was checked in a live terminal or through tmux.
 
 ---
 

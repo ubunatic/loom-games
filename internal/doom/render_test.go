@@ -1796,3 +1796,29 @@ func TestUnsupportedTerminalNoticeOverSSH(t *testing.T) {
 		t.Fatal("notice shown without an SSH session")
 	}
 }
+
+func TestStatusLineHintOnlyWhenItFits(t *testing.T) {
+	frame := Frame{Width: 320, Height: 200, Pixels: make([]byte, 320*200*4)}
+	hint := doomSpec.HUD.InfoBar.SSHWaypipeHint
+	released := doomSpec.HUD.InfoBar.MouseReleasedHint
+	full := released + " | " + hint
+	rows := func(s renderState, cols int) string {
+		t.Helper()
+		out := s.frameRows(frame, cols, 30, 35, time.Unix(100, 0))
+		if len(out) != 30 {
+			t.Fatalf("%d rows at %d columns", len(out), cols)
+		}
+		return stripColor(strings.Join(out, "\n"))
+	}
+	s := renderState{mode: RenderHalf, terminalMouse: true, hint: hint}
+	if got := rows(s, len(full)); !strings.Contains(got, full) {
+		t.Fatalf("no hint with room: %q", got)
+	}
+	if got := rows(s, len(full)-1); strings.Contains(got, "waypipe") || !strings.Contains(got, released) {
+		t.Fatalf("hint clipped or grab hint lost: %q", got)
+	}
+	s.terminalMouse = false
+	if got := rows(s, 200); strings.Contains(got, "waypipe") {
+		t.Fatalf("hint outside terminal mouse mode: %q", got)
+	}
+}

@@ -122,7 +122,9 @@ type Renderer struct {
 	// helper cannot start, and is shown as the notice.
 	CaptureFallback string
 	// SSH marks a session started from an SSH login.
-	SSH      bool
+	SSH bool
+	// Hint is added to the terminal-mode status line when there is room.
+	Hint     string
 	keyboard *keyboardCheck
 	pixel    *pixelMouse
 	keys     <-chan int
@@ -430,7 +432,7 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 		_, err := io.WriteString(r.Out, mouseTracking(false)+pointerShape.cleanup(r.InputMode))
 		result = errors.Join(result, err)
 	}()
-	state := renderState{mode: r.Mode, color: r.Color, scale: r.Scale, clearMode: r.ClearMode, debug: r.Debug, info: r.Debug, capture: r.Capture, input: r.input, notice: r.Notice, keyboard: r.keyboard, terminalMouse: r.InputMode == "terminal" && r.input != nil, started: time.Now(), updateMode: RowUpdateFullIncremental, incremental: true, pipeline: [3]float64{-1, -1, -1}}
+	state := renderState{mode: r.Mode, color: r.Color, scale: r.Scale, clearMode: r.ClearMode, debug: r.Debug, info: r.Debug, capture: r.Capture, input: r.input, notice: r.Notice, hint: r.Hint, keyboard: r.keyboard, terminalMouse: r.InputMode == "terminal" && r.input != nil, started: time.Now(), updateMode: RowUpdateFullIncremental, incremental: true, pipeline: [3]float64{-1, -1, -1}}
 	if state.mode == "" {
 		state.mode = defaultRenderMode()
 	}
@@ -549,6 +551,7 @@ type renderState struct {
 	mouse                 bool
 	capture               *CaptureDiagnostics
 	notice                string
+	hint                  string
 	terminalMouse         bool
 	keyboard              *keyboardCheck
 	warning               string
@@ -868,7 +871,7 @@ func (s renderState) frameRows(frame Frame, cols, height, target int, now time.T
 		}
 	}
 	// Shown whenever values are readable, so the image never jumps.
-	if status := s.statusLine(); status != "" && height > 2 && cols > 0 {
+	if status := s.statusLine(cols); status != "" && height > 2 && cols > 0 {
 		lines = append([]string{status}, lines...)
 	}
 	for _, notice := range []string{s.notice, s.warning} {
@@ -892,8 +895,9 @@ func (s renderState) frameRows(frame Frame, cols, height, target int, now time.T
 }
 
 // statusLine is the always-visible game row. Terminal mode keeps it in every
-// grab state and puts the grab hint first, so clipping cannot hide it.
-func (s renderState) statusLine() string {
+// grab state and puts the grab hint first, so clipping cannot hide it. The
+// extra hint is added only if the whole line then fits in cols.
+func (s renderState) statusLine(cols int) string {
 	var parts []string
 	if s.terminalMouse && !s.mouse {
 		parts = append(parts, doomSpec.HUD.InfoBar.MouseReleasedHint)
@@ -902,9 +906,13 @@ func (s renderState) statusLine() string {
 		parts = append(parts, s.stats.line())
 	}
 	if len(parts) == 0 && s.terminalMouse {
-		return doomSpec.HUD.InfoBar.MouseGrabbedHint
+		parts = append(parts, doomSpec.HUD.InfoBar.MouseGrabbedHint)
 	}
-	return strings.Join(parts, " | ")
+	line := strings.Join(parts, " | ")
+	if s.terminalMouse && s.hint != "" && loom.StringWidth(line+" | "+s.hint) <= cols {
+		line += " | " + s.hint
+	}
+	return line
 }
 
 func (s renderState) hudLines(frame Frame, cols, target, rows int) []string {

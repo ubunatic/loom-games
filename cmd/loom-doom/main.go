@@ -242,6 +242,9 @@ func forwardedDisplay() bool { return waypipeDisplay.MatchString(os.Getenv("WAYL
 // applySSH tells the renderer what an SSH session changes.
 func applySSH(renderer *doom.Renderer, info spec.HUDInfoBarSpec, mode string, modeSet, ssh, forwarded bool) {
 	renderer.SSH = ssh
+	if ssh && !forwarded && mode == "terminal" {
+		renderer.Hint = info.SSHWaypipeHint
+	}
 	if !ssh || mode != "capture" {
 		return
 	}

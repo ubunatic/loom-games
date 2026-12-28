@@ -24,6 +24,7 @@ hud:
     view_label: "view"
     mouse_label: "mouse"
     grab_label: "grab"
+    ssh_waypipe_hint: "waypipe ssh locks the mouse"
     mouse_released_hint: "m or click: grab mouse"
     mouse_grabbed_hint: "mouse grabbed: m releases"
     ssh_capture_notice: "SSH: capture cannot see your mouse; use waypipe ssh or --mode terminal"

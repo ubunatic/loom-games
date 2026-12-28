@@ -327,19 +327,21 @@ func TestApplySSH(t *testing.T) {
 	for _, tc := range []struct {
 		mode                    string
 		modeSet, ssh, forwarded bool
-		notice, fallback        string
+		notice, fallback, hint  string
 	}{
-		{"capture", false, false, false, "", ""},
-		{"capture", true, false, true, "", ""},
-		{"capture", true, true, false, info.SSHCaptureNotice, ""},
-		{"capture", true, true, true, "", ""},
-		{"capture", false, true, true, "", info.SSHCaptureFallbackNotice},
-		{"terminal", false, true, false, "", ""},
+		{"capture", false, false, false, "", "", ""},
+		{"capture", true, false, true, "", "", ""},
+		{"capture", true, true, false, info.SSHCaptureNotice, "", ""},
+		{"capture", true, true, true, "", "", ""},
+		{"capture", false, true, true, "", info.SSHCaptureFallbackNotice, ""},
+		{"terminal", false, true, false, "", "", info.SSHWaypipeHint},
+		{"terminal", true, true, true, "", "", ""},
+		{"terminal", true, false, false, "", "", ""},
 	} {
 		var r doom.Renderer
 		applySSH(&r, info, tc.mode, tc.modeSet, tc.ssh, tc.forwarded)
-		if r.SSH != tc.ssh || r.Notice != tc.notice || r.CaptureFallback != tc.fallback {
-			t.Errorf("applySSH(%+v) = notice %q, fallback %q", tc, r.Notice, r.CaptureFallback)
+		if r.SSH != tc.ssh || r.Notice != tc.notice || r.CaptureFallback != tc.fallback || r.Hint != tc.hint {
+			t.Errorf("applySSH(%+v) = notice %q, fallback %q, hint %q", tc, r.Notice, r.CaptureFallback, r.Hint)
 		}
 	}
 }

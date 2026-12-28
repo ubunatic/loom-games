@@ -117,10 +117,12 @@ type HUDInfoBarSpec struct {
 	SSHCaptureFallbackNotice string `yaml:"ssh_capture_fallback_notice"`
 	// SSHUnsupportedNotice is shown without the Kitty keyboard protocol.
 	SSHUnsupportedNotice string `yaml:"ssh_unsupported_notice"`
-	MouseReleasedHint    string `yaml:"mouse_released_hint"`
-	MouseGrabbedHint     string `yaml:"mouse_grabbed_hint"`
-	InfoLabel            string `yaml:"info_label"`
-	ColorLabel           string `yaml:"color_label"`
+	// SSHWaypipeHint is added to the terminal-mode status line if it fits.
+	SSHWaypipeHint    string `yaml:"ssh_waypipe_hint"`
+	MouseReleasedHint string `yaml:"mouse_released_hint"`
+	MouseGrabbedHint  string `yaml:"mouse_grabbed_hint"`
+	InfoLabel         string `yaml:"info_label"`
+	ColorLabel        string `yaml:"color_label"`
 }
 
 // IWADSpec describes an installable or system-provided Doom IWAD.

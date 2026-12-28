@@ -60,11 +60,8 @@ func readKeys(ctx context.Context, fd int, keys chan<- int, cancel context.Cance
 		translator = options[0]
 	}
 	if translator != nil {
-		if translator.cols <= 0 && term.IsTerminal(fd) {
-			if w, h, err := term.GetSize(fd); err == nil && w > 0 {
-				translator.cols = w
-				translator.rows = h
-			}
+		if term.IsTerminal(fd) {
+			translator.resize(terminalSize(fd))
 		}
 		translator.shortcut = func(key int) error {
 			if keyHasBinding("quit", key) {
@@ -85,8 +82,13 @@ func readKeys(ctx context.Context, fd int, keys chan<- int, cancel context.Cance
 	poll := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}
 	var buf [1]byte
 	var sequence []byte
-	var sequenceAt time.Time
+	var sequenceAt, sizedAt time.Time
+	watchSize := translator != nil && term.IsTerminal(fd)
 	for ctx.Err() == nil {
+		if watchSize && time.Since(sizedAt) >= 100*time.Millisecond {
+			sizedAt = time.Now()
+			translator.resize(terminalSize(fd))
+		}
 		if translator != nil {
 			if err := translator.expire(time.Now()); err != nil {
 				return err
@@ -237,6 +239,14 @@ func readKeys(ctx context.Context, fd int, keys chan<- int, cancel context.Cance
 	return nil
 }
 
+func terminalSize(fd int) winSize {
+	ws, err := unix.IoctlGetWinsize(fd, unix.TIOCGWINSZ)
+	if err != nil {
+		return winSize{}
+	}
+	return winSize{cols: int(ws.Col), rows: int(ws.Row), width: int(ws.Xpixel), height: int(ws.Ypixel)}
+}
+
 // sdlEvent is SDL2's 56-byte event union, serialized explicitly to avoid Go/C
 // struct padding differences. SDL's scancode values are part of its stable ABI.
 type sdlEvent [inputEventSize]byte
@@ -342,6 +352,12 @@ type inputTranslator struct {
 	kittyReports  bool
 	cols, rows    int
 	mouseScale    int
+	pixel         *pixelMouse
+	probed        bool
+	pixels        bool // reports currently carry pixel coordinates
+	size          winSize
+	cellW, cellH  float64
+	remX, remY    float64
 }
 
 func (p *inputTranslator) sensitivity() int {
@@ -465,7 +481,8 @@ func (p *inputTranslator) expire(now time.Time) error {
 func (p *inputTranslator) toggleMouse() error {
 	p.mouse = !p.mouse
 	p.clickToGrab = !p.mouse
-	p.position = false
+	p.pixels = false
+	p.forgetPointer()
 	if !p.mouse {
 		for _, button := range []int{1, 3} {
 			if p.buttons&(1<<uint(button-1)) != 0 {
@@ -511,6 +528,10 @@ func (p *inputTranslator) sequence(seq string, now time.Time) error {
 	}
 	if seq == "\x1b[O" {
 		return p.releaseInput()
+	}
+	if strings.HasPrefix(seq, "\x1b[?") && strings.HasSuffix(seq, "$y") {
+		p.modeReport(seq)
+		return nil
 	}
 	if strings.HasPrefix(seq, "\x1b[?") && strings.HasSuffix(seq, "u") {
 		// A Kitty query response has exactly one decimal flag field. Accept
@@ -581,23 +602,29 @@ func (p *inputTranslator) sequence(seq string, now time.Time) error {
 		if err != nil {
 			return nil
 		}
+		// Kitty marks "pointer left the window" with bit 8 in pixel mode; its
+		// coordinates must be ignored.
+		if b&256 != 0 {
+			return nil
+		}
+		// Pixel coordinates can reach zero or below while dragging outside.
+		low := 1
+		if p.pixels {
+			low = -32768
+		}
 		x, err := strconv.Atoi(parts[1])
-		if err != nil || x < 1 || x > 32767 {
+		if err != nil || x < low || x > 32767 {
 			return nil
 		}
 		y, err := strconv.Atoi(parts[2])
-		if err != nil || y < 1 || y > 32767 {
+		if err != nil || y < low || y > 32767 {
 			return nil
 		}
 		if p.position && (x != p.x || y != p.y) {
-			scale := p.sensitivity()
-			e := sdlEvent{}
-			e.put(0, 0x400)
-			e.put(16, int(p.buttons))
-			e.put(28, (x-p.x)*scale)
-			e.put(32, (y-p.y)*scale)
-			if err := p.emit(e); err != nil {
-				return err
+			if dx, dy := p.pointerDelta(x, y); dx != 0 || dy != 0 {
+				if err := p.motion(dx, dy); err != nil {
+					return err
+				}
 			}
 		}
 		p.x, p.y, p.position = x, y, true
@@ -701,6 +728,20 @@ func (p *inputTranslator) sequence(seq string, now time.Time) error {
 	return nil
 }
 
+// motion queues one relative mouse event. A full queue drops the motion:
+// pixel reports arrive faster than the game may drain them.
+func (p *inputTranslator) motion(dx, dy int) error {
+	e := sdlEvent{}
+	e.put(0, 0x400)
+	e.put(16, int(p.buttons))
+	e.put(28, dx)
+	e.put(32, dy)
+	if err := p.emit(e); err != nil && !errors.Is(err, errInputQueueFull) {
+		return err
+	}
+	return nil
+}
+
 // releaseInput pairs every terminal-mode press with a release when focus or
 // the explicit grab-release binding ends input capture.
 func (p *inputTranslator) releaseInput() error {
@@ -725,7 +766,7 @@ func (p *inputTranslator) releaseInput() error {
 		}
 	}
 	p.buttons = 0
-	p.position = false
+	p.forgetPointer()
 	if p.mode == "terminal" && p.mouse && p.shortcut != nil {
 		bindings := doomSpec.Controls.Actions["mouse_toggle"]
 		if len(bindings) > 0 {

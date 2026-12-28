@@ -86,12 +86,14 @@ func createInputQueue(path string) (*inputQueue, error) {
 	return &inputQueue{f, m}, nil
 }
 
+var errInputQueueFull = errors.New("Doom input queue full")
+
 func (q *inputQueue) push(event sdlEvent) error {
 	head := (*uint32)(unsafe.Pointer(&q.mapped[0]))
 	tail := (*uint32)(unsafe.Pointer(&q.mapped[4]))
 	h := atomic.LoadUint32(head)
 	if h-atomic.LoadUint32(tail) >= inputCapacity {
-		return fmt.Errorf("Doom input queue full")
+		return errInputQueueFull
 	}
 	offset := 64 + int(h%inputCapacity)*inputEventSize
 	copy(q.mapped[offset:offset+inputEventSize], event[:])

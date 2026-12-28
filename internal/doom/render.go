@@ -118,6 +118,7 @@ type Renderer struct {
 	Capture   *CaptureDiagnostics
 	// Notice is a short line kept on its own status row while the game runs.
 	Notice string
+	pixel  *pixelMouse
 	keys   <-chan int
 	input  *inputQueue
 }
@@ -450,10 +451,21 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 	period := time.Second / time.Duration(fps)
 	ticker := time.NewTicker(period)
 	defer ticker.Stop()
+	var pixelChanged chan struct{}
+	if r.pixel != nil {
+		pixelChanged = r.pixel.changed
+	}
 	for {
 		select {
 		case <-ctxDone:
 			return nil
+		case <-pixelChanged:
+			// The reply came after the grab: upgrade it now.
+			if state.mouse {
+				if _, err := io.WriteString(r.Out, r.mouseTracking(true)); err != nil {
+					return err
+				}
+			}
 		case key, ok := <-r.keys:
 			if !ok {
 				r.keys = nil
@@ -758,11 +770,15 @@ func mouseTracking(enabled bool) string {
 	if enabled {
 		return "\x1b[?1000h\x1b[?1003h\x1b[?1006h\x1b[?1004h"
 	}
-	return "\x1b[?1000l\x1b[?1003l\x1b[?1006l\x1b[?1004l"
+	return pixelDisable + "\x1b[?1000l\x1b[?1003l\x1b[?1006l\x1b[?1004l"
 }
 
 func (r Renderer) mouseTracking(enabled bool) string {
 	if r.InputMode == "terminal" {
+		if enabled && r.pixel != nil && r.pixel.supported.Load() {
+			// The query's reply marks where pixel reports begin.
+			return terminalMouseTracking(true) + pixelEnable + pixelQuery
+		}
 		return terminalMouseTracking(enabled)
 	}
 	return mouseTracking(enabled)
@@ -772,7 +788,8 @@ func terminalMouseTracking(enabled bool) string {
 	if enabled {
 		return mouseTracking(true)
 	}
-	return "\x1b[?1003l\x1b[?1000h\x1b[?1006h\x1b[?1004h"
+	// 1016 goes off first: it shares the format selection with 1006.
+	return "\x1b[?1003l\x1b[?1000h" + pixelDisable + "\x1b[?1006h\x1b[?1004h"
 }
 
 func (s renderState) viewport(width, height, cols, rows int) viewport {

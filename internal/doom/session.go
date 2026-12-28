@@ -77,6 +77,10 @@ func RunSession(ctx context.Context, runner Runner, renderer Renderer, fps int) 
 			}
 		}
 		translator = &inputTranslator{mode: mode, emit: queue.push, cols: cols, rows: rows, clickToGrab: mode == "terminal"}
+		if mode == "terminal" {
+			translator.pixel = newPixelMouse()
+			renderer.pixel = translator.pixel
+		}
 		if captureDiagnostics != nil {
 			translator.captureRegrab = captureDiagnostics.regrabEnabled
 		}
@@ -94,7 +98,9 @@ func RunSession(ctx context.Context, runner Runner, renderer Renderer, fps int) 
 		}
 		// Request disambiguation and press/repeat/release reports. Terminals
 		// without Kitty support ignore this and use bounded legacy presses.
-		if _, err := out.WriteString("\x1b[>11u\x1b[?u\x1b[?1004h"); err != nil {
+		// The 1016 query is answered through the input reader; nothing waits
+		// for it, and without an answer the mouse stays on cell reports.
+		if _, err := out.WriteString("\x1b[>11u\x1b[?u\x1b[?1004h" + pixelQuery); err != nil {
 			return err
 		}
 		defer func() { _, err := out.WriteString("\x1b[?1004l\x1b[<u"); result = errors.Join(result, err) }()

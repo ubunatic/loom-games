@@ -300,15 +300,75 @@ func testIWADDir(t *testing.T, name string) string {
 }
 
 func TestEngineAndRootIWADResolution(t *testing.T) {
+	origSystem := doom.SystemIWADDirs
+	doom.SystemIWADDirs = nil
+	t.Cleanup(func() { doom.SystemIWADDirs = origSystem })
 	t.Run("missing IWAD names setup", func(t *testing.T) {
+		t.Chdir(t.TempDir())
 		t.Setenv("HOME", t.TempDir())
 		t.Setenv("DOOMWADDIR", "")
-		for _, args := range [][]string{{"--engine=goom", "--mode=terminal"}, {"engine", "-nosound"}} {
-			var out bytes.Buffer
-			err := execute(args, &out)
-			if err == nil || !strings.Contains(err.Error(), "loom-doom setup") {
-				t.Errorf("execute(%v) = %v, want loom-doom setup error", args, err)
-			}
+		var out bytes.Buffer
+		err := execute([]string{"engine", "-nosound"}, &out)
+		if err == nil || !strings.Contains(err.Error(), "loom-doom setup") {
+			t.Errorf("execute(engine -nosound) = %v, want loom-doom setup error", err)
+		}
+	})
+	t.Run("engine -h works without IWAD", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		t.Setenv("HOME", t.TempDir())
+		t.Setenv("DOOMWADDIR", "")
+		var out bytes.Buffer
+		if err := execute([]string{"engine", "-h"}, &out); err != nil {
+			t.Fatalf("execute(engine -h) = %v, want nil", err)
+		}
+	})
+	t.Run("doom2 beats doom1 and setup keeps it", func(t *testing.T) {
+		t.Setenv("HOME", t.TempDir())
+		dir := testIWADDir(t, "doom1.wad")
+		want := filepath.Join(dir, "doom2.wad")
+		if err := os.WriteFile(want, []byte("not-a-wad"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("DOOMWADDIR", dir)
+		var setupOut bytes.Buffer
+		if err := execute([]string{"setup", "--dry-run", "--no-packages", "--no-shell"}, &setupOut); err != nil {
+			t.Fatalf("setup --dry-run: %v", err)
+		}
+		if !strings.Contains(setupOut.String(), "wad: found doom2 at "+want) || strings.Contains(setupOut.String(), "downloading") {
+			t.Fatalf("setup output = %q, want doom2 found without download", setupOut.String())
+		}
+		var out bytes.Buffer
+		err := execute([]string{"engine", "-nosound"}, &out)
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("execute(engine -nosound) = %v, want doom2.wad", err)
+		}
+	})
+	t.Run("uppercase DOOM.WAD found", func(t *testing.T) {
+		t.Setenv("HOME", t.TempDir())
+		dir := testIWADDir(t, "DOOM.WAD")
+		want := filepath.Join(dir, "DOOM.WAD")
+		t.Setenv("DOOMWADDIR", dir)
+		var out bytes.Buffer
+		err := execute([]string{"engine", "-nosound"}, &out)
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("execute(engine -nosound) = %v, want DOOM.WAD", err)
+		}
+	})
+	t.Run("cwd WAD still found by goom", func(t *testing.T) {
+		cwd := t.TempDir()
+		t.Chdir(cwd)
+		t.Setenv("HOME", t.TempDir())
+		t.Setenv("DOOMWADDIR", "")
+		if err := os.WriteFile(filepath.Join(cwd, "doom1.wad"), []byte("not-a-wad"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		err := execute([]string{"engine", "-nosound"}, &out)
+		if err == nil || strings.Contains(err.Error(), "no IWAD found") || strings.Contains(err.Error(), "loom-doom setup") {
+			t.Fatalf("execute(engine -nosound) = %v, want goom to pick up cwd doom1.wad", err)
+		}
+		if !strings.Contains(err.Error(), "doom1.wad") {
+			t.Fatalf("execute(engine -nosound) = %v, want error referencing doom1.wad", err)
 		}
 	})
 	t.Run("DOOMWADDIR doom1 reaches engine", func(t *testing.T) {

@@ -239,9 +239,15 @@ startup failure remains visible in the bar so the rest of the session can be ins
 
 ### IWAD files (047)
 Known IWADs live in `spec/doom.yaml` (`iwads`: name, file, SHA-1, size, URL, gzip). `--wad <name>` searches
-`$DOOMWADDIR`, `~/.local/share/games/doom`, `/usr/share/games/doom`, `/usr/share/doom` and always passes `-iwad`
-explicitly, so Chocolate Doom's own IWAD search order never decides which game starts. A value containing `/` or
-ending in `.wad` is a path.
+`$DOOMWADDIR`, `~/.local/share/games/doom`, `/usr/share/games/doom`, `/usr/share/doom` and passes `-iwad`
+explicitly. A value containing `/` or ending in `.wad` is a path.
+
+Without `--wad` (or `-iwad` on the `engine` subcommand), `loom-doom` searches those same directories for
+`doom2.wad`, `doom.wad`, `doom1.wad` (lower case then upper case, matching goom), then `freedoom1.wad` and
+`freedoom2.wad`, and passes the first hit via `-iwad`. If none is found there, the engine starts without
+`-iwad` so its own search (`data`, current directory, Chocolate Doom's own paths) still works; when `goom`
+finds none either, it fails with a message naming `loom-doom setup`. Chocolate Doom prints its own error.
+`wad list` shows only the known entries from `spec/doom.yaml`.
 
 Pitfalls:
 - wad-archive.com "download" links return an HTML ad page, not the file. The real file is the archive.org mirror

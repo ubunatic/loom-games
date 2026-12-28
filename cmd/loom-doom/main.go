@@ -1,6 +1,8 @@
 package main
 
 import (
+	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"net/http"
@@ -56,11 +58,8 @@ func execute(args []string, out io.Writer) error {
 			if err != nil {
 				return err
 			}
-		} else {
-			_, wad, err = doom.DefaultIWAD(loaded.IWADs)
-			if err != nil {
-				return err
-			}
+		} else if _, found, ok := doom.FindDefaultIWAD(loaded.IWADs); ok {
+			wad = found
 		}
 		ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
@@ -182,13 +181,18 @@ func execute(args []string, out io.Writer) error {
 	// The goom engine has its own flags and runs as our subprocess.
 	root.AddCommand(&cobra.Command{Use: doom.EngineCommand, Short: "Run the built-in goom engine", Hidden: true, DisableFlagParsing: true, RunE: func(_ *cobra.Command, args []string) error {
 		if !hasFlag(args, "iwad") {
-			_, path, err := doom.DefaultIWAD(loaded.IWADs)
-			if err != nil {
-				return err
+			if _, path, ok := doom.FindDefaultIWAD(loaded.IWADs); ok {
+				args = append([]string{"-iwad", path}, args...)
 			}
-			args = append([]string{"-iwad", path}, args...)
 		}
-		return goomengine.Run(args)
+		err := goomengine.Run(args)
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		if err != nil && strings.Contains(err.Error(), "no IWAD found") {
+			return fmt.Errorf("%w; run loom-doom setup", err)
+		}
+		return err
 	}})
 	return root.Execute()
 }

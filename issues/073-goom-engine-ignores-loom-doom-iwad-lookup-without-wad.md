@@ -1,6 +1,6 @@
 # 073 — goom engine finds no IWAD where loom-doom lists one (without --wad)
 
-**Status**: Closed — resolved IWAD in loom-doom for both engines and engine subcommand; fails naming loom-doom setup when missing
+**Status**: Closed — searches doom2/doom/doom1 (lower then upper) then freedoom1/freedoom2 in loom-doom dirs, falls back to engine search (data/cwd/Chocolate Doom), names loom-doom setup when goom finds none, and keeps engine -h working
 **Priority**: P2 (Medium)
 **Severity**: Major
 **Category**: Bug

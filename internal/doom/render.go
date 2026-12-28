@@ -131,6 +131,7 @@ type Renderer struct {
 	edgeState *edgeState
 	keys      <-chan int
 	input     *inputQueue
+	writer    *terminalWriter // shared with the session; nil creates one
 }
 
 // terminalPointerShape tracks the one OSC 22 shape pushed for a terminal grab.
@@ -427,7 +428,10 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 	if r.Out == nil {
 		r.Out = os.Stdout
 	}
-	screen := loom.OpenRawScreen(r.Out)
+	writer := r.writer
+	if writer == nil {
+		writer = &terminalWriter{out: r.Out}
+	}
 	var pointerShape terminalPointerShape
 	isTerm := term.IsTerminal(int(r.Out.Fd()))
 	defer func() {
@@ -437,20 +441,39 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 			// bounded write so reset order holds and exit cannot hang on a dead PTY.
 			seq += "\x1b[?7h\x1b[?25h\n"
 		}
-		result = errors.Join(result, writeTerminalBounded(r.Out, seq, terminalExitWriteTimeout))
+		// Queued behind a frame write still in progress, never inside it.
+		result = errors.Join(result, writer.writeBounded(seq, terminalExitWriteTimeout))
 	}()
+	// Every write returns as soon as ctxDone closes, even on a dead link.
+	write := func(s string) error {
+		if s == "" {
+			return nil
+		}
+		return writer.write(ctxDone, s)
+	}
+	defer func() {
+		if errors.Is(result, errStopped) {
+			result = nil
+		}
+	}()
+	if isTerm {
+		// Hide the cursor and disable auto-wrap, as loom.OpenRawScreen does.
+		if err := write("\x1b[?25l\x1b[?7l"); err != nil {
+			return err
+		}
+	}
 	state := renderState{mode: r.Mode, color: r.Color, scale: r.Scale, clearMode: r.ClearMode, debug: r.Debug, info: r.Debug, capture: r.Capture, input: r.input, notice: r.Notice, hint: r.Hint, keyboard: r.keyboard, terminalMouse: r.InputMode == "terminal" && r.input != nil, started: time.Now(), updateMode: RowUpdateFullIncremental, incremental: true, pipeline: [3]float64{-1, -1, -1}}
 	if state.mode == "" {
 		state.mode = defaultRenderMode()
 	}
 	if r.Capture != nil {
 		// Report clicks (no motion) so a click in the terminal can regrab.
-		if _, err := io.WriteString(r.Out, "\x1b[?1000h\x1b[?1006h"); err != nil {
+		if err := write("\x1b[?1000h\x1b[?1006h"); err != nil {
 			return err
 		}
 	} else if r.InputMode == "terminal" && r.input != nil {
 		// Click reports stay in SGR format while all-motion reporting is released.
-		if _, err := io.WriteString(r.Out, terminalMouseTracking(false)); err != nil {
+		if err := write(terminalMouseTracking(false)); err != nil {
 			return err
 		}
 	}
@@ -482,14 +505,14 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 			if want, ok := r.mouseGrab.take(); ok && want != state.mouse {
 				state.mouse = want
 				tracking := r.sendMouseTracking(state.mouse) + pointerShape.transition(r.InputMode, state.mouse)
-				if _, err := io.WriteString(r.Out, tracking); err != nil {
+				if err := write(tracking); err != nil {
 					return err
 				}
 			}
 		case <-pixelChanged:
 			// The reply came after the grab: upgrade it now.
 			if state.mouse {
-				if _, err := io.WriteString(r.Out, r.sendMouseTracking(true)); err != nil {
+				if err := write(r.sendMouseTracking(true)); err != nil {
 					return err
 				}
 			}
@@ -501,7 +524,7 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 			state.handleKey(key)
 			if (key == 'm' || key == 'M' || key == grabKey) && !(state.capture != nil && state.capture.regrabEnabled()) {
 				tracking := r.sendMouseTracking(state.mouse) + pointerShape.transition(r.InputMode, state.mouse)
-				if _, err := io.WriteString(r.Out, tracking); err != nil {
+				if err := write(tracking); err != nil {
 					return err
 				}
 			}
@@ -538,7 +561,7 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 			state.rowCount = len(canvas)
 			state.changedRows = int(math.Round(state.diffPercent * float64(state.rowCount) / 100))
 			outputStarted := monotonicNS()
-			if err := drawRowsModeWithClearMode(r.Out, screen, canvas, cols, rows, v, &state.lastRows, &state.lastV, state.getRowUpdateMode(), state.clearMode); err != nil {
+			if err := write(composeRows(r.Out, !isTerm, canvas, cols, rows, v, &state.lastRows, &state.lastV, state.getRowUpdateMode(), state.clearMode)); err != nil {
 				return err
 			}
 			state.outputMS = nsToMS(monotonicNS() - outputStarted)
@@ -1287,6 +1310,20 @@ func drawRowsModeWithClearMode(out *os.File, screen *loom.RawScreen, rows []stri
 	if !term.IsTerminal(int(out.Fd())) && screen != nil {
 		return screen.Draw(rows)
 	}
+	s := composeRows(out, false, rows, cols, height, v, lastRows, lastV, updateMode, clearMode)
+	if s == "" {
+		return nil
+	}
+	_, err := io.WriteString(out, s)
+	return err
+}
+
+// composeRows returns the bytes that bring the terminal up to date and records
+// rows as drawn. Plain output, for a non-terminal, is every row on its own line.
+func composeRows(out *os.File, plain bool, rows []string, cols, height int, v viewport, lastRows *[]string, lastV *viewport, updateMode RowUpdateMode, clearMode string) string {
+	if plain {
+		return strings.Join(rows, "\n") + "\n"
+	}
 	if updateMode == "" {
 		updateMode = RowUpdateFullIncremental
 	}
@@ -1360,19 +1397,13 @@ func drawRowsModeWithClearMode(out *os.File, screen *loom.RawScreen, rows []stri
 		fmt.Fprintf(&buf, "\x1b[%d;1H\x1b[J", len(rows)+1)
 	}
 
-	if buf.Len() > 0 {
-		if _, err := io.WriteString(out, buf.String()); err != nil {
-			return err
-		}
-	}
-
 	if lastRows != nil {
 		*lastRows = append((*lastRows)[:0], rows...)
 	}
 	if lastV != nil {
 		*lastV = v
 	}
-	return nil
+	return buf.String()
 }
 
 // WriteFrame writes a single frame to an arbitrary writer for noninteractive use.

@@ -565,3 +565,15 @@ func TestWadListInstallHints(t *testing.T) {
 		}
 	}
 }
+
+func TestReportErrorSkipsStalledTerminal(t *testing.T) {
+	var out strings.Builder
+	reportError(&out, errors.Join(doom.ErrTerminalStalled, errors.New("other")))
+	if out.Len() != 0 {
+		t.Fatalf("printed to a stalled terminal: %q", out.String())
+	}
+	reportError(&out, errors.New("boom"))
+	if out.String() != "boom\n" {
+		t.Fatalf("reportError = %q", out.String())
+	}
+}

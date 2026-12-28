@@ -23,8 +23,16 @@ import (
 
 func main() {
 	if err := execute(os.Args[1:], os.Stdout); err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		reportError(os.Stderr, err)
 		os.Exit(1)
+	}
+}
+
+// reportError prints err, unless the terminal stopped taking output: stderr is
+// that same terminal, and printing could keep the process from exiting.
+func reportError(stderr io.Writer, err error) {
+	if !errors.Is(err, doom.ErrTerminalStalled) {
+		fmt.Fprintln(stderr, err)
 	}
 }
 
@@ -93,7 +101,7 @@ func execute(args []string, out io.Writer) error {
 		renderer := doom.Renderer{Out: os.Stdout, Mode: doom.RenderMode(renderMode), Color: doom.ColorMode(colorMode), Scale: doom.ScaleMode(scaleMode), ClearMode: clearMode, Debug: debug}
 		applySSH(&renderer, loaded.HUD.InfoBar, mode, modeSet, ssh, forwarded)
 		err = doom.RunSession(ctx, runner, renderer, fps)
-		if err != nil && renderer.Notice != "" {
+		if err != nil && renderer.Notice != "" && !errors.Is(err, doom.ErrTerminalStalled) {
 			// The game may have ended before it drew the notice row.
 			fmt.Fprintln(cmd.ErrOrStderr(), renderer.Notice)
 		}

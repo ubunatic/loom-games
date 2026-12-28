@@ -123,6 +123,13 @@ func RunSession(ctx context.Context, runner Runner, renderer Renderer, fps int) 
 			translator.captureRegrab = captureDiagnostics.regrabEnabled
 		}
 	}
+	if renderer.Out == nil {
+		renderer.Out = os.Stdout
+	}
+	// All terminal writes go through one writer: none of them can block a
+	// cancel, and exit writes stay behind a frame write still in progress.
+	writer := &terminalWriter{out: renderer.Out}
+	renderer.writer = writer
 	keys, closeInput, err := openKeyboard(ctx, renderer.In, cancel, translator)
 	if err != nil {
 		return err
@@ -130,10 +137,6 @@ func RunSession(ctx context.Context, runner Runner, renderer Renderer, fps int) 
 	defer func() { result = errors.Join(result, closeInput()) }()
 	renderer.keys = keys
 	if mode == "terminal" && keys != nil {
-		out := renderer.Out
-		if out == nil {
-			out = os.Stdout
-		}
 		// Request disambiguation and press/repeat/release reports. Terminals
 		// without Kitty support ignore this and use bounded legacy presses.
 		// The 1016 query is answered through the input reader; nothing waits
@@ -142,23 +145,19 @@ func RunSession(ctx context.Context, runner Runner, renderer Renderer, fps int) 
 			translator.keyboard.asked = time.Now()
 			renderer.keyboard = translator.keyboard
 		}
-		if _, err := out.WriteString("\x1b[>11u\x1b[?u\x1b[?1004h" + pixelQuery); err != nil {
+		if err := writer.write(ctx.Done(), "\x1b[>11u\x1b[?u\x1b[?1004h"+pixelQuery); err != nil && !errors.Is(err, errStopped) {
 			return err
 		}
 		defer func() {
-			result = errors.Join(result, writeTerminalBounded(out, "\x1b[?1004l\x1b[<u", terminalExitWriteTimeout))
+			result = errors.Join(result, writer.writeBounded("\x1b[?1004l\x1b[<u", terminalExitWriteTimeout))
 		}()
 	}
 	// The terminal reader is the sole consumer of stdin. Doom receives native
 	// window input through SDL, and must not steal our terminal hotkeys.
 	runner.Stdin = nil
 	if renderer.ClearMode == "transparent" {
-		out := renderer.Out
-		if out == nil {
-			out = os.Stdout
-		}
-		if term.IsTerminal(int(out.Fd())) {
-			if _, err := out.WriteString("\x1b[0m\x1b[2J\x1b[H"); err != nil {
+		if term.IsTerminal(int(renderer.Out.Fd())) {
+			if err := writer.write(ctx.Done(), "\x1b[0m\x1b[2J\x1b[H"); err != nil && !errors.Is(err, errStopped) {
 				return err
 			}
 		}
@@ -185,19 +184,7 @@ func writeTerminalBounded(out *os.File, s string, timeout time.Duration) error {
 	if out == nil {
 		return nil
 	}
-	done := make(chan error, 1)
-	go func() {
-		_, err := out.WriteString(s)
-		done <- err
-	}()
-	timer := time.NewTimer(timeout)
-	defer timer.Stop()
-	select {
-	case err := <-done:
-		return err
-	case <-timer.C:
-		return fmt.Errorf("timed out writing to terminal")
-	}
+	return (&terminalWriter{out: out}).writeBounded(s, timeout)
 }
 
 // startCaptureInput starts the helper and returns the input mode to use: a

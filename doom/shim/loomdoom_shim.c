@@ -143,10 +143,17 @@ static void queue_text(const SDL_Event *key) {
 
 /* The producer supplies a private POSIX SHM path; no native-only session
    opens a stale queue left by a previous terminal game. */
+static char cached_input_shm[4096];
+static char cached_input_mode[64];
+static char cached_frame_shm[4096];
+static int env_scrubbed;
+
+static void cache_and_scrub_env(int *out_parent_fd);
+
 static void load_input(void) {
     if (!input_initialized) {
         input_initialized = 1;
-        const char *path = getenv("LOOM_DOOM_INPUT_SHM");
+        const char *path = cached_input_shm[0] ? cached_input_shm : getenv("LOOM_DOOM_INPUT_SHM");
         if (path && *path) {
             int fd = open(path, O_RDWR | O_CLOEXEC);
             if (fd >= 0 && fd < 3) {
@@ -252,6 +259,7 @@ uint32_t SDL_GetRelativeMouseState(int *x, int *y) {
 }
 
 static int terminal_input_active(void) {
+    if (env_scrubbed) return cached_input_shm[0] != '\0';
     const char *path = getenv("LOOM_DOOM_INPUT_SHM");
     return path && *path;
 }
@@ -270,7 +278,7 @@ uint32_t SDL_GetWindowFlags(SDL_Window *window) {
 int SDL_SetRelativeMouseMode(SDL_bool enabled) {
     static int (*real_fn)(SDL_bool);
     if (!real_fn) real_fn = (int (*)(SDL_bool))dlsym(RTLD_NEXT, "SDL_SetRelativeMouseMode");
-    const char *mode = getenv("LOOM_DOOM_INPUT_MODE");
+    const char *mode = env_scrubbed ? cached_input_mode : getenv("LOOM_DOOM_INPUT_MODE");
     if (mode && strcmp(mode, "hybrid") == 0) enabled = 0;
     return real_fn ? real_fn(enabled) : 0;
 }
@@ -375,7 +383,7 @@ static int parent_watcher_started;
 static int parent_watcher_fd = -1;
 
 static int open_frame_shm(void) {
-    const char *path = getenv("LOOM_DOOM_FRAME_SHM");
+    const char *path = env_scrubbed ? cached_frame_shm : getenv("LOOM_DOOM_FRAME_SHM");
     if (!path || !*path) {
         int fd = shm_open(SHM_NAME, O_CREAT | O_RDWR, 0600);
         if (fd >= 0 && fd < 3) {
@@ -429,19 +437,92 @@ static void *parent_watcher_main(void *arg) {
     return NULL;
 }
 
-static void start_parent_watcher(void) {
-    if (parent_watcher_started) return;
-    parent_watcher_started = 1;
-    const char *env = getenv("LOOM_DOOM_PARENT_FD");
-    if (!env || !*env) return;
-    char *end = NULL;
-    errno = 0;
-    long raw = strtol(env, &end, 10);
-    if (errno != 0 || end == env || *end != '\0' || raw < 3 || raw > 1048576) {
+static void strip_self_from_ld_preload(void) {
+    const char *preload = getenv("LD_PRELOAD");
+    if (!preload || !*preload) return;
+    Dl_info info;
+    const char *self_path = NULL;
+    if (dladdr((const void *)strip_self_from_ld_preload, &info) != 0 && info.dli_fname && *info.dli_fname) {
+        self_path = info.dli_fname;
+    }
+    size_t plen = strlen(preload);
+    char *out = malloc(plen + 1);
+    if (!out) return;
+    out[0] = '\0';
+    size_t out_len = 0;
+    const char *p = preload;
+    while (*p) {
+        while (*p == ':' || *p == ' ' || *p == '\t') ++p;
+        if (!*p) break;
+        const char *start = p;
+        while (*p && *p != ':' && *p != ' ' && *p != '\t') ++p;
+        size_t len = (size_t)(p - start);
+        int is_self = 0;
+        if (self_path && strlen(self_path) == len && memcmp(start, self_path, len) == 0) {
+            is_self = 1;
+        } else {
+            const char *slash = start + len;
+            while (slash > start && slash[-1] != '/') --slash;
+            size_t base_len = (size_t)((start + len) - slash);
+            if (base_len == strlen("libloomdoom.so") && memcmp(slash, "libloomdoom.so", base_len) == 0) {
+                is_self = 1;
+            }
+        }
+        if (!is_self) {
+            if (out_len > 0) out[out_len++] = ':';
+            memcpy(out + out_len, start, len);
+            out_len += len;
+            out[out_len] = '\0';
+        }
+    }
+    if (out_len == 0) {
+        unsetenv("LD_PRELOAD");
+    } else {
+        setenv("LD_PRELOAD", out, 1);
+    }
+    free(out);
+}
+
+static void cache_and_scrub_env(int *out_parent_fd) {
+    *out_parent_fd = -1;
+    if (env_scrubbed) return;
+    env_scrubbed = 1;
+    const char *frame = getenv("LOOM_DOOM_FRAME_SHM");
+    if (frame && *frame && strlen(frame) < sizeof(cached_frame_shm)) {
+        strcpy(cached_frame_shm, frame);
+    }
+    const char *input = getenv("LOOM_DOOM_INPUT_SHM");
+    if (input && *input && strlen(input) < sizeof(cached_input_shm)) {
+        strcpy(cached_input_shm, input);
+    }
+    const char *mode = getenv("LOOM_DOOM_INPUT_MODE");
+    if (mode && *mode && strlen(mode) < sizeof(cached_input_mode)) {
+        strcpy(cached_input_mode, mode);
+    }
+    const char *pfd = getenv("LOOM_DOOM_PARENT_FD");
+    if (pfd && *pfd) {
+        char *end = NULL;
+        errno = 0;
+        long raw = strtol(pfd, &end, 10);
+        if (errno == 0 && end != pfd && *end == '\0' && raw >= 3 && raw <= 1048576) {
+            int dupfd = fcntl((int)raw, F_DUPFD_CLOEXEC, 3);
+            close((int)raw);
+            if (dupfd >= 0) *out_parent_fd = dupfd;
+        }
+    }
+    unsetenv("LOOM_DOOM_FRAME_SHM");
+    unsetenv("LOOM_DOOM_PARENT_FD");
+    unsetenv("LOOM_DOOM_INPUT_SHM");
+    unsetenv("LOOM_DOOM_INPUT_MODE");
+    strip_self_from_ld_preload();
+}
+
+static void start_parent_watcher(int dupfd) {
+    if (parent_watcher_started) {
+        if (dupfd >= 0) close(dupfd);
         return;
     }
-    int dupfd = fcntl((int)raw, F_DUPFD_CLOEXEC, 3);
-    close((int)raw);
+    parent_watcher_started = 1;
     if (dupfd < 0) return;
     parent_watcher_fd = dupfd;
     pthread_t th;
@@ -465,7 +546,9 @@ static void initialize(void) {
     pthread_mutex_lock(&capture_lock);
     if (!initialized) {
         initialized = 1;
-        start_parent_watcher();
+        int parent_fd = -1;
+        cache_and_scrub_env(&parent_fd);
+        start_parent_watcher(parent_fd);
         find_doom_symbols();
         shm_fd = open_frame_shm();
         if (shm_fd >= 0 && ftruncate(shm_fd, SHM_BYTES) == 0) {

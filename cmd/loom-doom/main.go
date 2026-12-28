@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -25,6 +26,10 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+}
+
+func sessionSignalContext(parent context.Context) (context.Context, context.CancelFunc) {
+	return signal.NotifyContext(parent, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 }
 
 func execute(args []string, out io.Writer) error {
@@ -64,7 +69,7 @@ func execute(args []string, out io.Writer) error {
 		} else if _, found, ok := doom.FindDefaultIWAD(loaded.IWADs); ok {
 			wad = found
 		}
-		ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+		ctx, stop := sessionSignalContext(cmd.Context())
 		defer stop()
 		// Doom writes startup diagnostics to both streams. Leave Runner's output
 		// writers unset so os/exec discards them instead of corrupting the game view.
@@ -191,11 +196,13 @@ func execute(args []string, out io.Writer) error {
 	// The goom engine has its own flags and runs as our subprocess.
 	root.AddCommand(&cobra.Command{Use: doom.EngineCommand, Short: "Run the built-in goom engine", Hidden: true, DisableFlagParsing: true, RunE: func(_ *cobra.Command, args []string) error {
 		if fdStr := os.Getenv(doom.ParentFDEnv); fdStr != "" {
+			_ = os.Unsetenv(doom.ParentFDEnv)
 			if fd, err := strconv.Atoi(fdStr); err == nil && fd >= 3 {
 				doom.StartParentWatcher(fd)
 			}
 		}
 		if lockStr := os.Getenv(doom.FrameLockFDEnv); lockStr != "" {
+			_ = os.Unsetenv(doom.FrameLockFDEnv)
 			if fd, err := strconv.Atoi(lockStr); err == nil && fd >= 3 {
 				// Keep the inherited lock fd open for this engine's lifetime
 				// so an orphan blocks new goom sessions, but don't leak it to

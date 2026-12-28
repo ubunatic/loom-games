@@ -127,6 +127,7 @@ type Renderer struct {
 	Hint      string
 	keyboard  *keyboardCheck
 	pixel     *pixelMouse
+	mouseGrab *mouseGrabState
 	edgeState *edgeState
 	keys      <-chan int
 	input     *inputQueue
@@ -469,10 +470,22 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 	if r.pixel != nil {
 		pixelChanged = r.pixel.changed
 	}
+	var mouseGrabChanged chan struct{}
+	if r.mouseGrab != nil {
+		mouseGrabChanged = r.mouseGrab.changed
+	}
 	for {
 		select {
 		case <-ctxDone:
 			return nil
+		case <-mouseGrabChanged:
+			if want, ok := r.mouseGrab.take(); ok && want != state.mouse {
+				state.mouse = want
+				tracking := r.sendMouseTracking(state.mouse) + pointerShape.transition(r.InputMode, state.mouse)
+				if _, err := io.WriteString(r.Out, tracking); err != nil {
+					return err
+				}
+			}
 		case <-pixelChanged:
 			// The reply came after the grab: upgrade it now.
 			if state.mouse {

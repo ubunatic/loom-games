@@ -1,6 +1,7 @@
 package doom
 
 import (
+	"context"
 	"encoding/binary"
 	"os"
 	"os/exec"
@@ -354,5 +355,84 @@ func TestRendererRunExitWriteHealthyOrder(t *testing.T) {
 	want := mouseTracking(false)
 	if got != want {
 		t.Fatalf("Renderer.Run exit sequence = %q, want %q", got, want)
+	}
+}
+
+func TestMouseGrabSyncFullShortcutChannel(t *testing.T) {
+	pr, pw, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pr.Close()
+	defer pw.Close()
+
+	// Output pipe for the renderer.
+	outR, outW, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer outR.Close()
+	defer outW.Close()
+
+	// Use a full shortcut channel (cap 32) like openKeyboard.
+	keys := make(chan int, 32)
+	fillKeys := func() {
+		for len(keys) < cap(keys) {
+			keys <- 'i' // harmless local shortcut
+		}
+	}
+	drainInto := func(s *renderState, mg *mouseGrabState) {
+		for {
+			select {
+			case k := <-keys:
+				s.handleKey(k)
+			default:
+				if want, ok := mg.take(); ok {
+					s.mouse = want
+				}
+				return
+			}
+		}
+	}
+
+	mg := newMouseGrabState()
+	fillKeys()
+	translator := &inputTranslator{
+		mode:      "terminal",
+		mouse:     true,
+		mouseGrab: mg,
+		emit:      func(sdlEvent) error { return nil },
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- readKeys(ctx, int(pr.Fd()), keys, cancel, translator)
+	}()
+
+	state := renderState{mouse: true}
+	// Send focus loss while the shortcut channel is completely full.
+	if _, err := pw.WriteString("\x1b[O"); err != nil {
+		t.Fatal(err)
+	}
+	// Give readKeys one poll cycle to process the sequence.
+	time.Sleep(80 * time.Millisecond)
+	drainInto(&state, mg)
+	if state.mouse {
+		t.Fatalf("after focus loss with full channel: renderer mouse=%v, want false", state.mouse)
+	}
+
+	// Send a click-to-grab while the shortcut channel is full again.
+	fillKeys()
+	if _, err := pw.WriteString("\x1b[<0;10;10M"); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(80 * time.Millisecond)
+	cancel()
+	<-done
+	drainInto(&state, mg)
+
+	if !translator.mouse || !state.mouse {
+		t.Fatalf("after release+click with full channel: parser=%v renderer=%v, want both true", translator.mouse, state.mouse)
 	}
 }

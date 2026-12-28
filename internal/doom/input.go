@@ -68,6 +68,12 @@ func readKeys(ctx context.Context, fd int, keys chan<- int, cancel context.Cance
 				cancel()
 				return nil
 			}
+			if translator.mouseGrab != nil && translator.mode == "terminal" && keyHasBinding("mouse_toggle", key) {
+				want := !translator.mouse
+				err := translator.setMouse(want)
+				translator.mouseGrab.request(want)
+				return err
+			}
 			select {
 			case keys <- key:
 				regrab := translator.captureRegrab != nil && translator.captureRegrab()
@@ -361,6 +367,7 @@ type inputTranslator struct {
 	cols, rows     int
 	mouseScale     int
 	pixel          *pixelMouse
+	mouseGrab      *mouseGrabState
 	probed         bool
 	pixels         bool // reports currently carry pixel coordinates
 	size           winSize
@@ -551,8 +558,12 @@ func (p *inputTranslator) expire(now time.Time) error {
 }
 
 func (p *inputTranslator) toggleMouse() error {
-	p.mouse = !p.mouse
-	p.clickToGrab = !p.mouse
+	return p.setMouse(!p.mouse)
+}
+
+func (p *inputTranslator) setMouse(want bool) error {
+	p.mouse = want
+	p.clickToGrab = !want
 	p.pixels = false
 	p.forgetPointer()
 	if !p.mouse {
@@ -651,6 +662,11 @@ func (p *inputTranslator) sequence(seq string, now time.Time) error {
 				if err == nil && b >= 0 && b&(32|64) == 0 && b&3 != 3 {
 					button := (b & 3) + 1
 					if button == 1 || button == 3 {
+						if p.mouseGrab != nil {
+							err := p.setMouse(true)
+							p.mouseGrab.request(true)
+							return err
+						}
 						if p.shortcut != nil {
 							bindings := doomSpec.Controls.Actions["mouse_toggle"]
 							if len(bindings) > 0 {
@@ -876,6 +892,13 @@ func (p *inputTranslator) releaseInput() error {
 	}
 	p.buttons = 0
 	p.forgetPointer()
+	if p.mode == "terminal" && p.mouseGrab != nil {
+		p.mouse = false
+		p.clickToGrab = true
+		p.pixels = false
+		p.mouseGrab.request(false)
+		return nil
+	}
 	if p.mode == "terminal" && p.mouse && p.shortcut != nil {
 		bindings := doomSpec.Controls.Actions["mouse_toggle"]
 		if len(bindings) > 0 {
@@ -902,6 +925,11 @@ func (p *inputTranslator) releaseInput() error {
 func (p *inputTranslator) toggleMouseGrab() error {
 	if p.mouse {
 		return p.releaseInput()
+	}
+	if p.mode == "terminal" && p.mouseGrab != nil {
+		err := p.setMouse(true)
+		p.mouseGrab.request(true)
+		return err
 	}
 	if p.shortcut == nil {
 		return nil

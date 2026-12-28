@@ -26,6 +26,54 @@ type pixelMouse struct {
 
 func newPixelMouse() *pixelMouse { return &pixelMouse{changed: make(chan struct{}, 1)} }
 
+const (
+	mouseGrabUnset int32 = iota
+	mouseGrabOff
+	mouseGrabOn
+)
+
+// mouseGrabState carries explicit terminal mouse grab requests (on or off) from
+// the input reader to the renderer. Because it stores the latest desired state
+// atomically rather than queueing toggles on the bounded shortcut channel, a
+// full channel can never drop a release or invert parser and renderer state.
+type mouseGrabState struct {
+	wanted  atomic.Int32
+	changed chan struct{}
+}
+
+func newMouseGrabState() *mouseGrabState {
+	return &mouseGrabState{changed: make(chan struct{}, 1)}
+}
+
+func (m *mouseGrabState) request(want bool) {
+	if m == nil {
+		return
+	}
+	v := mouseGrabOff
+	if want {
+		v = mouseGrabOn
+	}
+	m.wanted.Store(v)
+	select {
+	case m.changed <- struct{}{}:
+	default:
+	}
+}
+
+func (m *mouseGrabState) take() (want, ok bool) {
+	if m == nil {
+		return false, false
+	}
+	switch m.wanted.Swap(mouseGrabUnset) {
+	case mouseGrabOff:
+		return false, true
+	case mouseGrabOn:
+		return true, true
+	default:
+		return false, false
+	}
+}
+
 // ack consumes one pending post-probe query reply and reports whether it
 // matched the latest query.
 func (pm *pixelMouse) ack() bool {

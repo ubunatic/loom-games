@@ -109,6 +109,8 @@ func RunSession(ctx context.Context, runner Runner, renderer Renderer, fps int) 
 		if mode == "terminal" {
 			translator.pixel = newPixelMouse()
 			renderer.pixel = translator.pixel
+			translator.mouseGrab = newMouseGrabState()
+			renderer.mouseGrab = translator.mouseGrab
 			translator.edgeState = &edgeState{}
 			renderer.edgeState = translator.edgeState
 			if renderer.SSH {

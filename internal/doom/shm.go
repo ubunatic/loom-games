@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/unix"
@@ -22,11 +24,27 @@ const (
 	shmStatsOffset = shmHeaderSize + shmPixelSize
 	shmSize        = shmStatsOffset + 64
 	defaultSHMPath = "/dev/shm/loom_doom_shm"
+	// FrameSHMEnv passes each session's private framebuffer file path to the engine.
+	FrameSHMEnv = "LOOM_DOOM_FRAME_SHM"
+	// ParentFDEnv passes the read end of a pipe whose write end only the parent holds.
+	ParentFDEnv = "LOOM_DOOM_PARENT_FD"
+	// FrameLockFDEnv passes the inherited goom lock file descriptor to the engine subprocess.
+	FrameLockFDEnv = "LOOM_DOOM_FRAME_LOCK_FD"
+	goomLockName   = "loom_doom_shm.lock"
+)
+
+// frameSHMDir is the directory for per-session SHM files; tests override it to
+// stay out of /dev/shm.
+var (
+	frameSHMDir           = "/dev/shm"
+	goomLockRetryTimeout  = 3 * time.Second
+	errGoomAlreadyRunning = errors.New("another loom-doom game with the built-in goom engine is running, close it first or use another engine")
 )
 
 // Input IPC is a single-producer/single-consumer queue. Counters are monotonic
 // uint32 values; publishing head transfers ownership of a complete SDL2 event.
 const inputCapacity = 256
+const inputMotionReserve = 32
 const inputEventSize = 56
 const inputUIEventCapacity = 56
 const inputUIHeadOffset = 64 + inputCapacity*inputEventSize
@@ -86,12 +104,24 @@ func createInputQueue(path string) (*inputQueue, error) {
 	return &inputQueue{f, m}, nil
 }
 
+var errInputQueueFull = errors.New("Doom input queue full")
+
+func (q *inputQueue) free() uint32 {
+	head := (*uint32)(unsafe.Pointer(&q.mapped[0]))
+	tail := (*uint32)(unsafe.Pointer(&q.mapped[4]))
+	used := atomic.LoadUint32(head) - atomic.LoadUint32(tail)
+	if used >= inputCapacity {
+		return 0
+	}
+	return inputCapacity - used
+}
+
 func (q *inputQueue) push(event sdlEvent) error {
 	head := (*uint32)(unsafe.Pointer(&q.mapped[0]))
 	tail := (*uint32)(unsafe.Pointer(&q.mapped[4]))
 	h := atomic.LoadUint32(head)
 	if h-atomic.LoadUint32(tail) >= inputCapacity {
-		return fmt.Errorf("Doom input queue full")
+		return errInputQueueFull
 	}
 	offset := 64 + int(h%inputCapacity)*inputEventSize
 	copy(q.mapped[offset:offset+inputEventSize], event[:])
@@ -225,16 +255,123 @@ type SHMReader struct {
 // OpenSHM maps the default capture shim shared-memory object.
 func OpenSHM() (*SHMReader, error) { return OpenSHMPath(defaultSHMPath) }
 
+const (
+	frameSHMPrefix = "loom_doom_frame_"
+	staleFrameAge  = 10 * time.Second
+)
+
+func acquireGoomLock(dir string, timeout time.Duration) (*os.File, error) {
+	lockPath := filepath.Join(dir, goomLockName)
+	fd, err := syscall.Open(lockPath, syscall.O_CREAT|syscall.O_RDWR|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0600)
+	if err != nil {
+		return nil, fmt.Errorf("open goom lock file: %w", err)
+	}
+	f := os.NewFile(uintptr(fd), lockPath)
+	deadline := time.Now().Add(timeout)
+	for {
+		err = unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB)
+		if err == nil {
+			return f, nil
+		}
+		if !errors.Is(err, syscall.EWOULDBLOCK) && !errors.Is(err, syscall.EAGAIN) {
+			_ = f.Close()
+			return nil, fmt.Errorf("lock goom framebuffer: %w", err)
+		}
+		if time.Now().After(deadline) {
+			_ = f.Close()
+			return nil, errGoomAlreadyRunning
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// createFrameBuffer creates a unique mode-0600 framebuffer file in dir and
+// holds an exclusive flock on it for the session's lifetime so stale-file
+// cleanup never deletes a live session's buffer.
+func createFrameBuffer(dir string) (*os.File, error) {
+	cleanupStaleFrameBuffers(dir, staleFrameAge)
+	f, err := os.CreateTemp(dir, frameSHMPrefix+"*")
+	if err != nil {
+		return nil, fmt.Errorf("create Doom frame buffer: %w", err)
+	}
+	if err := unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
+		name := f.Name()
+		_ = f.Close()
+		_ = os.Remove(name)
+		return nil, fmt.Errorf("lock Doom frame buffer: %w", err)
+	}
+	return f, nil
+}
+
+// cleanupStaleFrameBuffers removes dead loom_doom_frame_* files owned by the
+// current user that are older than minAge and not locked by any live session.
+// It intentionally leaves loom_doom_shm and loom_doom_input_* untouched: older
+// loom-doom binaries do not flock input queues, so an unlocked file could still
+// belong to a running game.
+func cleanupStaleFrameBuffers(dir string, minAge time.Duration) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	euid := uint32(os.Geteuid())
+	now := time.Now()
+	for _, entry := range entries {
+		name := entry.Name()
+		if !strings.HasPrefix(name, frameSHMPrefix) || !entry.Type().IsRegular() {
+			continue
+		}
+		path := filepath.Join(dir, name)
+		info, err := os.Lstat(path)
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		stat, ok := info.Sys().(*syscall.Stat_t)
+		if !ok || stat.Uid != euid {
+			continue
+		}
+		if now.Sub(info.ModTime()) < minAge {
+			continue
+		}
+		fd, err := syscall.Open(path, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+		if err != nil {
+			continue
+		}
+		if err := unix.Flock(fd, unix.LOCK_EX|unix.LOCK_NB); err != nil {
+			_ = syscall.Close(fd)
+			continue
+		}
+		var fdStat syscall.Stat_t
+		if err := syscall.Fstat(fd, &fdStat); err == nil && fdStat.Ino == stat.Ino && fdStat.Dev == stat.Dev {
+			_ = os.Remove(path)
+		}
+		_ = syscall.Close(fd)
+	}
+}
+
 // invalidateSHMSequence prevents a prior run's stable frame from being read as
 // the first frame of a new session, and wipes any corrupt header bytes left in
 // the file. Call before starting the current producer.
 func invalidateSHMSequence(path string) error {
-	f, err := os.OpenFile(path, os.O_WRONLY, 0)
-	if errors.Is(err, os.ErrNotExist) {
+	fd, err := syscall.Open(path, syscall.O_WRONLY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC|syscall.O_NONBLOCK, 0)
+	if errors.Is(err, syscall.ENOENT) {
 		return nil
 	}
 	if err != nil {
 		return fmt.Errorf("open Doom shared memory to invalidate prior frame: %w", err)
+	}
+	f := os.NewFile(uintptr(fd), path)
+	var st syscall.Stat_t
+	if err := syscall.Fstat(fd, &st); err != nil {
+		closeErr := f.Close()
+		return errors.Join(fmt.Errorf("stat Doom shared memory to invalidate prior frame: %w", err), closeErr)
+	}
+	if st.Mode&syscall.S_IFMT != syscall.S_IFREG {
+		closeErr := f.Close()
+		return errors.Join(fmt.Errorf("invalidate Doom shared memory: %s is not a regular file", path), closeErr)
+	}
+	if int(st.Uid) != os.Geteuid() {
+		closeErr := f.Close()
+		return errors.Join(fmt.Errorf("invalidate Doom shared memory: %s is owned by uid %d, expected %d", path, st.Uid, os.Geteuid()), closeErr)
 	}
 	n, writeErr := f.WriteAt(make([]byte, shmHeaderSize), 0)
 	closeErr := f.Close()

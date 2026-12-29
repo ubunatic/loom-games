@@ -246,18 +246,29 @@ func startGrabCaptureWithCmd(ctx context.Context, shmPath string, cancel context
 	}
 
 	cmd := exec.Command(captureBin, shmPath)
+	parentR, parentW, err := os.Pipe()
+	if err != nil {
+		return nil, nil, fmt.Errorf("create capture parent death pipe: %w", err)
+	}
+	cmd.ExtraFiles = []*os.File{parentR}
+	cmd.Env = append(os.Environ(), ParentFDEnv+"=3")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
+		_ = parentR.Close()
+		_ = parentW.Close()
 		return nil, nil, fmt.Errorf("capture stdout pipe: %w", err)
 	}
 	var stderrBuf bytes.Buffer
 	cmd.Stderr = &stderrBuf
 
 	if err := cmd.Start(); err != nil {
+		_ = parentR.Close()
+		_ = parentW.Close()
 		return nil, nil, fmt.Errorf("start doom-capture: %w", err)
 	}
+	_ = parentR.Close()
 	if len(diagnostics) > 0 && diagnostics[0] != nil {
 		diagnostics[0].markRunning(true, nil)
 	}
@@ -281,6 +292,7 @@ func startGrabCaptureWithCmd(ctx context.Context, shmPath string, cancel context
 	select {
 	case err := <-readyCh:
 		if err != nil {
+			_ = parentW.Close()
 			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 			_ = cmd.Wait()
 			errDetail := strings.TrimSpace(stderrBuf.String())
@@ -290,6 +302,7 @@ func startGrabCaptureWithCmd(ctx context.Context, shmPath string, cancel context
 			return nil, nil, fmt.Errorf("initialize capture grab surface: %w", err)
 		}
 	case <-time.After(3 * time.Second):
+		_ = parentW.Close()
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 		_ = cmd.Wait()
 		errDetail := strings.TrimSpace(stderrBuf.String())
@@ -298,6 +311,7 @@ func startGrabCaptureWithCmd(ctx context.Context, shmPath string, cancel context
 		}
 		return nil, nil, fmt.Errorf("timeout waiting for capture grab surface")
 	case <-ctx.Done():
+		_ = parentW.Close()
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 		_ = cmd.Wait()
 		errDetail := strings.TrimSpace(stderrBuf.String())
@@ -336,6 +350,7 @@ func startGrabCaptureWithCmd(ctx context.Context, shmPath string, cancel context
 		var closeErr error
 		closeOnce.Do(func() {
 			close(stopped)
+			_ = parentW.Close()
 			if cmd.Process != nil {
 				_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
 				select {

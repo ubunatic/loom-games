@@ -2,6 +2,7 @@
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdbool.h>
 #include <stdarg.h>
@@ -251,6 +252,47 @@ typedef int (*sdl_update_window_surface_fn)(SDL_Window *);
 static volatile sig_atomic_t g_running = 1;
 static volatile sig_atomic_t g_signal_received;
 static FILE *g_trace;
+static int g_parent_fd = -1;
+
+static void init_parent_fd(void) {
+    const char *env = getenv("LOOM_DOOM_PARENT_FD");
+    if (!env || !*env) return;
+    char *end = NULL;
+    errno = 0;
+    long raw = strtol(env, &end, 10);
+    if (errno != 0 || end == env || *end != '\0' || raw < 3 || raw > 1048576) {
+        return;
+    }
+    int dupfd = fcntl((int)raw, F_DUPFD_CLOEXEC, 3);
+    close((int)raw);
+    if (dupfd >= 0) {
+        g_parent_fd = dupfd;
+    }
+}
+
+static int parent_exited(void) {
+    if (g_parent_fd < 0) return 0;
+    struct pollfd pfd;
+    pfd.fd = g_parent_fd;
+    pfd.events = POLLIN;
+    pfd.revents = 0;
+    int rc = poll(&pfd, 1, 0);
+    if (rc <= 0) return 0;
+    if (pfd.revents & (POLLHUP | POLLERR | POLLNVAL)) return 1;
+    if (pfd.revents & POLLIN) {
+        unsigned char buf;
+        ssize_t n = read(g_parent_fd, &buf, 1);
+        if (n == 0 || (n < 0 && errno != EAGAIN && errno != EINTR)) return 1;
+    }
+    return 0;
+}
+
+static void close_parent_fd(void) {
+    if (g_parent_fd >= 0) {
+        close(g_parent_fd);
+        g_parent_fd = -1;
+    }
+}
 
 static void set_capture_error(input_ring *ring, const char *message);
 
@@ -925,6 +967,10 @@ static int run_sdl3_capture(input_ring *ring, void *sdl, int test_mode) {
                           g_signal_received == SIGTERM ? "signal-SIGTERM" : "signal";
             g_running = 0;
         }
+        if (parent_exited()) {
+            exit_reason = "parent-exited";
+            g_running = 0;
+        }
         struct timespec now;
         clock_gettime(CLOCK_MONOTONIC, &now);
         if (elapsed_ms(bucket, now) >= 1000) {
@@ -994,6 +1040,7 @@ static int run_sdl3_capture(input_ring *ring, void *sdl, int test_mode) {
     DestroyWindow(window);
     Quit();
     dlclose(sdl);
+    close_parent_fd();
     return 0;
 }
 
@@ -1002,6 +1049,8 @@ int main(int argc, char **argv) {
         fprintf(stderr, "Usage: %s <input_shm_path> [--test]\n", argv[0]);
         return 1;
     }
+
+    init_parent_fd();
 
     int test_mode = (argc >= 3 && strcmp(argv[2], "--test") == 0);
     const char *shm_path = argv[1];
@@ -1181,6 +1230,10 @@ int main(int argc, char **argv) {
     }
 
     while (g_running) {
+        if (parent_exited()) {
+            g_running = 0;
+            break;
+        }
         SDL_Event ev;
         int got_event = 0;
         while (poll_event_fn(&ev)) {
@@ -1332,6 +1385,7 @@ int main(int argc, char **argv) {
     quit_fn();
     dlclose(sdl);
     munmap(ring, INPUT_BYTES);
+    close_parent_fd();
     if (g_trace) fclose(g_trace);
 
     return 0;

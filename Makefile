@@ -10,6 +10,8 @@ DOOM_SHIM := libloomdoom.so
 INTERNAL_SHIM := internal/doom/libloomdoom.so
 DOOM_CAPTURE := doom-capture
 INTERNAL_CAPTURE := internal/doom/doom-capture
+DOOM_HELPER_SRCS := doom/shim/loomdoom_shim.c doom/capture/loomdoom_capture.c
+DOOM_HELPER_HASH := internal/doom/helpers.sha256
 DOOM_CAPTURE_CANARY := doom-capture-canary.bin
 
 # Fresh-system support: chocolate-doom lives in ~/.local/bin (built by make deps
@@ -47,19 +49,21 @@ build: internal/spec/snake.yaml internal/spec/snake.schema.json doom-shim build-
 build-doom: internal/spec/doom.yaml internal/spec/doom.schema.json doom-shim ⚙️  # build loom-doom
 	go build -o $(DOOM_BINARY) ./cmd/loom-doom
 
-doom-shim: $(DOOM_SHIM) $(INTERNAL_SHIM) $(DOOM_CAPTURE) $(INTERNAL_CAPTURE) ⚙️  # build the Chocolate Doom SDL2 capture shim and grab surface helper
+doom-shim: $(DOOM_SHIM) $(DOOM_CAPTURE) ⚙️  # build the local Chocolate Doom SDL2 capture shim and grab surface helper (leaves tracked copies alone)
+
+refresh-doom-helpers: doom-shim ⚙️  # rebuild and refresh the committed embedded helpers and their C source hash
+	cp $(DOOM_SHIM) $(INTERNAL_SHIM)
+	cp $(DOOM_CAPTURE) $(INTERNAL_CAPTURE)
+	sha256sum $(DOOM_HELPER_SRCS) > $(DOOM_HELPER_HASH)
+
+check-doom-helpers: ⚙️  # verify committed embedded helpers match the current C sources
+	@sha256sum -c --status $(DOOM_HELPER_HASH) || { echo "❌ C sources changed since committed helpers were built; run make refresh-doom-helpers"; exit 1; }
 
 $(DOOM_SHIM): doom/shim/loomdoom_shim.c
 	$(CC) -O2 -Wall -Wextra -Werror -std=c11 -shared -fPIC -o $@ $< -ldl -lrt -lpthread
 
-$(INTERNAL_SHIM): $(DOOM_SHIM)
-	cp $< $@
-
 $(DOOM_CAPTURE): doom/capture/loomdoom_capture.c
 	$(CC) -O2 -Wall -Wextra -Werror -std=c11 -o $@ $< -ldl -lrt -lpthread
-
-$(INTERNAL_CAPTURE): $(DOOM_CAPTURE)
-	cp $< $@
 
 $(DOOM_CAPTURE_CANARY): doom/canary/input_capture.c
 	$(CC) -O2 -Wall -Wextra -Werror -std=c11 -o $@ $< $(CANARY_LDLIBS)
@@ -119,7 +123,7 @@ install-doom: ⚙️ build-doom  # install loom-doom to ~/go/bin
 uninstall: ⚙️  # remove installed binary from system and user paths
 	rm -f $(shell which $(BINARY) 2>/dev/null) $(PREFIX)/bin/$(BINARY)
 
-check: doom-shim ⚙️  # run static analysis and tests (GOWORK=off: catch go.mod pin drift behind a local workspace override)
+check: doom-shim check-doom-helpers ⚙️  # run static analysis and tests (GOWORK=off: catch go.mod pin drift behind a local workspace override)
 	GOWORK=off go vet ./...
 	GOWORK=off go test ./...
 

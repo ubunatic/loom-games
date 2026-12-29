@@ -116,8 +116,22 @@ type Renderer struct {
 	ClearMode string
 	Debug     bool
 	Capture   *CaptureDiagnostics
+	// Notice is a short line kept on its own status row while the game runs.
+	Notice string
+	// CaptureFallback, if set, replaces capture with terminal mode when the
+	// helper cannot start, and is shown as the notice.
+	CaptureFallback string
+	// SSH marks a session started from an SSH login.
+	SSH bool
+	// Hint is added to the terminal-mode status line when there is room.
+	Hint      string
+	keyboard  *keyboardCheck
+	pixel     *pixelMouse
+	mouseGrab *mouseGrabState
+	edgeState *edgeState
 	keys      <-chan int
 	input     *inputQueue
+	writer    *terminalWriter // shared with the session; nil creates one
 }
 
 // terminalPointerShape tracks the one OSC 22 shape pushed for a terminal grab.
@@ -414,25 +428,52 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 	if r.Out == nil {
 		r.Out = os.Stdout
 	}
-	screen := loom.OpenRawScreen(r.Out)
+	writer := r.writer
+	if writer == nil {
+		writer = &terminalWriter{out: r.Out}
+	}
 	var pointerShape terminalPointerShape
-	defer func() { result = errors.Join(result, screen.Close()) }()
+	isTerm := term.IsTerminal(int(r.Out.Fd()))
 	defer func() {
-		_, err := io.WriteString(r.Out, mouseTracking(false)+pointerShape.cleanup(r.InputMode))
-		result = errors.Join(result, err)
+		seq := mouseTracking(false) + pointerShape.cleanup(r.InputMode)
+		if isTerm {
+			// Same sequence loom.RawScreen.Close emits, combined into a single
+			// bounded write so reset order holds and exit cannot hang on a dead PTY.
+			seq += "\x1b[?7h\x1b[?25h\n"
+		}
+		// Queued behind a frame write still in progress, never inside it.
+		result = errors.Join(result, writer.writeBounded(seq, terminalExitWriteTimeout))
 	}()
-	state := renderState{mode: r.Mode, color: r.Color, scale: r.Scale, clearMode: r.ClearMode, debug: r.Debug, info: r.Debug, capture: r.Capture, input: r.input, started: time.Now(), updateMode: RowUpdateFullIncremental, incremental: true, pipeline: [3]float64{-1, -1, -1}}
+	// Every write returns as soon as ctxDone closes, even on a dead link.
+	write := func(s string) error {
+		if s == "" {
+			return nil
+		}
+		return writer.write(ctxDone, s)
+	}
+	defer func() {
+		if errors.Is(result, errStopped) {
+			result = nil
+		}
+	}()
+	if isTerm {
+		// Hide the cursor and disable auto-wrap, as loom.OpenRawScreen does.
+		if err := write("\x1b[?25l\x1b[?7l"); err != nil {
+			return err
+		}
+	}
+	state := renderState{mode: r.Mode, color: r.Color, scale: r.Scale, clearMode: r.ClearMode, debug: r.Debug, info: r.Debug, capture: r.Capture, input: r.input, notice: r.Notice, hint: r.Hint, keyboard: r.keyboard, terminalMouse: r.InputMode == "terminal" && r.input != nil, started: time.Now(), updateMode: RowUpdateFullIncremental, incremental: true, pipeline: [3]float64{-1, -1, -1}}
 	if state.mode == "" {
 		state.mode = defaultRenderMode()
 	}
 	if r.Capture != nil {
 		// Report clicks (no motion) so a click in the terminal can regrab.
-		if _, err := io.WriteString(r.Out, "\x1b[?1000h\x1b[?1006h"); err != nil {
+		if err := write("\x1b[?1000h\x1b[?1006h"); err != nil {
 			return err
 		}
 	} else if r.InputMode == "terminal" && r.input != nil {
 		// Click reports stay in SGR format while all-motion reporting is released.
-		if _, err := io.WriteString(r.Out, terminalMouseTracking(false)); err != nil {
+		if err := write(terminalMouseTracking(false)); err != nil {
 			return err
 		}
 	}
@@ -448,10 +489,33 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 	period := time.Second / time.Duration(fps)
 	ticker := time.NewTicker(period)
 	defer ticker.Stop()
+	var pixelChanged chan struct{}
+	if r.pixel != nil {
+		pixelChanged = r.pixel.changed
+	}
+	var mouseGrabChanged chan struct{}
+	if r.mouseGrab != nil {
+		mouseGrabChanged = r.mouseGrab.changed
+	}
 	for {
 		select {
 		case <-ctxDone:
 			return nil
+		case <-mouseGrabChanged:
+			if want, ok := r.mouseGrab.take(); ok && (want || want != state.mouse) {
+				state.mouse = want
+				tracking := r.sendMouseTracking(state.mouse) + pointerShape.transition(r.InputMode, state.mouse)
+				if err := write(tracking); err != nil {
+					return err
+				}
+			}
+		case <-pixelChanged:
+			// The reply came after the grab: upgrade it now.
+			if state.mouse {
+				if err := write(r.sendMouseTracking(true)); err != nil {
+					return err
+				}
+			}
 		case key, ok := <-r.keys:
 			if !ok {
 				r.keys = nil
@@ -459,8 +523,8 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 			}
 			state.handleKey(key)
 			if (key == 'm' || key == 'M' || key == grabKey) && !(state.capture != nil && state.capture.regrabEnabled()) {
-				tracking := r.mouseTracking(state.mouse) + pointerShape.transition(r.InputMode, state.mouse)
-				if _, err := io.WriteString(r.Out, tracking); err != nil {
+				tracking := r.sendMouseTracking(state.mouse) + pointerShape.transition(r.InputMode, state.mouse)
+				if err := write(tracking); err != nil {
 					return err
 				}
 			}
@@ -486,8 +550,10 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 				}
 			}
 			renderStarted := monotonicNS()
+			state.updateWarning(time.Now())
 			canvas := state.frameRows(frame, cols, rows, fps, time.Now())
 			state.stats = frame.Stats
+			r.edgeState.update(frame.Stats)
 			v := state.viewport(frame.Width, frame.Height, cols, rows-state.statusHeight(cols, rows))
 			renderDone := monotonicNS()
 			state.updatePipeline(frame, goStarted, renderStarted, renderDone)
@@ -495,7 +561,7 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 			state.rowCount = len(canvas)
 			state.changedRows = int(math.Round(state.diffPercent * float64(state.rowCount) / 100))
 			outputStarted := monotonicNS()
-			if err := drawRowsModeWithClearMode(r.Out, screen, canvas, cols, rows, v, &state.lastRows, &state.lastV, state.getRowUpdateMode(), state.clearMode); err != nil {
+			if err := write(composeRows(r.Out, !isTerm, canvas, cols, rows, v, &state.lastRows, &state.lastV, state.getRowUpdateMode(), state.clearMode)); err != nil {
 				return err
 			}
 			state.outputMS = nsToMS(monotonicNS() - outputStarted)
@@ -527,6 +593,11 @@ type renderState struct {
 	outputMS              float64
 	mouse                 bool
 	capture               *CaptureDiagnostics
+	notice                string
+	hint                  string
+	terminalMouse         bool
+	keyboard              *keyboardCheck
+	warning               string
 	input                 *inputQueue
 	measured              float64
 	started               time.Time
@@ -754,11 +825,22 @@ func mouseTracking(enabled bool) string {
 	if enabled {
 		return "\x1b[?1000h\x1b[?1003h\x1b[?1006h\x1b[?1004h"
 	}
-	return "\x1b[?1000l\x1b[?1003l\x1b[?1006l\x1b[?1004l"
+	return pixelDisable + "\x1b[?1000l\x1b[?1003l\x1b[?1006l\x1b[?1004l"
+}
+
+func (r Renderer) sendMouseTracking(enabled bool) string {
+	if r.InputMode == "terminal" && enabled && r.pixel != nil && r.pixel.supported.Load() {
+		r.pixel.queries.Add(1)
+	}
+	return r.mouseTracking(enabled)
 }
 
 func (r Renderer) mouseTracking(enabled bool) string {
 	if r.InputMode == "terminal" {
+		if enabled && r.pixel != nil && r.pixel.supported.Load() {
+			// The query's reply marks where pixel reports begin.
+			return terminalMouseTracking(true) + pixelEnable + pixelQuery
+		}
 		return terminalMouseTracking(enabled)
 	}
 	return mouseTracking(enabled)
@@ -768,7 +850,8 @@ func terminalMouseTracking(enabled bool) string {
 	if enabled {
 		return mouseTracking(true)
 	}
-	return "\x1b[?1003l\x1b[?1000h\x1b[?1006h\x1b[?1004h"
+	// 1016 goes off first: it shares the format selection with 1006.
+	return "\x1b[?1003l\x1b[?1000h" + pixelDisable + "\x1b[?1006h\x1b[?1004h"
 }
 
 func (s renderState) viewport(width, height, cols, rows int) viewport {
@@ -838,8 +921,13 @@ func (s renderState) frameRows(frame Frame, cols, height, target int, now time.T
 		}
 	}
 	// Shown whenever values are readable, so the image never jumps.
-	if s.stats.Known && height > 2 && cols > 0 {
-		lines = append([]string{s.stats.line()}, lines...)
+	if status := s.statusLine(cols); status != "" && height > 2 && cols > 0 {
+		lines = append([]string{status}, lines...)
+	}
+	for _, notice := range []string{s.notice, s.warning} {
+		if notice != "" && height > 2 && cols > 0 {
+			lines = append(lines, notice)
+		}
 	}
 	for _, text := range lines {
 		line := loom.ClipRow(text, cols)
@@ -854,6 +942,27 @@ func (s renderState) frameRows(frame Frame, cols, height, target int, now time.T
 		canvas = drawHUD(canvas, frame, cols, height, s.mode, s.color, lines, v)
 	}
 	return canvas
+}
+
+// statusLine is the always-visible game row. Terminal mode keeps it in every
+// grab state and puts the grab hint first, so clipping cannot hide it. The
+// extra hint is added only if the whole line then fits in cols.
+func (s renderState) statusLine(cols int) string {
+	var parts []string
+	if s.terminalMouse && !s.mouse {
+		parts = append(parts, doomSpec.HUD.InfoBar.MouseReleasedHint)
+	}
+	if s.stats.Known {
+		parts = append(parts, s.stats.line())
+	}
+	if len(parts) == 0 && s.terminalMouse {
+		parts = append(parts, doomSpec.HUD.InfoBar.MouseGrabbedHint)
+	}
+	line := strings.Join(parts, " | ")
+	if s.terminalMouse && s.hint != "" && loom.StringWidth(line+" | "+s.hint) <= cols {
+		line += " | " + s.hint
+	}
+	return line
 }
 
 func (s renderState) hudLines(frame Frame, cols, target, rows int) []string {
@@ -1114,8 +1223,13 @@ func (s renderState) statusHeight(cols, rows int) int {
 		return 0
 	}
 	height := 0
-	if s.stats.Known && rows > 2 {
+	if (s.stats.Known || s.terminalMouse) && rows > 2 {
 		height = 1
+	}
+	for _, notice := range []string{s.notice, s.warning} {
+		if notice != "" && rows > 2 {
+			height++
+		}
 	}
 	if !s.infoVisible() {
 		return height
@@ -1196,6 +1310,20 @@ func drawRowsModeWithClearMode(out *os.File, screen *loom.RawScreen, rows []stri
 	if !term.IsTerminal(int(out.Fd())) && screen != nil {
 		return screen.Draw(rows)
 	}
+	s := composeRows(out, false, rows, cols, height, v, lastRows, lastV, updateMode, clearMode)
+	if s == "" {
+		return nil
+	}
+	_, err := io.WriteString(out, s)
+	return err
+}
+
+// composeRows returns the bytes that bring the terminal up to date and records
+// rows as drawn. Plain output, for a non-terminal, is every row on its own line.
+func composeRows(out *os.File, plain bool, rows []string, cols, height int, v viewport, lastRows *[]string, lastV *viewport, updateMode RowUpdateMode, clearMode string) string {
+	if plain {
+		return strings.Join(rows, "\n") + "\n"
+	}
 	if updateMode == "" {
 		updateMode = RowUpdateFullIncremental
 	}
@@ -1269,19 +1397,13 @@ func drawRowsModeWithClearMode(out *os.File, screen *loom.RawScreen, rows []stri
 		fmt.Fprintf(&buf, "\x1b[%d;1H\x1b[J", len(rows)+1)
 	}
 
-	if buf.Len() > 0 {
-		if _, err := io.WriteString(out, buf.String()); err != nil {
-			return err
-		}
-	}
-
 	if lastRows != nil {
 		*lastRows = append((*lastRows)[:0], rows...)
 	}
 	if lastV != nil {
 		*lastV = v
 	}
-	return nil
+	return buf.String()
 }
 
 // WriteFrame writes a single frame to an arbitrary writer for noninteractive use.
@@ -1598,4 +1720,12 @@ func evalFastSextantCell(p [6][4]byte, totalR, totalG, totalB, totalLuma int) co
 
 	_ = bestMask
 	return bestCell
+}
+
+// updateWarning shows the unsupported-terminal notice while the reply is overdue.
+func (s *renderState) updateWarning(now time.Time) {
+	s.warning = ""
+	if s.keyboard.overdue(now) {
+		s.warning = doomSpec.HUD.InfoBar.SSHUnsupportedNotice
+	}
 }

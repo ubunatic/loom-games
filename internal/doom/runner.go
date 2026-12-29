@@ -37,6 +37,9 @@ type Runner struct {
 	Stderr *os.File
 	// Stdin optionally supplies child input; nil disconnects terminal input.
 	Stdin io.Reader
+	// frameLockFile is inherited by the goom engine subprocess so an orphan
+	// still holds the flock until it exits.
+	frameLockFile *os.File
 }
 
 // Run launches the engine and waits for exit or a termination signal.
@@ -144,10 +147,26 @@ func (r Runner) Run(ctx context.Context) error {
 		}
 		cmd.Args = append(cmd.Args, "-extraconfig", config)
 	}
+	// Pass the read end of a pipe whose write end only this parent process holds.
+	// Unlike Pdeathsig (tied to the spawning OS thread in Go), pipe EOF fires
+	// reliably when the parent dies for any reason, including SIGKILL.
+	parentR, parentW, err := os.Pipe()
+	if err != nil {
+		return fmt.Errorf("create parent death pipe: %w", err)
+	}
+	defer parentW.Close()
+	cmd.ExtraFiles = []*os.File{parentR}
+	cmd.Env = replaceEnv(cmd.Env, ParentFDEnv, "3")
+	if goom && r.frameLockFile != nil {
+		cmd.ExtraFiles = append(cmd.ExtraFiles, r.frameLockFile)
+		cmd.Env = replaceEnv(cmd.Env, FrameLockFDEnv, "4")
+	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
+		_ = parentR.Close()
 		return fmt.Errorf("start %s: %w", name, err)
 	}
+	_ = parentR.Close()
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
 	select {
@@ -244,4 +263,31 @@ func replaceEnv(env []string, key, value string) []string {
 		out = append(out, key+"="+value)
 	}
 	return out
+}
+
+// StartParentWatcher watches the parent-death pipe fd. When the parent process
+// exits for any reason (including SIGKILL), the kernel closes the write end,
+// Read returns EOF, and this process terminates cleanly (or exits after a short
+// grace period).
+func StartParentWatcher(fd int) {
+	if fd < 3 {
+		return
+	}
+	syscall.CloseOnExec(fd)
+	go func() {
+		var buf [1]byte
+		for {
+			n, err := syscall.Read(fd, buf[:])
+			if err == syscall.EINTR {
+				continue
+			}
+			if n <= 0 {
+				break
+			}
+		}
+		_ = syscall.Close(fd)
+		_ = syscall.Kill(os.Getpid(), syscall.SIGTERM)
+		time.Sleep(500 * time.Millisecond)
+		os.Exit(0)
+	}()
 }

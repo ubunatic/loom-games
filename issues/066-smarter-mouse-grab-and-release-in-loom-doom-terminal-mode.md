@@ -1,6 +1,6 @@
 # 066 — Smarter mouse grab and release in loom-doom terminal mode
 
-**Status**: In Progress — terminal input-mode fix needs owner recheck in Kitty, Foot and Alacritty
+**Status**: In Progress — grab and SSH mouse fixes need owner recheck in Kitty, Foot and Alacritty
 **Priority**: P2 (Medium)
 **Severity**: Minor
 **Category**: Feature
@@ -76,3 +76,13 @@ does not have.
   pointer-hide escape is sent because the documented shape list has no hidden shape.
 - See the [Terminal Input Sprint study](../docs/studies/2026-10-06-terminal-input-sprint.md)
   for the root causes, architecture changes, and workflow learnings.
+
+## 6. SSH follow-up (2026-12-28, [076](076-make-loom-doom-mouse-look-usable-over-ssh.md))
+
+- The owner's `m` / click / second `Ctrl+G` findings: end-to-end tests that feed terminal bytes
+  through the input reader and renderer state pass for legacy and Kitty encodings on the code
+  before this change (the earlier renderer fix). Live recheck in Foot and Kitty is still open.
+- From section 3: SGR pixel reports (1016, after a DECRQM reply) and turning at the side edges are
+  implemented; see [LoomDoom](../docs/LoomDoom.md), "Playing over SSH". The released status row now
+  shows how to grab.
+- Pointer hiding and lock remain impossible from the terminal side.

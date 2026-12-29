@@ -60,16 +60,19 @@ func readKeys(ctx context.Context, fd int, keys chan<- int, cancel context.Cance
 		translator = options[0]
 	}
 	if translator != nil {
-		if translator.cols <= 0 && term.IsTerminal(fd) {
-			if w, h, err := term.GetSize(fd); err == nil && w > 0 {
-				translator.cols = w
-				translator.rows = h
-			}
+		if term.IsTerminal(fd) {
+			translator.resize(terminalSize(fd))
 		}
 		translator.shortcut = func(key int) error {
 			if keyHasBinding("quit", key) {
 				cancel()
 				return nil
+			}
+			if translator.mouseGrab != nil && translator.mode == "terminal" && keyHasBinding("mouse_toggle", key) {
+				want := !translator.mouse
+				err := translator.setMouse(want)
+				translator.mouseGrab.request(want)
+				return err
 			}
 			select {
 			case keys <- key:
@@ -85,10 +88,18 @@ func readKeys(ctx context.Context, fd int, keys chan<- int, cancel context.Cance
 	poll := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}
 	var buf [1]byte
 	var sequence []byte
-	var sequenceAt time.Time
+	var sequenceAt, sizedAt time.Time
+	watchSize := translator != nil && term.IsTerminal(fd)
 	for ctx.Err() == nil {
+		if watchSize && time.Since(sizedAt) >= 100*time.Millisecond {
+			sizedAt = time.Now()
+			translator.resize(terminalSize(fd))
+		}
 		if translator != nil {
 			if err := translator.expire(time.Now()); err != nil {
+				return err
+			}
+			if err := translator.tick(time.Now()); err != nil {
 				return err
 			}
 		}
@@ -237,6 +248,14 @@ func readKeys(ctx context.Context, fd int, keys chan<- int, cancel context.Cance
 	return nil
 }
 
+func terminalSize(fd int) winSize {
+	ws, err := unix.IoctlGetWinsize(fd, unix.TIOCGWINSZ)
+	if err != nil {
+		return winSize{}
+	}
+	return winSize{cols: int(ws.Col), rows: int(ws.Row), width: int(ws.Xpixel), height: int(ws.Ypixel)}
+}
+
 // sdlEvent is SDL2's 56-byte event union, serialized explicitly to avoid Go/C
 // struct padding differences. SDL's scancode values are part of its stable ABI.
 type sdlEvent [inputEventSize]byte
@@ -272,6 +291,8 @@ func keyMapping(code int) (scan, sym int) {
 		scan = 82
 	case 57353:
 		scan = 81
+	case 57362:
+		scan = 72 // Kitty Pause
 	case 57441:
 		scan = 225 // left shift
 	case 57442:
@@ -329,19 +350,34 @@ func localActionKey(code int) bool {
 }
 
 type inputTranslator struct {
-	mode          string
-	captureRegrab func() bool
-	emit          func(sdlEvent) error
-	held          map[int]heldKey
-	mouse         bool
-	clickToGrab   bool
-	x, y          int
-	position      bool
-	buttons       uint32
-	shortcut      func(int) error
-	kittyReports  bool
-	cols, rows    int
-	mouseScale    int
+	mode           string
+	captureRegrab  func() bool
+	emit           func(sdlEvent) error
+	free           func() uint32
+	pendDX, pendDY int
+	pending        []sdlEvent
+	held           map[int]heldKey
+	mouse          bool
+	clickToGrab    bool
+	x, y           int
+	position       bool
+	buttons        uint32
+	shortcut       func(int) error
+	kittyReports   bool
+	cols, rows     int
+	mouseScale     int
+	pixel          *pixelMouse
+	mouseGrab      *mouseGrabState
+	probed         bool
+	pixels         bool // reports currently carry pixel coordinates
+	size           winSize
+	cellW, cellH   float64
+	remX, remY     float64
+	edge           edgeTurn
+	edgeState      *edgeState
+	paused         bool
+	pauseReset     uint64
+	keyboard       *keyboardCheck
 }
 
 func (p *inputTranslator) sensitivity() int {
@@ -376,8 +412,17 @@ func (p *inputTranslator) key(code, action, mods int, kitty bool, now time.Time)
 	if p.mode != "terminal" && p.mode != "capture" {
 		return nil
 	}
-	if p.mode == "terminal" && action == 1 && code == 'g' && mods&4 != 0 && doomSpec.HasBinding("grab_release", "Ctrl+G") {
-		return p.toggleMouseGrab()
+	if p.mode == "terminal" && (code == 'g' || code == 'G') && mods&4 != 0 && doomSpec.HasBinding("grab_release", "Ctrl+G") {
+		if action == 1 {
+			return p.toggleMouseGrab()
+		}
+		return nil
+	}
+	if p.mode == "terminal" && code == 57362 && action == 1 {
+		p.syncPauseReset()
+		if !p.edgeState.isBlocked() {
+			p.paused = !p.paused
+		}
 	}
 	scan, sym := keyMapping(code)
 	if scan == 0 {
@@ -421,7 +466,7 @@ func (p *inputTranslator) key(code, action, mods int, kitty bool, now time.Time)
 	if action == 3 {
 		e.put(0, 0x301)
 		e[12] = 0
-		if err := p.emit(e); err != nil {
+		if err := p.emitNonMotion(e); err != nil {
 			return err
 		}
 		delete(p.held, scan)
@@ -431,7 +476,7 @@ func (p *inputTranslator) key(code, action, mods int, kitty bool, now time.Time)
 	if exists {
 		e[13] = 1
 	}
-	if err := p.emit(e); err != nil {
+	if err := p.emitNonMotion(e); err != nil {
 		return err
 	}
 	deadline := time.Time{}
@@ -447,13 +492,101 @@ func (p *inputTranslator) key(code, action, mods int, kitty bool, now time.Time)
 	return nil
 }
 
+const maxPendingEvents = 256
+
+func isReleaseEvent(e sdlEvent) bool {
+	typ := binary.LittleEndian.Uint32(e[0:4])
+	return typ == 0x301 || typ == 0x402
+}
+
+func (p *inputTranslator) enqueuePending(e sdlEvent) {
+	if len(p.pending) >= maxPendingEvents && !isReleaseEvent(e) {
+		return
+	}
+	p.pending = append(p.pending, e)
+}
+
+func (p *inputTranslator) dropPendingPrefix(n int) {
+	rem := len(p.pending) - n
+	if rem <= 0 {
+		p.pending = nil
+		return
+	}
+	if cap(p.pending) > 2*maxPendingEvents && rem <= maxPendingEvents {
+		fresh := make([]sdlEvent, rem)
+		copy(fresh, p.pending[n:])
+		p.pending = fresh
+		return
+	}
+	copy(p.pending, p.pending[n:])
+	p.pending = p.pending[:rem]
+}
+
+func (p *inputTranslator) flushPending() error {
+	consumed := 0
+	for consumed < len(p.pending) {
+		err := p.emit(p.pending[consumed])
+		if errors.Is(err, errInputQueueFull) {
+			break
+		}
+		if err != nil {
+			p.dropPendingPrefix(consumed)
+			return err
+		}
+		consumed++
+	}
+	if consumed > 0 {
+		p.dropPendingPrefix(consumed)
+	}
+	if len(p.pending) > 0 {
+		return nil
+	}
+	if (p.pendDX != 0 || p.pendDY != 0) && (p.free == nil || p.free() > inputMotionReserve) {
+		e := sdlEvent{}
+		e.put(0, 0x400)
+		e.put(16, int(p.buttons))
+		e.put(28, p.pendDX)
+		e.put(32, p.pendDY)
+		err := p.emit(e)
+		if errors.Is(err, errInputQueueFull) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		p.pendDX, p.pendDY = 0, 0
+	}
+	return nil
+}
+
+func (p *inputTranslator) emitNonMotion(e sdlEvent) error {
+	if err := p.flushPending(); err != nil {
+		return err
+	}
+	if len(p.pending) > 0 {
+		p.enqueuePending(e)
+		return nil
+	}
+	if err := p.emit(e); err != nil {
+		if errors.Is(err, errInputQueueFull) {
+			p.enqueuePending(e)
+			return nil
+		}
+		return err
+	}
+	return nil
+}
+
 func (p *inputTranslator) expire(now time.Time) error {
+	if err := p.flushPending(); err != nil {
+		return err
+	}
 	for scan, held := range p.held {
 		if !held.deadline.IsZero() && !now.Before(held.deadline) {
 			e := held.event
 			e.put(0, 0x301)
 			e[12], e[13] = 0, 0
-			if err := p.emit(e); err != nil {
+			if err := p.emitNonMotion(e); err != nil {
 				return err
 			}
 			delete(p.held, scan)
@@ -463,16 +596,21 @@ func (p *inputTranslator) expire(now time.Time) error {
 }
 
 func (p *inputTranslator) toggleMouse() error {
-	p.mouse = !p.mouse
-	p.clickToGrab = !p.mouse
-	p.position = false
+	return p.setMouse(!p.mouse)
+}
+
+func (p *inputTranslator) setMouse(want bool) error {
+	p.mouse = want
+	p.clickToGrab = !want
+	p.pixels = false
+	p.forgetPointer()
 	if !p.mouse {
 		for _, button := range []int{1, 3} {
 			if p.buttons&(1<<uint(button-1)) != 0 {
 				e := sdlEvent{}
 				e.put(0, 0x402)
 				e[16] = byte(button)
-				if err := p.emit(e); err != nil {
+				if err := p.emitNonMotion(e); err != nil {
 					return err
 				}
 			}
@@ -512,6 +650,10 @@ func (p *inputTranslator) sequence(seq string, now time.Time) error {
 	if seq == "\x1b[O" {
 		return p.releaseInput()
 	}
+	if strings.HasPrefix(seq, "\x1b[?") && strings.HasSuffix(seq, "$y") {
+		p.modeReport(seq)
+		return nil
+	}
 	if strings.HasPrefix(seq, "\x1b[?") && strings.HasSuffix(seq, "u") {
 		// A Kitty query response has exactly one decimal flag field. Accept
 		// only supported flag combinations so unrelated private CSI replies
@@ -522,6 +664,9 @@ func (p *inputTranslator) sequence(seq string, now time.Time) error {
 		}
 		flags, err := strconv.Atoi(fields[0])
 		if err == nil && flags >= 0 && (flags == 0 || flags == 1 || flags == 3 || flags == 7 || flags == 11 || flags == 15) {
+			if p.keyboard != nil {
+				p.keyboard.confirmed.Store(true)
+			}
 			p.kittyReports = flags&2 != 0
 		}
 		return nil
@@ -545,17 +690,21 @@ func (p *inputTranslator) sequence(seq string, now time.Time) error {
 		return nil
 	}
 	if strings.HasPrefix(seq, "\x1b[<") {
+		if len(seq) < len("\x1b[<0M") || seq[len(seq)-1] != 'M' && seq[len(seq)-1] != 'm' {
+			return nil
+		}
 		if p.mode == "terminal" && !p.mouse && p.clickToGrab {
-			if len(seq) < len("\x1b[<0M") || seq[len(seq)-1] != 'M' && seq[len(seq)-1] != 'm' {
-				return nil
-			}
 			parts := strings.Split(seq[3:len(seq)-1], ";")
 			if len(parts) == 3 && seq[len(seq)-1] == 'M' {
 				b, err := strconv.Atoi(parts[0])
 				if err == nil && b >= 0 && b&(32|64) == 0 && b&3 != 3 {
 					button := (b & 3) + 1
 					if button == 1 || button == 3 {
-						p.clickToGrab = false
+						if p.mouseGrab != nil {
+							err := p.setMouse(true)
+							p.mouseGrab.request(true)
+							return err
+						}
 						if p.shortcut != nil {
 							bindings := doomSpec.Controls.Actions["mouse_toggle"]
 							if len(bindings) > 0 {
@@ -581,23 +730,30 @@ func (p *inputTranslator) sequence(seq string, now time.Time) error {
 		if err != nil {
 			return nil
 		}
+		// Kitty marks "pointer left the window" with bit 8 in pixel mode; its
+		// coordinates must be ignored.
+		if b&256 != 0 {
+			return nil
+		}
+		// Pixel coordinates can reach zero or below while dragging outside.
+		low := 1
+		if p.pixels {
+			low = -32768
+		}
 		x, err := strconv.Atoi(parts[1])
-		if err != nil || x < 1 || x > 32767 {
+		if err != nil || x < low || x > 32767 {
 			return nil
 		}
 		y, err := strconv.Atoi(parts[2])
-		if err != nil || y < 1 || y > 32767 {
+		if err != nil || y < low || y > 32767 {
 			return nil
 		}
 		if p.position && (x != p.x || y != p.y) {
-			scale := p.sensitivity()
-			e := sdlEvent{}
-			e.put(0, 0x400)
-			e.put(16, int(p.buttons))
-			e.put(28, (x-p.x)*scale)
-			e.put(32, (y-p.y)*scale)
-			if err := p.emit(e); err != nil {
-				return err
+			p.trackEdge(x, now)
+			if dx, dy := p.pointerDelta(x, y); dx != 0 || dy != 0 {
+				if err := p.motion(dx, dy); err != nil {
+					return err
+				}
 			}
 		}
 		p.x, p.y, p.position = x, y, true
@@ -621,7 +777,7 @@ func (p *inputTranslator) sequence(seq string, now time.Time) error {
 		}
 		e.put(20, x)
 		e.put(24, y)
-		return p.emit(e)
+		return p.emitNonMotion(e)
 	}
 	if strings.HasSuffix(seq, "u") {
 		parts := strings.Split(seq[2:len(seq)-1], ";")
@@ -645,8 +801,25 @@ func (p *inputTranslator) sequence(seq string, now time.Time) error {
 				}
 			}
 		}
-		if action == 1 && code == 'g' && mods&4 != 0 && doomSpec.HasBinding("grab_release", "Ctrl+G") && p.mode == "terminal" {
-			return p.toggleMouseGrab()
+		if (code == 'g' || code == 'G') && mods&4 != 0 && doomSpec.HasBinding("grab_release", "Ctrl+G") && p.mode == "terminal" {
+			if action == 1 {
+				return p.toggleMouseGrab()
+			}
+			return nil
+		}
+		if code == 27 && p.mode == "terminal" && doomSpec.HasBinding("grab_release", "Esc") {
+			if action == 1 {
+				if err := p.key(27, 1, mods, kitty, now); err != nil {
+					return err
+				}
+				return p.releaseInput()
+			}
+			if action == 3 {
+				if _, held := p.held[41]; held {
+					return p.key(27, 3, mods, kitty, now)
+				}
+			}
+			return nil
 		}
 		if code == 57373 || code == 99 && mods&4 != 0 {
 			if action != 3 && p.shortcut != nil {
@@ -701,14 +874,45 @@ func (p *inputTranslator) sequence(seq string, now time.Time) error {
 	return nil
 }
 
+// motion queues one relative mouse event. When the queue is near full
+// (<= inputMotionReserve free slots) or pending key/button events are waiting,
+// deltas are accumulated so no movement is lost and key/button slots stay free.
+func (p *inputTranslator) motion(dx, dy int) error {
+	if err := p.flushPending(); err != nil {
+		return err
+	}
+	p.pendDX += dx
+	p.pendDY += dy
+	if len(p.pending) > 0 {
+		return nil
+	}
+	if p.free != nil && p.free() <= inputMotionReserve {
+		return nil
+	}
+	e := sdlEvent{}
+	e.put(0, 0x400)
+	e.put(16, int(p.buttons))
+	e.put(28, p.pendDX)
+	e.put(32, p.pendDY)
+	if err := p.emit(e); err != nil {
+		if errors.Is(err, errInputQueueFull) {
+			return nil
+		}
+		return err
+	}
+	p.pendDX, p.pendDY = 0, 0
+	return nil
+}
+
 // releaseInput pairs every terminal-mode press with a release when focus or
 // the explicit grab-release binding ends input capture.
 func (p *inputTranslator) releaseInput() error {
+	p.edge = edgeTurn{} // first, so that a failed release cannot leave it turning
 	for scan, held := range p.held {
 		e := held.event
 		e.put(0, 0x301)
 		e[12], e[13] = 0, 0
-		if err := p.emit(e); err != nil {
+		if err := p.emitNonMotion(e); err != nil {
 			return err
 		}
 		delete(p.held, scan)
@@ -720,29 +924,50 @@ func (p *inputTranslator) releaseInput() error {
 		e := sdlEvent{}
 		e.put(0, 0x402)
 		e[16] = byte(button)
-		if err := p.emit(e); err != nil {
+		if err := p.emitNonMotion(e); err != nil {
 			return err
 		}
 	}
 	p.buttons = 0
-	p.position = false
+	p.forgetPointer()
+	if p.mode == "terminal" && p.mouseGrab != nil {
+		p.mouse = false
+		p.clickToGrab = true
+		p.pixels = false
+		p.mouseGrab.request(false)
+		return nil
+	}
 	if p.mode == "terminal" && p.mouse && p.shortcut != nil {
 		bindings := doomSpec.Controls.Actions["mouse_toggle"]
 		if len(bindings) > 0 {
 			binding := []rune(bindings[0])
 			if len(binding) > 0 {
-				return p.shortcut(int(binding[0]))
+				err := p.shortcut(int(binding[0]))
+				// If the shortcut channel was full, toggleMouse did not run;
+				// never lose a grab release on focus loss.
+				if p.mouse {
+					p.mouse = false
+					p.clickToGrab = true
+					p.pixels = false
+				}
+				return err
 			}
 		}
 	}
 	p.mouse = false
 	p.clickToGrab = true
+	p.pixels = false
 	return nil
 }
 
 func (p *inputTranslator) toggleMouseGrab() error {
 	if p.mouse {
 		return p.releaseInput()
+	}
+	if p.mode == "terminal" && p.mouseGrab != nil {
+		err := p.setMouse(true)
+		p.mouseGrab.request(true)
+		return err
 	}
 	if p.shortcut == nil {
 		return nil

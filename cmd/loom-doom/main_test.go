@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -18,7 +19,26 @@ func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == doom.EngineCommand {
 		os.Exit(2)
 	}
-	os.Exit(m.Run())
+	dir, err := os.MkdirTemp("", "loom-doom-cmd-test-*")
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "create test frame dir: %v\n", err)
+		os.Exit(1)
+	}
+	// Do not overwrite an explicit LOOM_DOOM_FRAME_SHM passed to a test helper subprocess.
+	if os.Getenv(doom.FrameSHMEnv) == "" {
+		if err := os.Setenv(doom.FrameSHMEnv, filepath.Join(dir, "default_frame.shm")); err != nil {
+			_ = os.RemoveAll(dir)
+			fmt.Fprintf(os.Stderr, "set %s: %v\n", doom.FrameSHMEnv, err)
+			os.Exit(1)
+		}
+	}
+	// Never let a test invoke the real goom engine, which hardcodes /dev/shm/loom_doom_shm.
+	runGoomEngine = func(args []string) error {
+		return fmt.Errorf("test guard: real goomengine.Run blocked (args=%v)", args)
+	}
+	code := m.Run()
+	_ = os.RemoveAll(dir)
+	os.Exit(code)
 }
 
 func TestHelpAndFlagValidation(t *testing.T) {
@@ -214,6 +234,7 @@ func TestFlagValueCompletion(t *testing.T) {
 func TestRootStillRunsGame(t *testing.T) {
 	// A missing shim proves dispatch reaches the game without launching Doom.
 	t.Chdir(t.TempDir())
+	t.Setenv("DOOMWADDIR", testIWADDir(t, "doom1.wad"))
 	t.Setenv("LOOM_DOOM_SHIM", filepath.Join(t.TempDir(), "missing.so"))
 	for _, args := range [][]string{{"--engine=chocolate"}, {"--engine=chocolate", "--mode=terminal", "--render-mode=six", "--fps=60"}, {"--engine=chocolate", "--mode=capture", "--debug"}} {
 		var out bytes.Buffer
@@ -226,6 +247,7 @@ func TestRootStillRunsGame(t *testing.T) {
 
 func TestExplicitShimFlag(t *testing.T) {
 	t.Chdir(t.TempDir())
+	t.Setenv("DOOMWADDIR", testIWADDir(t, "doom1.wad"))
 	var out bytes.Buffer
 	err := execute([]string{"--engine=chocolate", "--shim=" + filepath.Join(t.TempDir(), "missing.so")}, &out)
 	if err == nil || !strings.Contains(err.Error(), "capture shim") {
@@ -235,6 +257,7 @@ func TestExplicitShimFlag(t *testing.T) {
 
 func TestColorFlagAliases(t *testing.T) {
 	t.Chdir(t.TempDir())
+	t.Setenv("DOOMWADDIR", testIWADDir(t, "doom1.wad"))
 	t.Setenv("LOOM_DOOM_SHIM", filepath.Join(t.TempDir(), "missing.so"))
 	for _, flag := range []string{"--color", "--palette"} {
 		for _, mode := range []string{"truecolor", "gray256", "gray16", "mono"} {
@@ -256,6 +279,7 @@ func TestColorFlagAliases(t *testing.T) {
 
 func TestScaleFlags(t *testing.T) {
 	t.Chdir(t.TempDir())
+	t.Setenv("DOOMWADDIR", testIWADDir(t, "doom1.wad"))
 	t.Setenv("LOOM_DOOM_SHIM", filepath.Join(t.TempDir(), "missing.so"))
 	for _, scale := range []string{"scaled", "safe", "fullwidth"} {
 		var out bytes.Buffer
@@ -269,19 +293,287 @@ func TestScaleFlags(t *testing.T) {
 func TestResolveEngine(t *testing.T) {
 	for _, tc := range []struct {
 		engine, mode         string
-		modeSet              bool
+		modeSet, ssh         bool
 		wantEngine, wantMode string
+		forwarded            bool
 	}{
-		{"", "", false, "goom", "capture"},
-		{"", "terminal", true, "goom", "terminal"},
-		{"", "hybrid", true, "chocolate", "hybrid"},
-		{"", "", true, "chocolate", ""},
-		{"chocolate", "", false, "chocolate", "default"},
-		{"goom", "choco", true, "goom", "choco"},
+		{"", "", false, false, "goom", "capture", false},
+		{"", "terminal", true, false, "goom", "terminal", false},
+		{"", "hybrid", true, false, "chocolate", "hybrid", false},
+		{"", "", true, false, "chocolate", "", false},
+		{"chocolate", "", false, false, "chocolate", "default", false},
+		{"goom", "choco", true, false, "goom", "choco", false},
+		// Over SSH the capture window would open on the wrong machine.
+		{"", "", false, true, "goom", "terminal", false},
+		{"goom", "", false, true, "goom", "terminal", false},
+		{"chocolate", "", false, true, "chocolate", "default", false},
+		{"", "capture", true, true, "goom", "capture", false},
+		{"", "hybrid", true, true, "chocolate", "hybrid", false},
+		// A forwarded display puts the capture window on the player's computer.
+		{"", "", false, true, "goom", "capture", true},
+		{"", "terminal", true, true, "goom", "terminal", true},
+		{"chocolate", "", false, true, "chocolate", "default", true},
 	} {
-		engine, mode := resolveEngine(tc.engine, tc.mode, "default", tc.modeSet)
+		engine, mode := resolveEngine(tc.engine, tc.mode, "default", tc.modeSet, tc.ssh, tc.forwarded)
 		if engine != tc.wantEngine || mode != tc.wantMode {
-			t.Errorf("resolveEngine(%q, %q, %v) = %q, %q", tc.engine, tc.mode, tc.modeSet, engine, mode)
+			t.Errorf("resolveEngine(%q, %q, %v, ssh=%v, forwarded=%v) = %q, %q", tc.engine, tc.mode, tc.modeSet, tc.ssh, tc.forwarded, engine, mode)
 		}
+	}
+}
+
+func TestForwardedDisplay(t *testing.T) {
+	for display, want := range map[string]bool{
+		"":                         false,
+		"wayland-0":                false,
+		"wayland-1":                false,
+		"wayland-custom":           false,
+		"/run/user/1000/wayland-0": false,
+		"wayland-Ab3dEf9hIj":       true,
+		"wayland-Ab3dEf9hIj0":      false,
+	} {
+		t.Setenv("WAYLAND_DISPLAY", display)
+		if got := forwardedDisplay(); got != want {
+			t.Errorf("forwardedDisplay(%q) = %v", display, got)
+		}
+	}
+}
+
+func TestApplySSH(t *testing.T) {
+	loaded, err := spec.LoadDoomSpec()
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := loaded.HUD.InfoBar
+	for _, tc := range []struct {
+		mode                    string
+		modeSet, ssh, forwarded bool
+		notice, fallback, hint  string
+	}{
+		{"capture", false, false, false, "", "", ""},
+		{"capture", true, false, true, "", "", ""},
+		{"capture", true, true, false, info.SSHCaptureNotice, "", ""},
+		{"capture", true, true, true, "", "", ""},
+		{"capture", false, true, true, "", info.SSHCaptureFallbackNotice, ""},
+		{"terminal", false, true, false, "", "", info.SSHWaypipeHint},
+		{"terminal", true, true, true, "", "", ""},
+		{"terminal", true, false, false, "", "", ""},
+	} {
+		var r doom.Renderer
+		applySSH(&r, info, tc.mode, tc.modeSet, tc.ssh, tc.forwarded)
+		if r.SSH != tc.ssh || r.Notice != tc.notice || r.CaptureFallback != tc.fallback || r.Hint != tc.hint {
+			t.Errorf("applySSH(%+v) = notice %q, fallback %q, hint %q", tc, r.Notice, r.CaptureFallback, r.Hint)
+		}
+	}
+}
+
+func TestSSHSession(t *testing.T) {
+	for _, tc := range []struct {
+		connection, tty string
+		want            bool
+	}{{"", "", false}, {"198.51.100.1 1 198.51.100.2 22", "", true}, {"", "/dev/pts/1", true}} {
+		t.Setenv("SSH_CONNECTION", tc.connection)
+		t.Setenv("SSH_TTY", tc.tty)
+		if got := sshSession(); got != tc.want {
+			t.Errorf("sshSession(%q, %q) = %v", tc.connection, tc.tty, got)
+		}
+	}
+}
+
+func testIWADDir(t *testing.T, name string) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, name), []byte("not-a-wad"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func TestEngineAndRootIWADResolution(t *testing.T) {
+	origSystem := doom.SystemIWADDirs
+	doom.SystemIWADDirs = nil
+	t.Cleanup(func() { doom.SystemIWADDirs = origSystem })
+	origRunGoom := runGoomEngine
+	runGoomEngine = func(args []string) error {
+		if hasFlag(args, "h") {
+			return nil
+		}
+		for i := 0; i < len(args)-1; i++ {
+			if args[i] == "-iwad" {
+				return errors.New("fake goom iwad: " + args[i+1])
+			}
+		}
+		if _, err := os.Stat("doom1.wad"); err == nil {
+			return errors.New("fake goom cwd iwad: doom1.wad")
+		}
+		return errors.New("no IWAD found")
+	}
+	t.Cleanup(func() { runGoomEngine = origRunGoom })
+	t.Run("missing IWAD names setup", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		t.Setenv("HOME", t.TempDir())
+		t.Setenv("DOOMWADDIR", "")
+		var out bytes.Buffer
+		err := execute([]string{"engine", "-nosound"}, &out)
+		if err == nil || !strings.Contains(err.Error(), "loom-doom setup") {
+			t.Errorf("execute(engine -nosound) = %v, want loom-doom setup error", err)
+		}
+	})
+	t.Run("engine -h works without IWAD", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		t.Setenv("HOME", t.TempDir())
+		t.Setenv("DOOMWADDIR", "")
+		var out bytes.Buffer
+		if err := execute([]string{"engine", "-h"}, &out); err != nil {
+			t.Fatalf("execute(engine -h) = %v, want nil", err)
+		}
+	})
+	t.Run("doom2 beats doom1 and setup keeps it", func(t *testing.T) {
+		t.Setenv("HOME", t.TempDir())
+		dir := testIWADDir(t, "doom1.wad")
+		want := filepath.Join(dir, "doom2.wad")
+		if err := os.WriteFile(want, []byte("not-a-wad"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("DOOMWADDIR", dir)
+		var setupOut bytes.Buffer
+		if err := execute([]string{"setup", "--dry-run", "--no-packages", "--no-shell"}, &setupOut); err != nil {
+			t.Fatalf("setup --dry-run: %v", err)
+		}
+		if !strings.Contains(setupOut.String(), "wad: found doom2 at "+want) || strings.Contains(setupOut.String(), "downloading") {
+			t.Fatalf("setup output = %q, want doom2 found without download", setupOut.String())
+		}
+		var out bytes.Buffer
+		err := execute([]string{"engine", "-nosound"}, &out)
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("execute(engine -nosound) = %v, want doom2.wad", err)
+		}
+	})
+	t.Run("uppercase DOOM.WAD found", func(t *testing.T) {
+		t.Setenv("HOME", t.TempDir())
+		dir := testIWADDir(t, "DOOM.WAD")
+		want := filepath.Join(dir, "DOOM.WAD")
+		t.Setenv("DOOMWADDIR", dir)
+		var out bytes.Buffer
+		err := execute([]string{"engine", "-nosound"}, &out)
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("execute(engine -nosound) = %v, want DOOM.WAD", err)
+		}
+	})
+	t.Run("cwd WAD still found by goom", func(t *testing.T) {
+		cwd := t.TempDir()
+		t.Chdir(cwd)
+		t.Setenv("HOME", t.TempDir())
+		t.Setenv("DOOMWADDIR", "")
+		if err := os.WriteFile(filepath.Join(cwd, "doom1.wad"), []byte("not-a-wad"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		err := execute([]string{"engine", "-nosound"}, &out)
+		if err == nil || strings.Contains(err.Error(), "no IWAD found") || strings.Contains(err.Error(), "loom-doom setup") {
+			t.Fatalf("execute(engine -nosound) = %v, want goom to pick up cwd doom1.wad", err)
+		}
+		if !strings.Contains(err.Error(), "doom1.wad") {
+			t.Fatalf("execute(engine -nosound) = %v, want error referencing doom1.wad", err)
+		}
+	})
+	t.Run("DOOMWADDIR doom1 reaches engine", func(t *testing.T) {
+		t.Setenv("HOME", t.TempDir())
+		dir := testIWADDir(t, "doom1.wad")
+		t.Setenv("DOOMWADDIR", dir)
+		var out bytes.Buffer
+		err := execute([]string{"engine", "-nosound"}, &out)
+		if err == nil || strings.Contains(err.Error(), "no IWAD found") {
+			t.Fatalf("execute(engine -nosound) = %v, expected goom to receive resolved -iwad", err)
+		}
+		if !strings.Contains(err.Error(), filepath.Join(dir, "doom1.wad")) {
+			t.Fatalf("execute(engine -nosound) = %v, want error referencing resolved doom1.wad", err)
+		}
+	})
+	t.Run("HOME freedoom1 reaches engine and setup", func(t *testing.T) {
+		home := t.TempDir()
+		t.Setenv("HOME", home)
+		t.Setenv("DOOMWADDIR", "")
+		dir := filepath.Join(home, ".local", "share", "games", "doom")
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+		want := filepath.Join(dir, "freedoom1.wad")
+		if err := os.WriteFile(want, []byte("not-a-wad"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		var setupOut bytes.Buffer
+		if err := execute([]string{"setup", "--dry-run", "--no-packages", "--no-shell"}, &setupOut); err != nil {
+			t.Fatalf("setup --dry-run: %v", err)
+		}
+		if !strings.Contains(setupOut.String(), "wad: found freedoom1 at "+want) {
+			t.Fatalf("setup output = %q, want freedoom1 at %s", setupOut.String(), want)
+		}
+		var out bytes.Buffer
+		err := execute([]string{"engine", "-nosound"}, &out)
+		if err == nil || strings.Contains(err.Error(), "no IWAD found") {
+			t.Fatalf("execute(engine -nosound) = %v, expected goom to receive resolved freedoom1.wad", err)
+		}
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("execute(engine -nosound) = %v, want error referencing %s", err, want)
+		}
+	})
+	t.Run("explicit -iwad respected", func(t *testing.T) {
+		t.Setenv("HOME", t.TempDir())
+		t.Setenv("DOOMWADDIR", "")
+		explicit := filepath.Join(t.TempDir(), "custom.wad")
+		var out bytes.Buffer
+		err := execute([]string{"engine", "-iwad", explicit, "-nosound"}, &out)
+		if err == nil || strings.Contains(err.Error(), "loom-doom setup") || !strings.Contains(err.Error(), explicit) {
+			t.Fatalf("execute(engine -iwad custom) = %v, want explicit path used", err)
+		}
+	})
+	t.Run("hasFlag", func(t *testing.T) {
+		for _, tc := range []struct {
+			args []string
+			want bool
+		}{
+			{[]string{"-nosound"}, false},
+			{[]string{"-iwad", "a.wad"}, true},
+			{[]string{"--iwad=a.wad"}, true},
+			{[]string{"-iwad=a.wad"}, true},
+			{[]string{"--", "-iwad", "a.wad"}, false},
+		} {
+			if got := hasFlag(tc.args, "iwad"); got != tc.want {
+				t.Errorf("hasFlag(%v, iwad) = %v, want %v", tc.args, got, tc.want)
+			}
+		}
+	})
+}
+
+func TestWadListInstallHints(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("DOOMWADDIR", "")
+	var out bytes.Buffer
+	if err := execute([]string{"wad", "list"}, &out); err != nil {
+		t.Fatalf("wad list: %v", err)
+	}
+	for _, line := range strings.Split(strings.TrimSpace(out.String()), "\n") {
+		switch {
+		case strings.HasPrefix(line, "doom1\t"):
+			if !strings.Contains(line, "loom-doom wad fetch doom1") {
+				t.Errorf("doom1 line = %q, want wad fetch hint", line)
+			}
+		case strings.HasPrefix(line, "freedoom1\t"), strings.HasPrefix(line, "freedoom2\t"):
+			if !strings.Contains(line, "Freedoom package") || strings.Contains(line, "wad fetch") {
+				t.Errorf("freedoom line = %q, want Freedoom package hint without wad fetch", line)
+			}
+		}
+	}
+}
+
+func TestReportErrorSkipsStalledTerminal(t *testing.T) {
+	var out strings.Builder
+	reportError(&out, errors.Join(doom.ErrTerminalStalled, errors.New("other")))
+	if out.Len() != 0 {
+		t.Fatalf("printed to a stalled terminal: %q", out.String())
+	}
+	reportError(&out, errors.New("boom"))
+	if out.String() != "boom\n" {
+		t.Fatalf("reportError = %q", out.String())
 	}
 }

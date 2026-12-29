@@ -345,14 +345,22 @@ func TestRunnerOutOfTreeEmbeddedShim(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := filepath.Join(workDir, "output")
+	privateFrame := filepath.Join(workDir, "frame.shm")
 	r := Runner{
 		Binary: bin,
 		Args:   []string{"-test.run=^TestRunnerHelper$", "--"},
-		Env:    []string{"LOOM_DOOM_TEST_OUTPUT=" + out},
+		Env:    []string{"LOOM_DOOM_TEST_OUTPUT=" + out, FrameSHMEnv + "=" + privateFrame},
 	}
 
 	if err := r.Run(context.Background()); err != nil {
 		t.Fatalf("out-of-tree run failed: %v", err)
+	}
+	info, err := os.Stat(privateFrame)
+	if err != nil {
+		t.Fatalf("shim did not write to private frame path %s: %v", privateFrame, err)
+	}
+	if info.Size() == 0 {
+		t.Fatalf("private frame path %s is empty", privateFrame)
 	}
 
 	data, err := os.ReadFile(out)
@@ -361,8 +369,10 @@ func TestRunnerOutOfTreeEmbeddedShim(t *testing.T) {
 	}
 	preload := strings.Split(string(data), "\n")[0]
 	expectedCacheShim := filepath.Join(cacheDir, "loom-doom", "libloomdoom.so")
-	if preload != expectedCacheShim {
-		t.Fatalf("LD_PRELOAD = %q, want %q", preload, expectedCacheShim)
+	// The loaded shim scrubs itself from LD_PRELOAD during its constructor so
+	// grandchildren (such as external MIDI players) do not inherit it.
+	if preload != "" {
+		t.Fatalf("LD_PRELOAD = %q, want empty after shim constructor scrubs self", preload)
 	}
 
 	extracted, err := os.ReadFile(expectedCacheShim)

@@ -70,6 +70,19 @@ type FPSRangeSpec struct {
 // DoomControlsSpec stores user action bindings by action identifier.
 type DoomControlsSpec struct {
 	Actions map[string][]string `yaml:"actions"`
+	Mouse   DoomMouseSpec       `yaml:"mouse"`
+}
+
+// DoomMouseSpec tunes terminal mouse look.
+type DoomMouseSpec struct {
+	EdgeTurn EdgeTurnSpec `yaml:"edge_turn"`
+}
+
+// EdgeTurnSpec keeps turning while the pointer rests at a side edge.
+type EdgeTurnSpec struct {
+	Enabled bool `yaml:"enabled"`
+	Columns int  `yaml:"columns"`
+	Rate    int  `yaml:"rate"`
 }
 
 // HUDHelpSpec contains compact and expanded HUD help templates.
@@ -92,15 +105,24 @@ type HUDColorsSpec struct {
 
 // HUDInfoBarSpec defines user-facing labels in the renderer status line.
 type HUDInfoBarSpec struct {
-	Foreground []int  `yaml:"foreground"`
-	Background []int  `yaml:"background"`
-	QuitLabel  string `yaml:"quit_label"`
-	ModeLabel  string `yaml:"mode_label"`
-	ViewLabel  string `yaml:"view_label"`
-	MouseLabel string `yaml:"mouse_label"`
-	GrabLabel  string `yaml:"grab_label"`
-	InfoLabel  string `yaml:"info_label"`
-	ColorLabel string `yaml:"color_label"`
+	Foreground       []int  `yaml:"foreground"`
+	Background       []int  `yaml:"background"`
+	QuitLabel        string `yaml:"quit_label"`
+	ModeLabel        string `yaml:"mode_label"`
+	ViewLabel        string `yaml:"view_label"`
+	MouseLabel       string `yaml:"mouse_label"`
+	GrabLabel        string `yaml:"grab_label"`
+	SSHCaptureNotice string `yaml:"ssh_capture_notice"`
+	// SSHCaptureFallbackNotice is shown when automatic capture cannot start.
+	SSHCaptureFallbackNotice string `yaml:"ssh_capture_fallback_notice"`
+	// SSHUnsupportedNotice is shown without the Kitty keyboard protocol.
+	SSHUnsupportedNotice string `yaml:"ssh_unsupported_notice"`
+	// SSHWaypipeHint is added to the terminal-mode status line if it fits.
+	SSHWaypipeHint    string `yaml:"ssh_waypipe_hint"`
+	MouseReleasedHint string `yaml:"mouse_released_hint"`
+	MouseGrabbedHint  string `yaml:"mouse_grabbed_hint"`
+	InfoLabel         string `yaml:"info_label"`
+	ColorLabel        string `yaml:"color_label"`
 }
 
 // IWADSpec describes an installable or system-provided Doom IWAD.

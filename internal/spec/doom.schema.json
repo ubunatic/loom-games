@@ -28,8 +28,25 @@
     },
     "controls": {
       "type": "object",
-      "required": ["actions"],
+      "required": ["actions", "mouse"],
       "properties": {
+        "mouse": {
+          "type": "object",
+          "required": ["edge_turn"],
+          "properties": {
+            "edge_turn": {
+              "type": "object",
+              "required": ["enabled", "columns", "rate"],
+              "properties": {
+                "enabled": {"type": "boolean"},
+                "columns": {"type": "integer", "minimum": 1, "maximum": 20},
+                "rate": {"type": "integer", "minimum": 1, "maximum": 10000}
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
         "actions": {
           "type": "object",
           "required": ["quit", "grab_release", "capture_quit", "capture_mouse_regrab", "hud_cycle", "hud_hide", "render_toggle", "render_mode_cycle", "capture_render_mode_cycle", "scale_cycle", "palette_cycle", "info_toggle", "mouse_toggle"],
@@ -109,7 +126,7 @@
         },
         "info_bar": {
           "type": "object",
-          "required": ["foreground", "background", "quit_label", "mode_label", "view_label", "mouse_label", "grab_label", "info_label", "color_label"],
+          "required": ["foreground", "background", "quit_label", "mode_label", "view_label", "mouse_label", "grab_label", "info_label", "color_label", "ssh_capture_notice", "ssh_capture_fallback_notice", "ssh_unsupported_notice", "ssh_waypipe_hint", "mouse_released_hint", "mouse_grabbed_hint"],
           "properties": {
             "foreground": {"$ref": "#/definitions/color"},
             "background": {"$ref": "#/definitions/color"},
@@ -119,7 +136,13 @@
             "mouse_label": {"type": "string", "minLength": 1},
             "grab_label": {"type": "string", "minLength": 1},
             "info_label": {"type": "string", "minLength": 1},
-            "color_label": {"type": "string", "minLength": 1}
+            "color_label": {"type": "string", "minLength": 1},
+            "ssh_capture_notice": {"type": "string", "minLength": 1},
+            "ssh_capture_fallback_notice": {"type": "string", "minLength": 1},
+            "ssh_unsupported_notice": {"type": "string", "minLength": 1},
+            "ssh_waypipe_hint": {"type": "string", "minLength": 1},
+            "mouse_released_hint": {"type": "string", "minLength": 1},
+            "mouse_grabbed_hint": {"type": "string", "minLength": 1}
           },
           "additionalProperties": false
         }

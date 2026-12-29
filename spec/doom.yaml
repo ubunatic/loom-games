@@ -24,6 +24,12 @@ hud:
     view_label: "view"
     mouse_label: "mouse"
     grab_label: "grab"
+    ssh_waypipe_hint: "waypipe ssh locks the mouse"
+    mouse_released_hint: "m or click: grab mouse"
+    mouse_grabbed_hint: "mouse grabbed: m releases"
+    ssh_capture_notice: "SSH: capture cannot see your mouse; use waypipe ssh or --mode terminal"
+    ssh_capture_fallback_notice: "SSH: capture failed to start; using terminal mode"
+    ssh_unsupported_notice: "Terminal not supported over SSH: use Alacritty, Kitty or Foot"
     info_label: "info"
     color_label: "color"
 runtime:
@@ -81,6 +87,14 @@ runtime:
       - name: mono
         description: Dithered black and white
 controls:
+  mouse:
+    # Terminal mode only: keep turning while the pointer rests in the outermost
+    # columns. rate is in mouse units per second; 1000 is about 90 degrees per
+    # second at the engine's default sensitivity.
+    edge_turn:
+      enabled: true
+      columns: 2
+      rate: 1000
   actions:
     quit: ["q", "Q", "F10", "Ctrl-C", "Ctrl+Q"]
     grab_release: ["Ctrl+G", "Esc"]

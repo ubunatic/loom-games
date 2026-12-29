@@ -24,6 +24,18 @@ This compatibility report does not mean every terminal is supported. Doom game
 data is not included; use a legally obtained IWAD. Chocolate Doom is GPL
 licensed.
 
+## Over SSH
+
+Only terminals with the Kitty keyboard protocol are supported over SSH (owner decision). Owner
+check of 2026-12-28; versions were not recorded.
+
+| Terminal | Keyboard | Mouse lock |
+|---|---|---|
+| Alacritty | Works | Works with waypipe (`waypipe ssh -t user@host`, Linux Wayland laptop, capture mode) |
+
+Terminal-mode mouse over SSH without waypipe was not part of this check. See
+[LoomDoom](LoomDoom.md) (Playing over SSH).
+
 ## Issue #066 terminal mouse spot checks
 
 Owner-reported on 2026-10-06; terminal versions were unavailable.

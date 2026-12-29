@@ -196,19 +196,25 @@ Key behaviors:
 ## 6. Compile & Embed
 
 ```makefile
-DOOM_CAPTURE    := doom-capture
-INTERNAL_CAPTURE := internal/doom/doom-capture
+doom-shim: $(DOOM_SHIM) $(DOOM_CAPTURE)
 
-$(DOOM_CAPTURE): doom/capture/loomdoom_capture.c
-	gcc -O2 -Wall -Wextra -Werror -std=c11 -o $@ $<
-
-$(INTERNAL_CAPTURE): $(DOOM_CAPTURE)
+refresh-doom-helpers: doom-shim
+	cp $(DOOM_SHIM) $(INTERNAL_SHIM)
 	cp $(DOOM_CAPTURE) $(INTERNAL_CAPTURE)
+	sha256sum $(DOOM_HELPER_SRCS) > $(DOOM_HELPER_HASH)
+
+check-doom-helpers:
+	@sha256sum -c --status $(DOOM_HELPER_HASH) || ...
 ```
 
-Run `make doom-shim` (which rebuilds both the shim and capture binary) after editing
-`loomdoom_capture.c`. The compiled binary is committed to `internal/doom/doom-capture`
-and embedded at build time, so end-users need no C toolchain.
+Normal builds (`make build-doom`, `make doom-shim`, `go install`) use the committed copies in
+`internal/doom/libloomdoom.so` and `internal/doom/doom-capture` and never rewrite tracked files,
+so end-users need no C toolchain.
+
+Run `make refresh-doom-helpers` after editing `doom/shim/loomdoom_shim.c` or
+`doom/capture/loomdoom_capture.c`, then commit the updated binaries and
+`internal/doom/helpers.sha256`. Run `make check-doom-helpers` (also run by `make check`) to
+verify that the recorded C source hashes match the committed helpers.
 
 ---
 
@@ -394,7 +400,7 @@ The values follow the pixels in the frame SHM, with flags for in-level, menu and
 the default engine. `loom-doom` starts itself again as `loom-doom engine` (a hidden subcommand),
 with no window, no preload shim and no SDL: the engine speaks the same frame and input shared
 memory itself and plays audio through PulseAudio/PipeWire. MIDI music needs an `.sf2` SoundFont.
-Without `--mode`, goom starts in capture mode. `--mode choco` or `hybrid` selects Chocolate Doom,
+Without `--mode`, goom starts in capture mode (over SSH only with a waypipe display; see LoomDoom.md). `--mode choco` or `hybrid` selects Chocolate Doom,
 as does `--engine chocolate`.
 There is no native window, so choco and hybrid modes are not available.
 Settings and saves live in `~/.config/goom`, apart from Chocolate Doom's.

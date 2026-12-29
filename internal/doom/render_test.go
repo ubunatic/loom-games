@@ -1744,3 +1744,81 @@ func TestCaptureTerminalKeysReachGameAndGrab(t *testing.T) {
 		})
 	}
 }
+
+func TestNoticeStaysOnAStatusRow(t *testing.T) {
+	frame := Frame{Width: 320, Height: 200, Pixels: make([]byte, 320*200*4)}
+	notice := doomSpec.HUD.InfoBar.SSHCaptureNotice
+	if !strings.Contains(notice, "--mode terminal") || len(notice) > 72 {
+		t.Fatalf("notice = %q", notice)
+	}
+	s := renderState{mode: RenderHalf, notice: notice}
+	rows := s.frameRows(frame, 100, 30, 35, time.Unix(1, 0))
+	if len(rows) != 30 || !strings.Contains(stripColor(rows[29]), notice) {
+		t.Fatalf("notice row missing: %q", stripColor(rows[len(rows)-1]))
+	}
+}
+
+func TestUnsupportedTerminalNoticeOverSSH(t *testing.T) {
+	frame := Frame{Width: 320, Height: 200, Pixels: make([]byte, 320*200*4)}
+	notice := doomSpec.HUD.InfoBar.SSHUnsupportedNotice
+	for _, name := range []string{"Alacritty", "Kitty", "Foot"} {
+		if !strings.Contains(notice, name) || len(notice) > 72 {
+			t.Fatalf("notice = %q", notice)
+		}
+	}
+	asked := time.Unix(100, 0)
+	check := &keyboardCheck{asked: asked}
+	p := &inputTranslator{mode: "terminal", keyboard: check, emit: func(sdlEvent) error { return nil }}
+	s := renderState{mode: RenderHalf, terminalMouse: true, keyboard: check}
+	shown := func(after time.Duration) bool {
+		t.Helper()
+		s.updateWarning(asked.Add(after))
+		rows := s.frameRows(frame, 100, 30, 35, asked.Add(after))
+		if len(rows) != 30 {
+			t.Fatalf("%d rows", len(rows))
+		}
+		return strings.Contains(stripColor(strings.Join(rows, "\n")), notice)
+	}
+	if shown(0) || shown(kittyReplyWait-time.Millisecond) {
+		t.Fatal("notice shown before the reply was overdue")
+	}
+	// Other replies do not confirm the keyboard protocol.
+	feed(t, p, asked, "\x1b[?1016;2$y", "\x1b[?62;22u")
+	if !shown(kittyReplyWait) || !shown(time.Hour) {
+		t.Fatal("no lasting notice without a reply")
+	}
+	feed(t, p, asked, "\x1b[?11u")
+	if shown(time.Hour) {
+		t.Fatal("a late reply did not remove the notice")
+	}
+	s = renderState{mode: RenderHalf}
+	if shown(time.Hour) {
+		t.Fatal("notice shown without an SSH session")
+	}
+}
+
+func TestStatusLineHintOnlyWhenItFits(t *testing.T) {
+	frame := Frame{Width: 320, Height: 200, Pixels: make([]byte, 320*200*4)}
+	hint := doomSpec.HUD.InfoBar.SSHWaypipeHint
+	released := doomSpec.HUD.InfoBar.MouseReleasedHint
+	full := released + " | " + hint
+	rows := func(s renderState, cols int) string {
+		t.Helper()
+		out := s.frameRows(frame, cols, 30, 35, time.Unix(100, 0))
+		if len(out) != 30 {
+			t.Fatalf("%d rows at %d columns", len(out), cols)
+		}
+		return stripColor(strings.Join(out, "\n"))
+	}
+	s := renderState{mode: RenderHalf, terminalMouse: true, hint: hint}
+	if got := rows(s, len(full)); !strings.Contains(got, full) {
+		t.Fatalf("no hint with room: %q", got)
+	}
+	if got := rows(s, len(full)-1); strings.Contains(got, "waypipe") || !strings.Contains(got, released) {
+		t.Fatalf("hint clipped or grab hint lost: %q", got)
+	}
+	s.terminalMouse = false
+	if got := rows(s, 200); strings.Contains(got, "waypipe") {
+		t.Fatalf("hint outside terminal mouse mode: %q", got)
+	}
+}

@@ -9,7 +9,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 engine=${ENGINE:-$(command -v podman || command -v docker)} || { echo "❌ podman or docker is needed" >&2; exit 1; }
-images=${IMAGES:-"docker.io/library/archlinux:latest docker.io/library/ubuntu:24.04"}
+images=${IMAGES:-"docker.io/library/archlinux:latest docker.io/library/ubuntu:24.04 docker.io/library/alpine:latest"}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/bin"
@@ -28,6 +28,7 @@ set -eu
 export HOME=/root DEBIAN_FRONTEND=noninteractive
 # Container images ship without package lists; a desktop has them.
 if command -v pacman >/dev/null; then pacman -Sy >/dev/null
+elif command -v apk >/dev/null; then apk update -q
 else apt-get update -qq && apt-get install -y -qq ca-certificates >/dev/null
 fi
 /w/loom-doom setup --yes
@@ -35,18 +36,23 @@ second=$(/w/loom-doom setup --yes)
 echo "$second"
 case "$second" in *"packages: nothing to install"*) ;; *) echo "setup is not idempotent"; exit 1 ;; esac
 test -s "$HOME/.local/share/games/doom/doom1.wad"
-ls /usr/share/soundfonts/*.sf2 /usr/share/sounds/sf2/*.sf2 2>/dev/null | grep -q FluidR3_GM
-ldconfig -p | grep -q 'libSDL[23]'
+if command -v apk >/dev/null; then
+  test -s /usr/share/soundfonts/default.sf2
+else
+  ls /usr/share/soundfonts/*.sf2 /usr/share/sounds/sf2/*.sf2 2>/dev/null | grep -q FluidR3_GM
+  ldconfig -p | grep -q 'libSDL[23]'
+fi
 # Without display and sound server the engine must run until it is stopped.
 status=0
 timeout -s INT 10 /w/loom-doom engine -map 1 || status=$?
-test "$status" = 124 || { echo "engine exit=$status"; exit 1; }
+# BusyBox timeout reports the signal or the engine's own clean exit.
+case "$status" in 124) ;; 0|130) command -v apk >/dev/null ;; *) false ;; esac || { echo "engine exit=$status"; exit 1; }
 CHECK
 
 failed=0
 for image in $images; do
   log="$tmp/log"
-  if timeout 1500 "$engine" run --rm -v "$tmp/bin:/w:ro,z" "$image" bash /w/check.sh >"$log" 2>&1; then
+  if timeout 1500 "$engine" run --rm -v "$tmp/bin:/w:ro,z" "$image" sh /w/check.sh >"$log" 2>&1; then
     echo "✅ $image"
   else
     echo "❌ $image"

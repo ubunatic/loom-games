@@ -15,12 +15,13 @@ loom-doom           # in a new terminal
 
 `setup` installs system packages and the doom1 shareware WAD, and sets up PATH and shell completion.
 
-`setup` supports Arch and Debian/Ubuntu based x86-64 systems and asks through the package manager
+`setup` supports Arch, Debian/Ubuntu and Alpine based x86-64 systems and asks through the package manager
 before installing (`--yes` skips that, `--dry-run` only shows the plan, `--no-packages`, `--no-wad`
-and `--no-shell` skip a step). It does not install Chocolate Doom, the optional second engine.
+and `--no-shell` skip a step). On Alpine (musl) it installs only a SoundFont: the embedded capture
+helper needs glibc, so use `--mode terminal`. It does not install Chocolate Doom, the optional second engine.
 
 Building needs Go 1.26 or newer; older distribution packages have to fetch it with
-`GOTOOLCHAIN=auto`. `make test-install` checks the whole install in clean Arch and Ubuntu
+`GOTOOLCHAIN=auto`. `make test-install` checks the whole install in clean Arch, Ubuntu and Alpine
 containers, `make test-install VERSION=latest` checks the released version.
 
 ## 1. System Architecture

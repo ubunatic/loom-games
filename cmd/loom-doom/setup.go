@@ -25,8 +25,12 @@ func setupCommand(root *cobra.Command, out io.Writer) *cobra.Command {
 	cmd.Flags().BoolVar(&noWAD, "no-wad", false, "skip the WAD download")
 	cmd.Flags().BoolVar(&noShell, "no-shell", false, "leave PATH and shell completion alone")
 	cmd.RunE = func(*cobra.Command, []string) error {
+		family, familyErr := hostFamily()
 		if !noPackages {
-			if err := installPackages(out, yes, dryRun); err != nil {
+			if familyErr != nil {
+				return familyErr
+			}
+			if err := installPackages(out, family, yes, dryRun); err != nil {
 				return err
 			}
 		}
@@ -41,23 +45,27 @@ func setupCommand(root *cobra.Command, out io.Writer) *cobra.Command {
 			}
 		}
 		if !dryRun {
-			fmt.Fprintln(out, "Done. Start the game with: loom-doom")
+			start := "loom-doom"
+			if family == setup.Alpine {
+				start = "loom-doom --mode terminal"
+			}
+			fmt.Fprintln(out, "Done. Start the game with:", start)
 		}
 		return nil
 	}
 	return cmd
 }
 
-func installPackages(out io.Writer, yes, dryRun bool) error {
+func hostFamily() (setup.Family, error) {
 	file, err := os.Open("/etc/os-release")
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer file.Close()
-	family, err := setup.DetectFamily(file)
-	if err != nil {
-		return err
-	}
+	return setup.DetectFamily(file)
+}
+
+func installPackages(out io.Writer, family setup.Family, yes, dryRun bool) error {
 	system := setup.Host(os.Stdin, out, os.Stderr)
 	commands, err := system.Commands(family, yes)
 	if err != nil {

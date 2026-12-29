@@ -132,7 +132,7 @@ check-fast: doom-shim ⚙️  # fast local feedback loop
 
 test: ⚙️ check  # alias for check
 
-test-install: ⚙️  # install loom-doom in clean Arch and Ubuntu containers (VERSION=latest: the released one)
+test-install: ⚙️  # install loom-doom in clean Arch, Ubuntu and Alpine containers (VERSION=latest: the released one)
 	./scripts/test-install.sh
 
 # The newest tag comes straight from the repo, as the module proxy lags behind.

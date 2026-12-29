@@ -40,10 +40,13 @@ type Family string
 const (
 	Arch   Family = "arch"
 	Debian Family = "debian"
+	// Alpine uses musl, which cannot run the glibc capture helper, so only
+	// terminal mode works there.
+	Alpine Family = "alpine"
 )
 
 // ErrUnknownDistro means the packages have to be installed by hand.
-var ErrUnknownDistro = errors.New("unsupported distribution (only Arch and Debian/Ubuntu based ones): install SDL3 or SDL2 and a General MIDI .sf2 SoundFont yourself")
+var ErrUnknownDistro = errors.New("unsupported distribution (only Arch, Debian/Ubuntu and Alpine based ones): install SDL3 or SDL2 and a General MIDI .sf2 SoundFont yourself")
 
 // DetectFamily reads the contents of /etc/os-release.
 func DetectFamily(osRelease io.Reader) (Family, error) {
@@ -63,6 +66,8 @@ func DetectFamily(osRelease io.Reader) (Family, error) {
 		return Arch, nil
 	case slices.Contains(ids, "debian"), slices.Contains(ids, "ubuntu"):
 		return Debian, nil
+	case slices.Contains(ids, "alpine"):
+		return Alpine, nil
 	}
 	return "", ErrUnknownDistro
 }
@@ -109,6 +114,15 @@ func (s System) Commands(family Family, assumeYes bool) ([][]string, error) {
 				missing = append(missing, "libsdl3-0")
 			}
 			commands = append(commands, []string{"apt-get", "update"}, append(install, missing...))
+		}
+	case Alpine:
+		// No SDL: it only serves capture mode.
+		if !s.Succeeds("apk", "info", "-e", "soundfont-timgm") {
+			install := []string{"apk", "add"}
+			if !assumeYes {
+				install = append(install, "--interactive")
+			}
+			commands = append(commands, append(install, "-U", "soundfont-timgm"))
 		}
 	default:
 		return nil, fmt.Errorf("unknown distribution family %q", family)

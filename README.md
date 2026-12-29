@@ -4,7 +4,7 @@ Games for the terminal. The main one is **Loom Doom**: Doom in your terminal.
 
 ## Install Loom Doom
 
-Linux x86-64, Arch or Debian/Ubuntu based, with Go 1.26 or newer:
+Linux x86-64, Arch, Debian/Ubuntu or Alpine based, with Go 1.26 or newer:
 
 ```sh
 go install ubunatic.com/loom-games/cmd/loom-doom@latest && "$(go env GOPATH)/bin/loom-doom" setup
@@ -28,6 +28,18 @@ mkdir -p ~/.local/bin
 tar xzf loom-games_*_linux_amd64.tar.gz -C ~/.local/bin loom-doom
 ~/.local/bin/loom-doom setup
 ```
+
+### Alpine and Home Assistant OS
+
+On Alpine, including the Home Assistant OS terminal add-on, only terminal mode works:
+
+```sh
+apk add go
+go install ubunatic.com/loom-games/cmd/loom-doom@latest && "$(go env GOPATH)/bin/loom-doom" setup
+"$(go env GOPATH)/bin/loom-doom" --mode terminal
+```
+
+Add-on containers are rebuilt on restart or update, which can remove installed packages and files.
 
 ## More
 

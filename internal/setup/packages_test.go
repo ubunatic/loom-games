@@ -12,6 +12,7 @@ func TestDetectFamily(t *testing.T) {
 		"ID=arch\n":                               Arch,
 		"ID=ubuntu\nID_LIKE=debian\n":             Debian,
 		"ID=linuxmint\nID_LIKE=\"ubuntu debian\"": Debian,
+		"ID=alpine\nVERSION_ID=3.25.1\n":          Alpine,
 		"ID=fedora\n":                             "",
 	} {
 		got, err := DetectFamily(strings.NewReader(osRelease))
@@ -38,6 +39,9 @@ func TestCommands(t *testing.T) {
 		{"arch missing", system(false, "sdl3"), Arch, true, "sudo pacman -Syu --needed --noconfirm sdl2-compat soundfont-fluid"},
 		{"debian complete", system(false, "libsdl2-2.0-0", "fluid-soundfont-gm", "libsdl3-0"), Debian, false, ""},
 		{"debian missing as root", system(true), Debian, true, "apt-get update; apt-get install -y libsdl2-2.0-0 fluid-soundfont-gm"},
+		{"alpine complete", system(true, "soundfont-timgm"), Alpine, false, ""},
+		{"alpine missing as root", system(true), Alpine, true, "apk add -U soundfont-timgm"},
+		{"alpine asks", system(false), Alpine, false, "sudo apk add --interactive -U soundfont-timgm"},
 	} {
 		commands, err := tc.system.Commands(tc.family, tc.yes)
 		if err != nil {

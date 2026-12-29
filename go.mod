@@ -11,7 +11,7 @@ require (
 	gopkg.in/yaml.v3 v3.0.1
 	ubunatic.com/cati v0.2.9
 	ubunatic.com/goself v0.7.0
-	ubunatic.com/loom v0.3.6
+	ubunatic.com/loom v0.27.0
 )
 
 require (

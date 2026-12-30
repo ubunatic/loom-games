@@ -5,7 +5,7 @@ go 1.26.0
 require (
 	github.com/google/jsonschema-go v0.4.3
 	github.com/spf13/cobra v1.10.2
-	github.com/ubunatic/goom v0.0.0-20261227142454-5d4da1929f3a
+	github.com/ubunatic/goom v0.0.0-20261230223731-0ff8f1d0f0cf
 	golang.org/x/sys v0.48.0
 	golang.org/x/term v0.44.0
 	gopkg.in/yaml.v3 v3.0.1

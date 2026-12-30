@@ -19,10 +19,15 @@ import (
 const (
 	FrameWidth     = 320
 	FrameHeight    = 200
+	FaceWidth      = 32
+	FaceHeight     = 32
 	shmHeaderSize  = 64
 	shmPixelSize   = FrameWidth * FrameHeight * 4
 	shmStatsOffset = shmHeaderSize + shmPixelSize
 	shmSize        = shmStatsOffset + 64
+	shmFaceOffset  = shmSize
+	shmFaceSize    = FaceWidth * FaceHeight * 4
+	shmFullSize    = shmSize + shmFaceSize
 	defaultSHMPath = "/dev/shm/loom_doom_shm"
 	// FrameSHMEnv passes each session's private framebuffer file path to the engine.
 	FrameSHMEnv = "LOOM_DOOM_FRAME_SHM"
@@ -213,6 +218,7 @@ type Frame struct {
 	Width               int
 	Height              int
 	Pixels              []byte
+	FacePixels          []byte
 	Sequence            uint64
 	TimestampNS         uint64
 	SrcWidth, SrcHeight int
@@ -402,7 +408,11 @@ func OpenSHMPath(path string) (*SHMReader, error) {
 		f.Close()
 		return nil, fmt.Errorf("doom shared memory too small: %d bytes", info.Size())
 	}
-	mapped, err := syscall.Mmap(int(f.Fd()), 0, shmSize, syscall.PROT_READ, syscall.MAP_SHARED)
+	mapLen := shmSize
+	if info.Size() >= shmFullSize {
+		mapLen = shmFullSize
+	}
+	mapped, err := syscall.Mmap(int(f.Fd()), 0, mapLen, syscall.PROT_READ, syscall.MAP_SHARED)
 	if err != nil {
 		f.Close()
 		return nil, fmt.Errorf("map doom shared memory: %w", err)
@@ -450,6 +460,9 @@ func (r *SHMReader) readFrame(clone func([]byte) []byte) (Frame, error) {
 	}
 	frame.Pixels = clone(r.mapped[shmHeaderSize:shmStatsOffset])
 	frame.Stats = parseGameStats(r.mapped[shmStatsOffset:shmSize])
+	if frame.Stats.HasFace && len(r.mapped) >= shmFullSize {
+		frame.FacePixels = clone(r.mapped[shmFaceOffset:shmFullSize])
+	}
 	if atomic.LoadUint64((*uint64)(unsafe.Pointer(&r.mapped[0]))) != seq {
 		return Frame{}, ErrTornFrame
 	}

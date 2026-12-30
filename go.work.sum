@@ -1,1 +1,5 @@
+codeberg.org/ubunatic/loom v0.2.5/go.mod h1:Ek+Uvb4LL9Hgij3qx3P0AzxwplJIm/eZARgQxAgH3yo=
+github.com/malivvan/tree-sitter v0.0.1/go.mod h1:8P6n6OqHoda94dibHUVYMGEh7cq7z/V3QhNMqdXiW5E=
+github.com/tetratelabs/wazero v1.8.2/go.mod h1:yAI0XTsMBhREkM/YDAK/zNou3GoiAce1P6+rp/wQhjs=
+golang.org/x/text v0.42.0/go.mod h1:ojzP1Z+2QtioaF8DTtO8K5q7JWVVYwZKenzujK0Zd0E=
 ubunatic.com/loom v0.2.18/go.mod h1:yUDOCU6CfYjXV982wovuz/sizn5PuN7JVzimImQEIv8=

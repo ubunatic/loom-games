@@ -10,6 +10,7 @@ import (
 type GameStats struct {
 	// Known is false for binaries the shim cannot inspect, such as stripped ones.
 	Known, Playing, Menu, StatusBar bool
+	FullView, HasFace, Automap      bool
 	Health, Armor, Weapon           int
 	Ammo, MaxAmmo                   [4]int // bullets, shells, cells, rockets
 	Weapons, Keys                   uint32 // one bit per weapon and key card
@@ -20,6 +21,9 @@ const (
 	statsPlaying
 	statsMenu
 	statsBar
+	statsFullView
+	statsFace
+	statsAutomap
 )
 
 // parseGameStats decodes the shim's game_stats block.
@@ -28,6 +32,8 @@ func parseGameStats(b []byte) GameStats {
 	flags := word(0)
 	s := GameStats{Known: flags&statsKnown != 0, Playing: flags&statsPlaying != 0,
 		Menu: flags&statsMenu != 0, StatusBar: flags&statsBar != 0,
+		FullView: flags&statsFullView != 0, HasFace: flags&statsFace != 0,
+		Automap: flags&statsAutomap != 0,
 		Health: word(1), Armor: word(2), Weapon: word(3),
 		Weapons: uint32(word(12)), Keys: uint32(word(13))}
 	for i := range s.Ammo {

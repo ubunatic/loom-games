@@ -46,7 +46,7 @@ preflight: ⚙️  # check toolchains and dependencies
 build: internal/spec/snake.yaml internal/spec/snake.schema.json doom-shim build-doom ⚙️  # build the applications
 	go build -o $(BINARY) ./cmd/snake
 
-build-doom: internal/spec/doom.yaml internal/spec/doom.schema.json doom-shim ⚙️  # build loom-doom
+build-doom: internal/spec/doom.yaml internal/spec/doom.schema.json internal/spec/doom-native-hud.yaml internal/spec/doom-native-hud.schema.json doom-shim ⚙️  # build loom-doom
 	go build -o $(DOOM_BINARY) ./cmd/loom-doom
 
 doom-shim: $(DOOM_SHIM) $(DOOM_CAPTURE) ⚙️  # build the local Chocolate Doom SDL2 capture shim and grab surface helper (leaves tracked copies alone)
@@ -83,6 +83,12 @@ internal/spec/doom.yaml: spec/doom.yaml
 	cp $< $@
 
 internal/spec/doom.schema.json: spec/schemas/doom.schema.json
+	cp $< $@
+
+internal/spec/doom-native-hud.yaml: spec/doom-native-hud.yaml
+	cp $< $@
+
+internal/spec/doom-native-hud.schema.json: spec/schemas/doom-native-hud.schema.json
 	cp $< $@
 
 run: ⚙️ build  # run the application locally

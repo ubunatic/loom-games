@@ -23,6 +23,7 @@ import (
 	"ubunatic.com/cati/v1/quadblock"
 	"ubunatic.com/cati/v1/sextant"
 	"ubunatic.com/loom"
+	"ubunatic.com/loom-games/internal/doom/nativehud"
 	"ubunatic.com/loom-games/internal/spec"
 )
 
@@ -465,6 +466,11 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 		}
 	}
 	state := renderState{mode: r.Mode, color: r.Color, scale: r.Scale, clearMode: r.ClearMode, debug: r.Debug, info: r.Debug, capture: r.Capture, input: r.input, notice: r.Notice, hint: r.Hint, keyboard: r.keyboard, terminalMouse: r.InputMode == "terminal" && r.input != nil, started: time.Now(), updateMode: RowUpdateFullIncremental, incremental: true, pipeline: [3]float64{-1, -1, -1}}
+	if nativeHUDEnabled() {
+		if nh, err := newNativeHUDRenderer(); err == nil {
+			state.nativeHUD = nh
+		}
+	}
 	if state.mode == "" {
 		state.mode = defaultRenderMode()
 	}
@@ -578,6 +584,7 @@ type renderState struct {
 	stats                 GameStats
 	lastRows              []string
 	lastV                 viewport
+	nativeHUD             *nativehud.CachedRenderer
 	mode                  RenderMode
 	color                 ColorMode
 	clearMode             string
@@ -910,6 +917,7 @@ func (s renderState) frameRows(frame Frame, cols, height, target int, now time.T
 	if rows > 0 && len(canvas) == 0 {
 		return nil
 	}
+	canvas = s.applyNativeHUD(canvas, frame, v)
 	var lines []string
 	if s.infoVisible() && height > 0 && cols > 0 {
 		lines = []string{s.infoLine(frame, cols, height, target, now)}

@@ -1,0 +1,320 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Doom Native HUD Specification Schema",
+  "type": "object",
+  "required": [
+    "size",
+    "panels",
+    "grain",
+    "plate",
+    "labels",
+    "big",
+    "font_big",
+    "font_labels",
+    "font_small",
+    "label_tones",
+    "label_shadow",
+    "arms",
+    "keys",
+    "table",
+    "face",
+    "corners"
+  ],
+  "properties": {
+    "size": {
+      "type": "array",
+      "items": {"type": "integer", "minimum": 1},
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "panels": {
+      "type": "object",
+      "required": ["ammo", "health", "arms", "face", "armor", "keys", "table"],
+      "properties": {
+        "ammo": {"type": "integer", "minimum": 2},
+        "health": {"type": "integer", "minimum": 2},
+        "arms": {"type": "integer", "minimum": 2},
+        "face": {"type": "integer", "minimum": 2},
+        "armor": {"type": "integer", "minimum": 2},
+        "keys": {"type": "integer", "minimum": 2},
+        "table": {"type": "integer", "minimum": 2}
+      },
+      "additionalProperties": false
+    },
+    "grain": {
+      "type": "object",
+      "required": ["seed", "base", "coarse", "fine"],
+      "properties": {
+        "seed": {"type": "integer"},
+        "base": {"type": "integer", "minimum": 0, "maximum": 255},
+        "coarse": {"type": "integer", "minimum": 0, "maximum": 255},
+        "fine": {"type": "integer", "minimum": 0, "maximum": 255}
+      },
+      "additionalProperties": false
+    },
+    "plate": {
+      "type": "object",
+      "required": ["bevel"],
+      "properties": {
+        "bevel": {"type": "integer", "minimum": 0, "maximum": 255}
+      },
+      "additionalProperties": false
+    },
+    "labels": {
+      "type": "object",
+      "required": ["ammo", "health", "arms", "armor"],
+      "additionalProperties": {
+        "type": "object",
+        "required": ["text", "y"],
+        "properties": {
+          "text": {"type": "string", "minLength": 1},
+          "y": {"type": "integer", "minimum": 0}
+        },
+        "additionalProperties": false
+      }
+    },
+    "big": {
+      "type": "object",
+      "required": [
+        "box",
+        "y",
+        "right_inset",
+        "places",
+        "round_shadow",
+        "frame",
+        "shadow_offsets",
+        "shadow_center",
+        "shadow_low",
+        "shadow_high",
+        "shadow_grain",
+        "metal_floor",
+        "red_base",
+        "red_row",
+        "red_top",
+        "red_left",
+        "red_bottom",
+        "red_right",
+        "red_noise",
+        "red_low",
+        "red_high",
+        "fields"
+      ],
+      "properties": {
+        "box": {
+          "type": "array",
+          "items": {"type": "integer", "minimum": 2},
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "y": {"type": "integer", "minimum": 0},
+        "right_inset": {"type": "integer", "minimum": 0},
+        "places": {"type": "integer", "minimum": 1},
+        "round_shadow": {"type": "string"},
+        "frame": {"$ref": "#/definitions/hexColor"},
+        "shadow_offsets": {
+          "type": "array",
+          "items": {"type": "integer", "minimum": 1},
+          "minItems": 1
+        },
+        "shadow_center": {"type": "integer", "minimum": 0, "maximum": 255},
+        "shadow_low": {"type": "integer", "minimum": 0, "maximum": 255},
+        "shadow_high": {"type": "integer", "minimum": 0, "maximum": 255},
+        "shadow_grain": {"type": "number", "minimum": 0},
+        "metal_floor": {"type": "integer", "minimum": 0, "maximum": 255},
+        "red_base": {"type": "integer", "minimum": 0, "maximum": 255},
+        "red_row": {"type": "integer", "minimum": 0},
+        "red_top": {"type": "integer", "minimum": 0},
+        "red_left": {"type": "integer", "minimum": 0},
+        "red_bottom": {"type": "integer", "minimum": 0},
+        "red_right": {"type": "integer", "minimum": 0},
+        "red_noise": {"type": "integer", "minimum": 0},
+        "red_low": {"type": "integer", "minimum": 0, "maximum": 255},
+        "red_high": {"type": "integer", "minimum": 0, "maximum": 255},
+        "fields": {
+          "type": "object",
+          "required": ["ammo", "health", "armor"],
+          "additionalProperties": {
+            "type": "object",
+            "required": ["value", "suffix"],
+            "properties": {
+              "value": {"type": "string", "enum": ["ready_ammo", "health", "armor"]},
+              "suffix": {"type": "string"}
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "font_big": {
+      "type": "object",
+      "additionalProperties": {"type": "string", "minLength": 1}
+    },
+    "font_labels": {
+      "type": "object",
+      "additionalProperties": {"type": "string", "minLength": 1}
+    },
+    "font_small": {
+      "type": "object",
+      "additionalProperties": {"type": "string", "minLength": 1}
+    },
+    "label_tones": {
+      "type": "array",
+      "items": {"type": "integer", "minimum": 0, "maximum": 255},
+      "minItems": 6,
+      "maxItems": 6
+    },
+    "label_shadow": {"type": "integer", "minimum": 0, "maximum": 255},
+    "arms": {
+      "type": "object",
+      "required": ["seed", "base", "noise", "bottom", "owned", "unowned", "slots"],
+      "properties": {
+        "seed": {"type": "integer"},
+        "base": {"type": "integer", "minimum": 0, "maximum": 255},
+        "noise": {"type": "integer", "minimum": 0},
+        "bottom": {"type": "integer", "minimum": 0, "maximum": 255},
+        "owned": {"$ref": "#/definitions/hexColor"},
+        "unowned": {"$ref": "#/definitions/hexColor"},
+        "slots": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["glyph", "mask", "at"],
+            "properties": {
+              "glyph": {"type": "string", "minLength": 1, "maxLength": 1},
+              "mask": {"type": "integer", "minimum": 1},
+              "at": {
+                "type": "array",
+                "items": {"type": "integer", "minimum": 0},
+                "minItems": 2,
+                "maxItems": 2
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "keys": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": {
+        "type": "object",
+        "required": ["mask", "empty", "occupied"],
+        "properties": {
+          "mask": {"type": "integer", "minimum": 1},
+          "empty": {"$ref": "#/definitions/cellGrid"},
+          "occupied": {"$ref": "#/definitions/cellGrid"}
+        },
+        "additionalProperties": false
+      }
+    },
+    "table": {
+      "type": "object",
+      "required": [
+        "places",
+        "x",
+        "y",
+        "row_step",
+        "count_end",
+        "maximum_end",
+        "shadow",
+        "label",
+        "bright",
+        "dark",
+        "rows"
+      ],
+      "properties": {
+        "places": {"type": "integer", "minimum": 1},
+        "x": {"type": "integer", "minimum": 0},
+        "y": {"type": "integer", "minimum": 0},
+        "row_step": {"type": "integer", "minimum": 1},
+        "count_end": {"type": "integer", "minimum": 1},
+        "maximum_end": {"type": "integer", "minimum": 1},
+        "shadow": {"type": "integer", "minimum": 0, "maximum": 255},
+        "label": {"$ref": "#/definitions/hexColor"},
+        "bright": {"$ref": "#/definitions/hexColor"},
+        "dark": {"$ref": "#/definitions/hexColor"},
+        "rows": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "items": {
+            "type": "object",
+            "required": ["label", "ammo"],
+            "properties": {
+              "label": {"type": "string", "minLength": 1},
+              "ammo": {"type": "integer", "minimum": 0, "maximum": 3}
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "face": {
+      "type": "object",
+      "required": ["interior", "ink", "background"],
+      "properties": {
+        "interior": {
+          "type": "array",
+          "items": {"type": "integer", "minimum": 0},
+          "minItems": 4,
+          "maxItems": 4
+        },
+        "ink": {"$ref": "#/definitions/hexColor"},
+        "background": {"$ref": "#/definitions/hexColor"}
+      },
+      "additionalProperties": false
+    },
+    "corners": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["at", "cell"],
+        "properties": {
+          "at": {
+            "type": "array",
+            "items": {"type": "integer", "minimum": 0},
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "cell": {"$ref": "#/definitions/cell"}
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false,
+  "definitions": {
+    "hexColor": {
+      "type": "string",
+      "pattern": "^#[0-9a-fA-F]{6}$"
+    },
+    "cell": {
+      "type": "array",
+      "minItems": 4,
+      "maxItems": 4,
+      "items": [
+        {"type": "string", "minLength": 1, "maxLength": 1},
+        {"$ref": "#/definitions/hexColor"},
+        {"$ref": "#/definitions/hexColor"},
+        {"type": "boolean"}
+      ]
+    },
+    "cellGrid": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": {
+        "type": "array",
+        "minItems": 5,
+        "maxItems": 5,
+        "items": {"$ref": "#/definitions/cell"}
+      }
+    }
+  }
+}

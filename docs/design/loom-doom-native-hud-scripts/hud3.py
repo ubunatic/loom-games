@@ -1,0 +1,166 @@
+# Hand-drawn status bar in the original style. Only the face comes from the WAD.
+import random, sys, struct, zlib
+src = open('/tmp/loom-hud-mock/gen.py').read()
+exec(src[:src.index("\ndef dump(g, name):")])   # grid, scene view, info bar, WAD face
+
+W, H, O = 338, 33, 9          # pixels: 169 x 11 cells at 2x3; O shifts the 320px layout
+rnd = random.Random(7)
+def clamp(v): return max(0, min(255, int(v)))
+# metal: blotchy gray noise
+coarse = [[rnd.uniform(-13,13) for _ in range((W+H//4)//3+2)] for _ in range(H//2+2)]
+cv = [[None]*W for _ in range(H)]
+for y in range(H):
+    for x in range(W):
+        v = 98 + coarse[y//2][(x+y//4)//3] + rnd.uniform(-9,9)
+        cv[y][x] = (clamp(v), clamp(v), clamp(v))
+def px(x,y,c):
+    if 0 <= x < W and 0 <= y < H: cv[y][x] = c
+def shade(x,y,d):
+    if 0 <= x < W and 0 <= y < H: cv[y][x] = tuple(clamp(k+d) for k in cv[y][x])
+def bevel(x,y,w,h,raised=True):
+    a, b = (55,-55) if raised else (-55,55)
+    for i in range(w): shade(x+i,y,a); shade(x+i,y+h-1,b)
+    for j in range(1,h-1): shade(x,y+j,a); shade(x+w-1,y+j,b)
+
+def glyph(rows, x, y, colors, shadow=None, sx=1, sy=1):
+    pts = [(x+i*sx+a, y+j*sy+b, j*sy+b) for j,r in enumerate(rows) for i,ch in enumerate(r) if ch=='#'
+           for a in range(sx) for b in range(sy)]
+    if shadow:
+        for X,Y in {(X+1,Y+1) for X,Y,_ in pts}: shade(X,Y,shadow)
+    for X,Y,j in pts: px(X,Y,colors(j))
+
+# big red numbers, 14x16 like the original
+BIG = {k: v.split() for k,v in {
+ '0':'.####. ##..## ##..## ##..## ##..## ##..## .####.',
+ '1':'..##.. .###.. ..##.. ..##.. ..##.. ..##.. ######',
+ '2':'#####. ....## ....## .####. ##.... ##.... ######',
+ '3':'#####. ....## ....## .####. ....## ....## #####.',
+ '4':'##.##. ##.##. ##.##. ###### ...##. ...##. ...##.',
+ '5':'###### ##.... ##.... #####. ....## ....## #####.',
+ '6':'.####. ##.... ##.... #####. ##..## ##..## .####.',
+ '7':'###### ....## ....## ...##. ..##.. ..##.. ..##..',
+ '8':'.####. ##..## ##..## .####. ##..## ##..## .####.',
+ '9':'.####. ##..## ##..## .##### ....## ....## .####.',
+ '%':'##..## ##.##. ...##. ..##.. .##... .##.## ##..##'}.items()}
+red = lambda j: (196,48,38) if j < 2 else (178,32,26) if j < 8 else (154,26,22) if j < 12 else (130,24,20)
+def bignum(right, y, text):
+    for ch in reversed(text):
+        right -= 13; glyph(BIG[ch], right, y, red, -28, 2, 2)
+# bevelled metal letters
+LET = {k: v.split() for k,v in {
+ 'A':'.###. ##.## ##.## ##### ##.## ##.##',
+ 'M':'#...# ##.## ##### #.#.# #...# #...#',
+ 'O':'.###. ##.## ##.## ##.## ##.## .###.',
+ 'H':'##.## ##.## ##### ##.## ##.## ##.##',
+ 'E':'##### ##... ####. ##... ##... #####',
+ 'L':'##... ##... ##... ##... ##... #####',
+ 'T':'##### .##.. .##.. .##.. .##.. .##..',
+ 'R':'####. ##.## ##.## ####. ##.#. ##.##',
+ 'S':'.#### ##... .###. ...## ...## ####.'}.items()}
+metal = lambda y0: (lambda j: (188,188,188) if j < 2 else (168,168,168) if j < 4 else (148,148,148))
+def label(cx, y, text):
+    x = cx - (len(text)*6-1)//2
+    for ch in text: glyph(LET[ch], x, y, metal(y), -38); x += 6
+# small font 3x5
+SM = {k: v.split() for k,v in {
+ '0':'### #.# #.# #.# ###','1':'.#. ##. .#. .#. ###','2':'### ..# ### #.. ###','3':'### ..# .## ..# ###',
+ '4':'#.# #.# ### ..# ..#','5':'### #.. ### ..# ###','6':'### #.. ### #.# ###','7':'### ..# ..# .#. .#.',
+ '8':'### #.# ### #.# ###','9':'### #.# ### ..# ###','B':'##. #.# ##. #.# ##.','U':'#.# #.# #.# #.# ###',
+ 'L':'#.. #.. #.. #.. ###','S':'.## #.. .#. ..# ##.','H':'#.# #.# ### #.# #.#','E':'### #.. ##. #.. ###',
+ 'R':'##. #.# ##. #.# #.#','C':'.## #.. #.. #.. .##','K':'#.# #.# ##. #.# #.#','T':'### .#. .#. .#. .#.',
+ '/':'..# ..# .#. #.. #..'}.items()}
+yellow = lambda j: (255,255,115) if j < 2 else (231,190,60)
+gray = lambda j: (190,190,190)
+dull = lambda j: (125,120,115)
+def small(x, y, text, col=yellow, sx=1):
+    for ch in text: glyph(SM[ch], x, y, col, -45, sx, 1); x += 3*sx+1
+    return x
+
+def bar(vals=(42,64,35), arms={2,3,4}, keys=(True,False,True)):
+    bevel(0,0,W,H)
+    edges = [0, O+47, O+104, O+142, O+179, O+236, O+250, W]
+    for a, b in zip(edges, edges[1:]): bevel(a+1, 1, b-a-1, H-2)
+    ammo, hp, armor = vals
+    bignum(O+44, 3, str(ammo)); bignum(O+102, 3, f'{hp}%'); bignum(O+233, 3, f'{armor}%')
+    label(O+24, 23, 'AMMO'); label(O+75, 23, 'HEALTH'); label(O+123, 23, 'ARMS'); label(O+207, 23, 'ARMOR')
+    for k, (c, have) in enumerate(zip([(30,50,235),(240,205,30),(225,25,25)], keys)):
+        x, y = O+239, 3+k*9
+        for j in range(8):
+            for i in range(10): shade(x+i, y+j, 10)
+        bevel(x, y, 10, 9)
+        if have:
+            for j in range(4):
+                for i in range(7): px(x+1+i, y+2+j, tuple(clamp(v*(1.25 if j==0 else 1)) for v in c))
+            for i in (3,5): px(x+1+i, y+4, (15,15,25))
+    for k, (name, v, m) in enumerate([('BULL',87,200),('SHEL',42,50),('RCKT',3,50),('CELL',0,300)]):
+        y = 4+k*6
+        small(O+255, y, name, gray)
+        small(O+288-4*len(str(v)), y, str(v)); small(O+290, y, '/', gray); small(O+310-4*len(str(m)), y, str(m))
+
+# The face is its own asset: 36x33 source pixels = 18x11 cells, placeable anywhere.
+def face_slot(x=O+143):
+    for y in range(H):
+        for i in range(36): px(x+i, y, FACE[(142+i, 168+min(31,y))])
+
+def cells(g, top):
+    for r in range(11):
+        for c in range(COLS):
+            p = [cv[3*r+i//2][2*c+i%2] for i in range(6)]
+            d = lambda a, b: sum((i-j)**2 for i, j in zip(a, b))
+            a, b = max(((a, b) for a in p for b in p), key=lambda t: d(*t))
+            if lum(b) > lum(a): a, b = b, a
+            hi = [i for i in range(6) if d(p[i], a) < d(p[i], b)]
+            lo = [p[i] for i in range(6) if i not in hi]
+            m = sum(1<<i for i in hi)
+            ch = ' ' if m == 0 else '█' if m == 63 else '▌' if m == 21 else '▐' if m == 42 else chr(0x1FB00+m-1-(m>21)-(m>42))
+            g[top+r][c] = (ch, mean([p[i] for i in hi]) if hi else WHITE, mean(lo) if lo else BLACK)
+
+bar(); face_slot()
+g = grid(); top = (ROWS-2-67)//2
+view(g, top, 56); cells(g, top+56)
+def button(x, y, n, owned):
+    L, F, D = (172,172,172), (66,66,66), (30,30,30)
+    ink = (255,224,80) if owned else (168,164,156)
+    rows = [[('\U0001FB15',L), *[('\U0001FB02',L)]*4],
+            [('▌',L), (' ',L), (str(n),ink), (' ',L), ('▐',D)],
+            [*[('\U0001FB2D',D)]*4, ('\U0001FB37',D)]]
+    for r, row in enumerate(rows):
+        for c, (ch, fg) in enumerate(row): g[y+r][x+c] = (ch, fg, F)
+for k, n in enumerate(range(2,8)):
+    button(58+(k%3)*6, top+57+(k//3)*3, n, n in (2,3,4))
+info(g, '160x67')
+lines = []
+for row in g:
+    out, last = '', None
+    for ch, fg, bg in row:
+        if (fg,bg) != last: out += '\x1b[38;2;%d;%d;%d;48;2;%d;%d;%dm' % (fg+bg); last = (fg,bg)
+        out += ch
+    lines.append(out+'\x1b[0m')
+open(sys.argv[1], 'w').write('\n'.join(lines))
+assert len(lines) == 81 and all(len(r) == 169 for r in g)
+
+# preview image of the bar as the terminal cells show it
+def bit(ch,i,j):
+    if ch==' ':return 0
+    if ch=='█':return 1
+    if ch=='▌':return i==0
+    if ch=='▐':return i==1
+    o=ord(ch)-0x1FB00;m=o+1;m+=m>=21;m+=m>=42
+    return m>>(i+2*j)&1
+S=4; img=[]
+for r in g[top+56:top+67]:
+    for j in range(3):
+        line=b''.join(bytes(fg if bit(ch,i,j) else bg)*S for ch,fg,bg in r for i in range(2))
+        img+=[line]*S
+for ri, r in enumerate(g[top+56:top+67]):
+    for ci, (ch,fg,bg) in enumerate(r):
+        if ch.isdigit():
+            for py in range(3*S):
+                line = bytearray(img[ri*3*S+py])
+                for px_ in range(2*S):
+                    j, i = (py-1)//2, (px_-1)//2
+                    on = 0 <= j < 5 and 0 <= i < 3 and SM[ch][j][i] == '#'
+                    line[(ci*2*S+px_)*3:(ci*2*S+px_)*3+3] = bytes(fg if on else bg)
+                img[ri*3*S+py] = bytes(line)
+def chunk(t,d):return struct.pack('>I',len(d))+t+d+struct.pack('>I',zlib.crc32(t+d))
+open(sys.argv[2],'wb').write(b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',W*S,len(img),8,2,0,0,0))+chunk(b'IDAT',zlib.compress(b''.join(b'\0'+x for x in img)))+chunk(b'IEND',b''))

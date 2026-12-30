@@ -97,4 +97,4 @@ plates. `⁝` and `≡` are ambiguous-width and may be 2 wide on CJK-width termi
 - User live check: values follow play; compare with v21.
 
 The mockup scripts are ephemeral (`/tmp/loom-hud-mock/`); a copy is in `docs/design/loom-doom-native-hud-scripts/`
-(untracked, /tmp paths hardcoded). `hud9.py`, `compose_i.py` and `hud21.py` hold the noise, digit and key rules.
+(/tmp paths hardcoded). `hud9.py`, `compose_i.py` and `hud21.py` hold the noise, digit and key rules.

@@ -440,9 +440,9 @@ type inputTranslator struct {
 	keyboard       *keyboardCheck
 	// playKeys maps a held key to the key sent to the game instead, so that
 	// its release matches even if a menu opened in between.
-	playKeys  map[int]int
-	ctrlDown  bool // the physical Ctrl key is down
-	spaceUses bool // Space is not a fire key
+	playKeys    map[int]int
+	ctrlDown    bool // the physical Ctrl key is down
+	spaceShoots bool // Space fires
 	// beforeRestore runs after the input reader stopped, still in raw mode.
 	beforeRestore func(fd int) error
 }
@@ -606,15 +606,13 @@ func (p *inputTranslator) playKey(code, action int) int {
 	}
 	name := string(rune(code))
 	switch code {
-	case ' ':
-		name = "Space"
 	case altCode:
 		name = "Alt"
 	}
 	keys := doomSpec.Controls.TerminalPlay
 	target := 0
 	switch {
-	case slices.Contains(keys.Fire, name) && !(p.spaceUses && code == ' '):
+	case slices.Contains(keys.Fire, name) || p.spaceShoots && code == ' ':
 		target = ctrlCode
 	case slices.Contains(keys.Use, name):
 		target = useCode

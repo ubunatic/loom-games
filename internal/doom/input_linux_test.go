@@ -879,7 +879,7 @@ func TestTerminalPlayKeys(t *testing.T) {
 	play := &edgeState{}
 	play.update(GameStats{Known: true, Playing: true})
 	var got []string
-	p := &inputTranslator{mode: "terminal", edgeState: play, emit: func(e sdlEvent) error {
+	p := &inputTranslator{mode: "terminal", edgeState: play, spaceShoots: true, emit: func(e sdlEvent) error {
 		got = append(got, fmt.Sprintf("%d:%d", binary.LittleEndian.Uint32(e[16:20]), e[12]))
 		return nil
 	}}
@@ -923,10 +923,10 @@ func TestTerminalPlayKeys(t *testing.T) {
 	p.releaseInput()
 	check("one of two fire keys released", [][3]int{{' ', 1, 0}, {altCode, 1, 2}, {altCode, 3, 2}, {' ', 3, 0}},
 		ev(ctrl, 1), ev(ctrl, 1), ev(ctrl, 0))
-	p.spaceUses = true
-	check("Space uses with the flag off", [][3]int{{' ', 1, 0}, {' ', 3, 0}, {altCode, 1, 2}, {altCode, 3, 2}},
+	p.spaceShoots = false
+	check("Space uses by default", [][3]int{{' ', 1, 0}, {' ', 3, 0}, {altCode, 1, 2}, {altCode, 3, 2}},
 		ev(use, 1), ev(use, 0), ev(ctrl, 1), ev(ctrl, 0))
-	p.spaceUses = false
+	p.spaceShoots = true
 
 	check("press in play", [][3]int{{' ', 1, 0}}, ev(ctrl, 1))
 	play.update(GameStats{Known: true, Playing: true, Menu: true})

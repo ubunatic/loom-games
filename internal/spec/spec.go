@@ -75,8 +75,11 @@ type DoomControlsSpec struct {
 	TerminalPlay DoomPlayKeysSpec `yaml:"terminal_play"`
 }
 
-// DoomPlayKeysSpec lists the keys that fire and use. "Space" names the space bar.
+// DoomPlayKeysSpec lists the keys that fire and use. SpaceShoots adds the
+// space bar to fire.
 type DoomPlayKeysSpec struct {
+	SpaceShoots bool `yaml:"space_shoots"`
+
 	Fire []string `yaml:"fire"`
 	Use  []string `yaml:"use"`
 }

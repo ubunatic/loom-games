@@ -238,11 +238,11 @@ the game host. The status line mentions waypipe when there is room.
   capture mode, so pass `--mode terminal`. The reverse case may pick terminal mode for a local
   player, and an old pane may keep a stale display name. A multiplexer that does not answer
   `CSI ? u` would also cause the unsupported notice. None of this was tried.
-* **Fire and use.** During active play `Space` fires and `E` uses (doors, switches); `Ctrl` and
-  left `Alt` fire too, so `Alt` no longer strafes with the arrows. `--space-shoots=false` makes
-  `Space` use again; `Ctrl`, `Alt` and `E` stay. In Kitty-protocol terminals the right `Ctrl` and
-  `Shift` work too, and `Alt` alone needs such a terminal. Menus and capture mode keep the
-  engine's keys (`controls.terminal_play` in the spec).
+* **Fire and use.** During active play left `Alt` fires as well as `Ctrl`, and `E` uses (doors,
+  switches) as well as `Space`, so `Alt` no longer strafes with the arrows. `--space-shoots` makes
+  `Space` fire instead. In Kitty-protocol terminals the right `Ctrl` and `Shift` work too, and
+  `Alt` alone needs such a terminal. Menus and capture mode keep the engine's keys
+  (`controls.terminal_play` in the spec).
 * **Grab.** `m` or a click grabs; `m` or `Ctrl+G` toggles; `Esc` and focus loss release. The status
   row shows the hint.
 * **Alacritty** has no SGR-Pixels mode 1016 (its vte parser lists only modes 1000 to 1007), so its

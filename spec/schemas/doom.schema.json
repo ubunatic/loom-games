@@ -32,8 +32,9 @@
       "properties": {
         "terminal_play": {
           "type": "object",
-          "required": ["fire", "use"],
+          "required": ["space_shoots", "fire", "use"],
           "properties": {
+            "space_shoots": {"type": "boolean"},
             "fire": {"$ref": "#/definitions/bindings"},
             "use": {"$ref": "#/definitions/bindings"}
           },

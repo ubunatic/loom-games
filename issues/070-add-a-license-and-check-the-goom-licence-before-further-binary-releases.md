@@ -1,6 +1,6 @@
 # 070 — Add a LICENSE and check the goom licence before further binary releases
 
-**Status**: Open
+**Status**: Closed — REUSE.toml + LICENSES/AGPL-3.0-or-later.txt added (matching sibling repos) and included in .goreleaser.yaml; goom is MIT (Copyright (c) 2019 T.Goehlert), compatible with AGPL-3.0-or-later.
 **Priority**: P2 (Medium)
 **Severity**: Major
 **Category**: Chore

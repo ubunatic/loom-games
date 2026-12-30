@@ -29,6 +29,8 @@ archives:
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     files:
       - README*
+      - REUSE.toml
+      - LICENSES/*
       - doom/README.md
       - doom/doom1.png
       - doom/doom1.webm

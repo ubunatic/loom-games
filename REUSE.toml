@@ -1,0 +1,10 @@
+version = 1
+SPDX-PackageName = "loom-games"
+SPDX-PackageSupplier = "Uwe Jugel <ubunatic@noreply.codeberg.org>"
+SPDX-PackageDownloadLocation = "https://codeberg.org/ubunatic/loom-games"
+
+[[annotations]]
+path = ["**"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Uwe Jugel"
+SPDX-License-Identifier = "AGPL-3.0-or-later"

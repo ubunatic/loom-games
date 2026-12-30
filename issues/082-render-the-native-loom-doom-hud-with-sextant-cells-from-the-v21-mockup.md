@@ -20,8 +20,8 @@ The Doom status bar is downscaled with the frame and gets blurry. The user desig
 (metal plates, big red numbers, face, key cards, ammo table). This ticket records how to render it.
 
 ## 2. Design (approved mockups)
-References: `docs/design/loom-doom-native-hud-v21.ansi` (full HUD; not committed, it holds id Software's face and
-a game scene) and `docs/design/loom-doom-native-hud-v9i-digits.ansi` (digits).
+References: `docs/design/loom-doom-native-hud-v21.ansi` (full HUD; not committed, it holds a
+game scene from id Software's data; the face is replaced by a silhouette) and `docs/design/loom-doom-native-hud-v9i-digits.ansi` (digits).
 
 - 9 cell rows x 140 columns, centred. The 3D scene stays visible on both sides. Native cell size; not scaled.
 - Panel widths in subpixels (2x3 per cell): ammo 42, health 54, arms 32, face 32, armor 54, keys 10, table 56.

@@ -37,4 +37,5 @@
 | 076 | [076-make-loom-doom-mouse-look-usable-over-ssh.md](076-make-loom-doom-mouse-look-usable-over-ssh.md) | Make loom-doom mouse look usable over SSH | In Progress — waypipe mouse lock confirmed by the owner; terminal-mode fallback needs checks over SSH |
 | 078 | [078-add-a-web-demo-of-loom-doom-in-a-web-terminal.md](078-add-a-web-demo-of-loom-doom-in-a-web-terminal.md) | Add a web demo of loom-doom in a web terminal | Open |
 | 079 | [079-doom-capture-test-exits-1-without-any-message.md](079-doom-capture-test-exits-1-without-any-message.md) | doom-capture --test exits 1 without any message | Open |
+| 080 | [080-loom-doom-terminal-mode-leaks-kitty-key-releases-into-the-shell-on-quit.md](080-loom-doom-terminal-mode-leaks-kitty-key-releases-into-the-shell-on-quit.md) | loom-doom terminal mode leaks Kitty key releases into the shell on quit | In Progress — fixed; needs an owner check in Alacritty |
 <!-- harnez:end issues-active-index -->

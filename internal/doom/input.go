@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -47,11 +48,48 @@ func openKeyboard(ctx context.Context, in *os.File, cancel context.CancelFunc, o
 		once.Do(func() {
 			stop()
 			<-done
-			closeErr = errors.Join(readErr, term.Restore(fd, state))
+			var exitErr error
+			if len(options) > 0 && options[0] != nil && options[0].beforeRestore != nil {
+				exitErr = options[0].beforeRestore(fd)
+			}
+			closeErr = errors.Join(readErr, exitErr, term.Restore(fd, state))
 		})
 		return closeErr
 	}
 	return keys, closeInput, nil
+}
+
+var deviceAttributesReply = regexp.MustCompile(`\x1b\[\?[0-9;]*c`)
+
+// drainUntilDeviceAttributes discards input until a DA1 reply, the timeout or
+// a read failure. Only the input reader's owner may call it, after it stopped.
+func drainUntilDeviceAttributes(fd int, timeout time.Duration) {
+	poll := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}
+	var buf [256]byte
+	var tail []byte
+	for deadline := time.Now().Add(timeout); time.Now().Before(deadline); {
+		n, err := unix.Poll(poll, 20)
+		if errors.Is(err, unix.EINTR) || err == nil && n == 0 {
+			continue
+		}
+		if err != nil || poll[0].Revents&unix.POLLIN == 0 {
+			return
+		}
+		n, err = unix.Read(fd, buf[:])
+		if errors.Is(err, unix.EINTR) || errors.Is(err, unix.EAGAIN) {
+			continue
+		}
+		if err != nil || n == 0 {
+			return
+		}
+		tail = append(tail, buf[:n]...)
+		if deviceAttributesReply.Match(tail) {
+			return
+		}
+		if len(tail) > 64 {
+			tail = tail[len(tail)-64:]
+		}
+	}
 }
 
 func readKeys(ctx context.Context, fd int, keys chan<- int, cancel context.CancelFunc, options ...*inputTranslator) error {
@@ -378,6 +416,8 @@ type inputTranslator struct {
 	paused         bool
 	pauseReset     uint64
 	keyboard       *keyboardCheck
+	// beforeRestore runs after the input reader stopped, still in raw mode.
+	beforeRestore func(fd int) error
 }
 
 func (p *inputTranslator) sensitivity() int {

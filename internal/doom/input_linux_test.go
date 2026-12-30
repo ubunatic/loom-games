@@ -771,6 +771,53 @@ func TestSessionQuitReapsChildAndRestoresInput(t *testing.T) {
 	}
 }
 
+// Releases of keys still held at quit must be consumed, not left for the shell.
+func TestSessionQuitDrainsLateKeyReleases(t *testing.T) {
+	master, slave := testPTY(t)
+	runner, _ := testRunner(t)
+	runner.Mode = "terminal"
+	runner.Env = append(runner.Env, "LOOM_DOOM_TEST_WAIT=1")
+	out, err := os.CreateTemp(t.TempDir(), "render-output")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- RunSession(ctx, runner, Renderer{In: slave, Out: out}, 35) }()
+	waitOutput := func(want string) {
+		for ctx.Err() == nil {
+			data, err := os.ReadFile(out.Name())
+			if err == nil && strings.Contains(string(data), want) {
+				return
+			}
+			time.Sleep(time.Millisecond)
+		}
+		t.Fatalf("no %q in output", want)
+	}
+	waitOutput("\x1b[>11u")
+	if _, err := master.Write([]byte("q")); err != nil {
+		t.Fatal(err)
+	}
+	waitOutput("\x1b[<u\x1b[c")
+	if _, err := master.Write([]byte("\x1b[99;5:3u\x1b[100;5:3u\x1b[?62;22c")); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	// Cooked mode holds input back until a newline, so send one.
+	if _, err := master.Write([]byte("\n")); err != nil {
+		t.Fatal(err)
+	}
+	var buf [128]byte
+	n, err := slave.Read(buf[:])
+	if err != nil || string(buf[:n]) != "\n" {
+		t.Fatalf("shell would read %q: %v", buf[:n], err)
+	}
+}
+
 func TestRendererPTYInfoAndTerminalCleanup(t *testing.T) {
 	for _, fail := range []bool{false, true} {
 		t.Run(fmt.Sprintf("error-%v", fail), func(t *testing.T) {

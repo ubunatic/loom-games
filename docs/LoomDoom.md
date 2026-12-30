@@ -259,6 +259,8 @@ the game host. The status line mentions waypipe when there is room.
   reporting once the pointer leaves the window, so turning continues after it leaves through a side:
   move back in or press `m`. Set `controls.mouse.edge_turn` (`enabled`, `columns`, `rate` in mouse
   units per second) in `spec/doom.yaml` and rebuild.
+* **Quit.** Before restoring the shell's input mode, the game turns the keyboard protocol off and
+  discards pending reports, up to the reply to `CSI c` or for 500 ms.
 * **Limits.** In terminal mode the remote side cannot lock, re-center or hide the player's
   pointer.
 * **Possible helper (not built).** Where waypipe cannot be used, for example on macOS, a small

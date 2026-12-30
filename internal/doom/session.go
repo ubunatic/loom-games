@@ -148,9 +148,18 @@ func RunSession(ctx context.Context, runner Runner, renderer Renderer, fps int) 
 		if err := writer.write(ctx.Done(), "\x1b[>11u\x1b[?u\x1b[?1004h"+pixelQuery); err != nil && !errors.Is(err, errStopped) {
 			return err
 		}
-		defer func() {
-			result = errors.Join(result, writer.writeBounded("\x1b[?1004l\x1b[<u", terminalExitWriteTimeout))
-		}()
+		// Runs while stdin is still raw, so that releases of keys held at quit
+		// are not echoed or typed into the shell.
+		translator.beforeRestore = func(fd int) error {
+			// The device attributes reply follows every report that the terminal
+			// sent before it popped the keyboard protocol.
+			err := writer.writeBounded("\x1b[?1004l\x1b[<u\x1b[c", terminalExitWriteTimeout)
+			if err != nil {
+				return err
+			}
+			drainUntilDeviceAttributes(fd, terminalExitDrainTimeout)
+			return nil
+		}
 	}
 	// The terminal reader is the sole consumer of stdin. Doom receives native
 	// window input through SDL, and must not steal our terminal hotkeys.
@@ -182,6 +191,9 @@ func RunSession(ctx context.Context, runner Runner, renderer Renderer, fps int) 
 // that a canceled session on a dead link still exits within 2 seconds (all
 // exit writes share this one wait).
 const terminalExitWriteTimeout = 1500 * time.Millisecond
+
+// terminalExitDrainTimeout bounds the wait for the device attributes reply.
+const terminalExitDrainTimeout = 500 * time.Millisecond
 
 // writeTerminalBounded writes terminal mode reset sequences with a timeout so
 // a dead SSH connection or hung PTY cannot block session cleanup.

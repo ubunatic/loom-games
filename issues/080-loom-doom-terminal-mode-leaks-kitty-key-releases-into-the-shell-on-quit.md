@@ -22,4 +22,7 @@ the game, and `^[[99;5:3u^[[100;5:3u` (releases of Ctrl+C and Ctrl+D) reached th
   input until its reply, or for at most 500 ms.
 - Covered by `TestSessionQuitDrainsLateKeyReleases`.
 - Owner check: quit while holding keys in Alacritty; the shell stays clean.
-- Open, owner decision: whether Ctrl+C should still quit while game keys are held.
+- Owner decision of 2026-12-30: quit keys work in menus, not in play. In terminal mode during
+  active play only F10 quits (`controls.actions.quit_in_game`). Covered by
+  `TestQuitKeysHeldBackInPlay`.
+- Owner check: in play `q` and Ctrl+C do nothing; Esc then `q` quits.

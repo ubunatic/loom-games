@@ -103,6 +103,9 @@ func readKeys(ctx context.Context, fd int, keys chan<- int, cancel context.Cance
 		}
 		translator.shortcut = func(key int) error {
 			if keyHasBinding("quit", key) {
+				if key != forceQuitKey && translator.quitHeldBack() {
+					return nil
+				}
 				cancel()
 				return nil
 			}
@@ -189,6 +192,9 @@ func readKeys(ctx context.Context, fd int, keys chan<- int, cancel context.Cance
 		key := buf[0]
 		// Interrupt remains immediate even inside an incomplete escape report.
 		if doomSpec.HasBinding("quit", "Ctrl-C") && key == 3 {
+			if translator.quitHeldBack() {
+				continue
+			}
 			cancel()
 			return nil
 		}
@@ -272,6 +278,9 @@ func readKeys(ctx context.Context, fd int, keys chan<- int, cancel context.Cance
 			// Ignore NUL from terminals that send an unsupported key report.
 		default:
 			if keyHasBinding("quit", int(key)) {
+				if translator.quitHeldBack() {
+					continue
+				}
 				cancel()
 				return nil
 			}
@@ -362,6 +371,15 @@ const renderModeToggleKey = 1 << 10
 // grabKey asks the capture helper to grab input again (Enter, Ctrl+G, or a click).
 const grabKey = 1 << 11
 
+// forceQuitKey is F10, which also quits during active play.
+const forceQuitKey = 1 << 12
+
+// quitHeldBack reports whether quit keys are ignored: terminal mode in active
+// play, where a slip while moving or firing would end the game.
+func (p *inputTranslator) quitHeldBack() bool {
+	return p != nil && p.mode == "terminal" && p.edgeState.inPlay()
+}
+
 func keyHasBinding(action string, code int) bool {
 	if code == hudToggleKey {
 		return action == "hud_cycle" && doomSpec.HasBinding(action, "F12")
@@ -371,6 +389,9 @@ func keyHasBinding(action string, code int) bool {
 	}
 	if code == renderModeToggleKey {
 		return action == "render_toggle" && doomSpec.HasBinding(action, "F11")
+	}
+	if code == forceQuitKey {
+		return action == "quit" && doomSpec.HasBinding("quit_in_game", "F10")
 	}
 	if code == 3 {
 		return doomSpec.HasBinding(action, "Ctrl-C")
@@ -861,7 +882,13 @@ func (p *inputTranslator) sequence(seq string, now time.Time) error {
 			}
 			return nil
 		}
-		if code == 57373 || code == 99 && mods&4 != 0 {
+		if code == 57373 { // Kitty F10
+			if action != 3 && p.shortcut != nil {
+				return p.shortcut(forceQuitKey)
+			}
+			return nil
+		}
+		if code == 99 && mods&4 != 0 {
 			if action != 3 && p.shortcut != nil {
 				return p.shortcut(3)
 			}
@@ -905,7 +932,7 @@ func (p *inputTranslator) sequence(seq string, now time.Time) error {
 		}
 		if seq[len(seq)-1] == '~' && parts[0] == "21" {
 			if action != 3 && p.shortcut != nil {
-				return p.shortcut(3)
+				return p.shortcut(forceQuitKey)
 			}
 			return nil
 		}

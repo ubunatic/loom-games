@@ -175,7 +175,7 @@ Standard monospace terminal character cells have an approximate **$1:2$ width-to
 | **`F12`** | Cycle no HUD → simple HUD → full HUD → no HUD | UI Overlay |
 | **`Shift-F12`** | Hide HUD immediately | UI Overlay |
 | **`F11`** | Cycle row update mode (full-incremental, full, incremental) | UI Overlay |
-| **`F10` / `q` / `Q`** | Quit session cleanly | Engine / CLI |
+| **`F10` / `q` / `Q`** | Quit session cleanly. In terminal mode during active play only `F10` quits; `q`, `Ctrl+Q` and `Ctrl+C` work in menus and outside play | Engine / CLI |
 | **`W` `A` `S` `D`** | Player movement (Forward / Strafe Left / Backward / Strafe Right) | Game Input |
 | **`Space`** | Use / Open door | Game Input |
 | **`Ctrl`** | Fire weapon | Game Input |

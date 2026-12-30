@@ -340,11 +340,11 @@ func doomHelp(config spec.DoomSpec) string {
 Game keys:  WASD/arrows move, Space use, Ctrl fire, 1-7 weapons, Esc menu
 Mouse:      %s releases it, %s grabs or releases it
 View:       %s render mode, %s scaling, %s colors, %s HUD, %s info bar
-Quit:       %s
+Quit:       %s (in terminal mode during play: %s, or Esc for the menu first)
 View keys and %s work in capture mode once the mouse is released.
 
 All keys and modes: https://codeberg.org/ubunatic/loom-games/src/branch/main/docs/LoomDoom.md`,
 		action("grab_release"), action("mouse_toggle"),
 		action("render_mode_cycle"), action("scale_cycle"), action("palette_cycle"), action("hud_cycle"), action("info_toggle"),
-		action("quit"), config.PrimaryBindingLabel("mouse_toggle"))
+		action("quit"), action("quit_in_game"), config.PrimaryBindingLabel("mouse_toggle"))
 }

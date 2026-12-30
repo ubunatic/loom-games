@@ -818,6 +818,61 @@ func TestSessionQuitDrainsLateKeyReleases(t *testing.T) {
 	}
 }
 
+// In active play a slip while moving or firing must not end a terminal game.
+func TestQuitKeysHeldBackInPlay(t *testing.T) {
+	play := GameStats{Known: true, Playing: true}
+	menu := GameStats{Known: true, Playing: true, Menu: true}
+	for _, tc := range []struct {
+		name  string
+		stats GameStats
+		input string
+		quit  bool
+	}{
+		{"q in play", play, "q", false},
+		{"Ctrl+C in play", play, "\x03", false},
+		{"Alt+q in play", play, "\x1bq", false},
+		{"Kitty q in play", play, "\x1b[113;1:1u", false},
+		{"Kitty Ctrl+C in play", play, "\x1b[99;5:1u", false},
+		{"F10 in play", play, "\x1b[21~", true},
+		{"Kitty F10 in play", play, "\x1b[57373;1:1u", true},
+		{"F10 with event type in play", play, "\x1b[21;1:1~", true},
+		{"q in menu", menu, "q", true},
+		{"Kitty Ctrl+C in menu", menu, "\x1b[99;5:1u", true},
+		{"q outside play", GameStats{Known: true}, "q", true},
+		{"Ctrl+C with unknown state", GameStats{}, "\x03", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			master, slave := testPTY(t)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			state := &edgeState{}
+			state.update(tc.stats)
+			p := &inputTranslator{mode: "terminal", edgeState: state, emit: func(sdlEvent) error { return nil }}
+			keys, closeInput, err := openKeyboard(ctx, slave, cancel, p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer closeInput()
+			// The view key after the input shows that the input was read.
+			if _, err := master.Write([]byte(tc.input + "v")); err != nil {
+				t.Fatal(err)
+			}
+			quit := false
+			select {
+			case <-ctx.Done():
+				quit = true
+			case <-keys:
+				quit = ctx.Err() != nil
+			case <-time.After(time.Second):
+				t.Fatal("input not read")
+			}
+			if quit != tc.quit {
+				t.Fatalf("quit = %v, want %v", quit, tc.quit)
+			}
+		})
+	}
+}
+
 func TestRendererPTYInfoAndTerminalCleanup(t *testing.T) {
 	for _, fail := range []bool{false, true} {
 		t.Run(fmt.Sprintf("error-%v", fail), func(t *testing.T) {

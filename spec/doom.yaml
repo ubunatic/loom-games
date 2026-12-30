@@ -97,6 +97,8 @@ controls:
       rate: 1000
   actions:
     quit: ["q", "Q", "F10", "Ctrl-C", "Ctrl+Q"]
+    # In terminal mode, the only quit keys that work during active play.
+    quit_in_game: ["F10"]
     grab_release: ["Ctrl+G", "Esc"]
     capture_quit: ["Ctrl+Q", "F10"]
     capture_mouse_regrab: ["m", "Enter", "Ctrl+G"]

@@ -49,9 +49,10 @@
         },
         "actions": {
           "type": "object",
-          "required": ["quit", "grab_release", "capture_quit", "capture_mouse_regrab", "hud_cycle", "hud_hide", "render_toggle", "render_mode_cycle", "capture_render_mode_cycle", "scale_cycle", "palette_cycle", "info_toggle", "mouse_toggle"],
+          "required": ["quit", "quit_in_game", "grab_release", "capture_quit", "capture_mouse_regrab", "hud_cycle", "hud_hide", "render_toggle", "render_mode_cycle", "capture_render_mode_cycle", "scale_cycle", "palette_cycle", "info_toggle", "mouse_toggle"],
           "properties": {
             "quit": {"$ref": "#/definitions/bindings"},
+            "quit_in_game": {"$ref": "#/definitions/bindings"},
             "grab_release": {"$ref": "#/definitions/bindings"},
             "capture_quit": {"$ref": "#/definitions/bindings"},
             "capture_mouse_regrab": {"$ref": "#/definitions/bindings"},

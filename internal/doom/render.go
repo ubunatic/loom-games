@@ -1287,11 +1287,15 @@ func (s renderState) infoLine(frame Frame, cols, rows, target int, now time.Time
 		mBinding = doomSpec.PrimaryBindingLabel("capture_mouse_regrab")
 		mKey = fmt.Sprintf("[%s] %s", mBinding, bar.GrabLabel)
 	}
+	quit := doomSpec.PrimaryBindingLabel("quit")
+	if s.terminalMouse && s.stats.Known && s.stats.Playing && !s.stats.Menu {
+		quit = doomSpec.PrimaryBindingLabel("quit_in_game")
+	}
 	return fmt.Sprintf("[%s | %s] %.1f/%d FPS | src: %dx%dpx | win: %s (%s) | term: %dx%d | used: %dx%d | %s | mouse: %s | [%s] %s  [%s] %s  %s  [%s] %s  [%s] %s  [%s] %s",
 		mode, palette, measured, target, srcW, srcH, window, frame.CaptureSource, cols, rows, v.cols, v.rows, scale, mouse,
 		doomSpec.PrimaryBindingLabel("render_mode_cycle"), bar.ModeLabel,
 		doomSpec.PrimaryBindingLabel("scale_cycle"), bar.ViewLabel, mKey,
-		doomSpec.PrimaryBindingLabel("quit"), bar.QuitLabel,
+		quit, bar.QuitLabel,
 		doomSpec.PrimaryBindingLabel("info_toggle"), bar.InfoLabel,
 		doomSpec.PrimaryBindingLabel("palette_cycle"), bar.ColorLabel)
 }

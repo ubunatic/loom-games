@@ -93,6 +93,7 @@ func (pm *pixelMouse) ack() bool {
 // When Known is false, turning stays allowed.
 type edgeState struct {
 	blocked atomic.Bool
+	playing atomic.Bool // known to be in active play, with no menu open
 	resets  atomic.Uint64
 }
 
@@ -101,6 +102,7 @@ func (e *edgeState) update(stats GameStats) {
 		return
 	}
 	e.blocked.Store(stats.Known && (!stats.Playing || stats.Menu))
+	e.playing.Store(stats.Known && stats.Playing && !stats.Menu)
 	if stats.Known && !stats.Playing {
 		e.resets.Add(1)
 	}
@@ -108,6 +110,11 @@ func (e *edgeState) update(stats GameStats) {
 
 func (e *edgeState) isBlocked() bool {
 	return e != nil && e.blocked.Load()
+}
+
+// inPlay is false when the game state is unknown, so that quitting still works.
+func (e *edgeState) inPlay() bool {
+	return e != nil && e.playing.Load()
 }
 
 // winSize is the terminal size in cells and, if the terminal reports it, pixels.

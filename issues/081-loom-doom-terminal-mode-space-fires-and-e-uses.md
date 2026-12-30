@@ -14,6 +14,8 @@ Owner report of 2026-12-30: with WASD, firing with Ctrl needs the pinky of the m
 ## 2. Technical Specification / Findings
 - Owner decision: `Space` fires and `E` uses, in terminal mode during active play.
 - Ctrl still fires. Menus and capture mode are unchanged. Keys are in `controls.terminal_play`.
+- Added on owner request: left Alt fires too, right Ctrl and Shift are mapped, and
+  `--space-shoots=false` (default true) makes Space use again.
 
 ## 3. Implementation & Verification Plan
 Keys are remapped in the input translator; covered by `TestTerminalPlayKeys`.

@@ -490,6 +490,14 @@ func (p *inputTranslator) key(code, action, mods int, kitty bool, now time.Time)
 			p.paused = !p.paused
 		}
 	}
+	// Right Shift and Ctrl (Kitty) act as the left ones, so that modifier bits
+	// on later reports cannot leave a second key held.
+	switch code {
+	case 57447:
+		code = 57441
+	case 57448:
+		code = ctrlCode
+	}
 	if p.mode == "terminal" {
 		physicalCtrl := code == ctrlCode
 		target := p.playKey(code, action)

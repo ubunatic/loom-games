@@ -907,6 +907,17 @@ func TestTerminalPlayKeys(t *testing.T) {
 		ev(shift, 1), ev(ctrl, 1), ev(ctrl, 0))
 	p.releaseInput()
 
+	got = nil
+	for _, seq := range []string{"\x1b[57448;5:1u", "\x1b[1;5:1C", "\x1b[1;5:3C", "\x1b[57448;5:3u", "\x1b[57447;2:1u", "\x1b[57447;2:3u"} {
+		if err := p.sequence(seq, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if want := []string{ev(ctrl, 1), ev(ctrl, 1), ev(79, 1), ev(ctrl, 1), ev(79, 0), ev(ctrl, 0), ev(shift, 1), ev(shift, 0)}; !slices.Equal(got, want) {
+		t.Fatalf("right Ctrl and Shift: events = %v, want %v", got, want)
+	}
+	p.releaseInput()
+
 	check("press in play", [][3]int{{' ', 1, 0}}, ev(ctrl, 1))
 	play.update(GameStats{Known: true, Playing: true, Menu: true})
 	check("release in menu", [][3]int{{' ', 3, 0}}, ev(ctrl, 0))

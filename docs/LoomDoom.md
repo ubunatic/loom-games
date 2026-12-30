@@ -239,7 +239,7 @@ the game host. The status line mentions waypipe when there is room.
   player, and an old pane may keep a stale display name. A multiplexer that does not answer
   `CSI ? u` would also cause the unsupported notice. None of this was tried.
 * **Fire and use.** During active play `Space` fires and `E` uses (doors, switches); `Ctrl` still
-  fires. Menus and capture mode keep the engine's keys (`controls.terminal_play` in the spec).
+  fires, and in Kitty-protocol terminals the right `Ctrl` and `Shift` work too. Menus and capture mode keep the engine's keys (`controls.terminal_play` in the spec).
 * **Grab.** `m` or a click grabs; `m` or `Ctrl+G` toggles; `Esc` and focus loss release. The status
   row shows the hint.
 * **Alacritty** has no SGR-Pixels mode 1016 (its vte parser lists only modes 1000 to 1007), so its

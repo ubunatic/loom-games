@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -437,6 +438,10 @@ type inputTranslator struct {
 	paused         bool
 	pauseReset     uint64
 	keyboard       *keyboardCheck
+	// playKeys maps a held key to the key sent to the game instead, so that
+	// its release matches even if a menu opened in between.
+	playKeys map[int]int
+	ctrlDown bool // the physical Ctrl key is down
 	// beforeRestore runs after the input reader stopped, still in raw mode.
 	beforeRestore func(fd int) error
 }
@@ -485,6 +490,18 @@ func (p *inputTranslator) key(code, action, mods int, kitty bool, now time.Time)
 			p.paused = !p.paused
 		}
 	}
+	if p.mode == "terminal" {
+		physicalCtrl := code == ctrlCode
+		target := p.playKey(code, action)
+		if physicalCtrl {
+			p.ctrlDown = action != 3
+		}
+		// Ctrl stays down while either the key or a fire key holds it.
+		if action == 3 && target == ctrlCode && (physicalCtrl && p.fireHeld() || !physicalCtrl && p.ctrlDown) {
+			return nil
+		}
+		code = target
+	}
 	scan, sym := keyMapping(code)
 	if scan == 0 {
 		return nil
@@ -501,7 +518,7 @@ func (p *inputTranslator) key(code, action, mods int, kitty bool, now time.Time)
 				if err := p.key(modifier.code, 1, 0, kitty, now); err != nil {
 					return err
 				}
-			} else if held && kitty {
+			} else if held && kitty && !(modifier.code == ctrlCode && p.fireHeld()) {
 				if err := p.key(modifier.code, 3, 0, true, now); err != nil {
 					return err
 				}
@@ -551,6 +568,61 @@ func (p *inputTranslator) key(code, action, mods int, kitty bool, now time.Time)
 	}
 	p.held[scan] = heldKey{e, deadline}
 	return nil
+}
+
+// Key codes the engine reads as fire (left Ctrl) and use.
+const (
+	ctrlCode = 57442
+	useCode  = 32
+)
+
+// playKey returns the key to send for code. Terminal play rebinds fire and use;
+// a release follows its press, whatever the game shows by then.
+func (p *inputTranslator) playKey(code, action int) int {
+	id := code
+	if id >= 'A' && id <= 'Z' {
+		id += 'a' - 'A'
+	}
+	if action == 3 {
+		if target, ok := p.playKeys[id]; ok {
+			delete(p.playKeys, id)
+			return target
+		}
+		return code
+	}
+	if !p.edgeState.inPlay() {
+		delete(p.playKeys, id)
+		return code
+	}
+	name := string(rune(code))
+	if code == ' ' {
+		name = "Space"
+	}
+	keys := doomSpec.Controls.TerminalPlay
+	target := 0
+	switch {
+	case slices.Contains(keys.Fire, name):
+		target = ctrlCode
+	case slices.Contains(keys.Use, name):
+		target = useCode
+	default:
+		return code
+	}
+	if p.playKeys == nil {
+		p.playKeys = make(map[int]int)
+	}
+	p.playKeys[id] = target
+	return target
+}
+
+// fireHeld reports whether a rebound key is holding fire.
+func (p *inputTranslator) fireHeld() bool {
+	for _, target := range p.playKeys {
+		if target == ctrlCode {
+			return true
+		}
+	}
+	return false
 }
 
 const maxPendingEvents = 256
@@ -975,6 +1047,7 @@ func (p *inputTranslator) motion(dx, dy int) error {
 // the explicit grab-release binding ends input capture.
 func (p *inputTranslator) releaseInput() error {
 	p.edge = edgeTurn{} // first, so that a failed release cannot leave it turning
+	p.playKeys, p.ctrlDown = nil, false
 	for scan, held := range p.held {
 		e := held.event
 		e.put(0, 0x301)

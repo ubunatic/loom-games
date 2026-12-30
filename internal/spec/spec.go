@@ -71,6 +71,14 @@ type FPSRangeSpec struct {
 type DoomControlsSpec struct {
 	Actions map[string][]string `yaml:"actions"`
 	Mouse   DoomMouseSpec       `yaml:"mouse"`
+	// TerminalPlay rebinds keys during active play in terminal mode.
+	TerminalPlay DoomPlayKeysSpec `yaml:"terminal_play"`
+}
+
+// DoomPlayKeysSpec lists the keys that fire and use. "Space" names the space bar.
+type DoomPlayKeysSpec struct {
+	Fire []string `yaml:"fire"`
+	Use  []string `yaml:"use"`
 }
 
 // DoomMouseSpec tunes terminal mouse look.

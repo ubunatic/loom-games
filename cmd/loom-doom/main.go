@@ -338,12 +338,14 @@ func doomHelp(config spec.DoomSpec) string {
 	return fmt.Sprintf(`First run: loom-doom setup
 
 Game keys:  WASD/arrows move, Space use, Ctrl fire, 1-7 weapons, Esc menu
+            In terminal mode during play: %s fire, %s use
 Mouse:      %s releases it, %s grabs or releases it
 View:       %s render mode, %s scaling, %s colors, %s HUD, %s info bar
 Quit:       %s (in terminal mode during play: %s, or Esc for the menu first)
 View keys and %s work in capture mode once the mouse is released.
 
 All keys and modes: https://codeberg.org/ubunatic/loom-games/src/branch/main/docs/LoomDoom.md`,
+		strings.Join(config.Controls.TerminalPlay.Fire, "/"), strings.Join(config.Controls.TerminalPlay.Use, "/"),
 		action("grab_release"), action("mouse_toggle"),
 		action("render_mode_cycle"), action("scale_cycle"), action("palette_cycle"), action("hud_cycle"), action("info_toggle"),
 		action("quit"), action("quit_in_game"), config.PrimaryBindingLabel("mouse_toggle"))

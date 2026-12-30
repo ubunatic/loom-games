@@ -28,8 +28,17 @@
     },
     "controls": {
       "type": "object",
-      "required": ["actions", "mouse"],
+      "required": ["actions", "mouse", "terminal_play"],
       "properties": {
+        "terminal_play": {
+          "type": "object",
+          "required": ["fire", "use"],
+          "properties": {
+            "fire": {"$ref": "#/definitions/bindings"},
+            "use": {"$ref": "#/definitions/bindings"}
+          },
+          "additionalProperties": false
+        },
         "mouse": {
           "type": "object",
           "required": ["edge_turn"],

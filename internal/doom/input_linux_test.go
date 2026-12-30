@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -871,6 +872,45 @@ func TestQuitKeysHeldBackInPlay(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestTerminalPlayKeys(t *testing.T) {
+	const ctrl, use, w, shift = 224, 44, 26, 225
+	play := &edgeState{}
+	play.update(GameStats{Known: true, Playing: true})
+	var got []string
+	p := &inputTranslator{mode: "terminal", edgeState: play, emit: func(e sdlEvent) error {
+		got = append(got, fmt.Sprintf("%d:%d", binary.LittleEndian.Uint32(e[16:20]), e[12]))
+		return nil
+	}}
+	check := func(name string, keys [][3]int, want ...string) {
+		t.Helper()
+		got = nil
+		for _, k := range keys {
+			if err := p.key(k[0], k[1], k[2], true, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("%s: events = %v, want %v", name, got, want)
+		}
+	}
+	ev := func(scan, down int) string { return fmt.Sprintf("%d:%d", scan, down) }
+	check("fire while walking", [][3]int{{' ', 1, 0}, {'w', 1, 0}, {'w', 3, 0}, {' ', 3, 0}},
+		ev(ctrl, 1), ev(w, 1), ev(w, 0), ev(ctrl, 0))
+	check("use", [][3]int{{'e', 1, 0}, {'e', 3, 0}}, ev(use, 1), ev(use, 0))
+	check("Ctrl held after fire key", [][3]int{{ctrlCode, 1, 4}, {' ', 1, 4}, {' ', 3, 4}, {ctrlCode, 3, 0}},
+		ev(ctrl, 1), ev(ctrl, 1), ev(ctrl, 0))
+	check("fire key held after Ctrl", [][3]int{{' ', 1, 0}, {ctrlCode, 1, 4}, {ctrlCode, 3, 0}, {' ', 3, 0}},
+		ev(ctrl, 1), ev(ctrl, 1), ev(ctrl, 0))
+	check("fire while running", [][3]int{{shift - 225 + 57441, 1, 1}, {' ', 1, 1}, {' ', 3, 1}},
+		ev(shift, 1), ev(ctrl, 1), ev(ctrl, 0))
+	p.releaseInput()
+
+	check("press in play", [][3]int{{' ', 1, 0}}, ev(ctrl, 1))
+	play.update(GameStats{Known: true, Playing: true, Menu: true})
+	check("release in menu", [][3]int{{' ', 3, 0}}, ev(ctrl, 0))
+	check("menu keys unchanged", [][3]int{{' ', 1, 0}, {' ', 3, 0}}, ev(use, 1), ev(use, 0))
 }
 
 func TestRendererPTYInfoAndTerminalCleanup(t *testing.T) {

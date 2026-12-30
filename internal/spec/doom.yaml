@@ -87,6 +87,11 @@ runtime:
       - name: mono
         description: Dithered black and white
 controls:
+  # Terminal mode, active play only: fire under the thumb, without a modifier.
+  # Ctrl still fires. Menus and capture mode keep the engine's own keys.
+  terminal_play:
+    fire: ["Space"]
+    use: ["e", "E"]
   mouse:
     # Terminal mode only: keep turning while the pointer rests in the outermost
     # columns. rate is in mouse units per second; 1000 is about 90 degrees per

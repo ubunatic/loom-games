@@ -918,6 +918,16 @@ func TestTerminalPlayKeys(t *testing.T) {
 	}
 	p.releaseInput()
 
+	check("Alt fires while walking", [][3]int{{altCode, 1, 2}, {'w', 1, 2}, {'w', 3, 2}, {altCode, 3, 2}},
+		ev(ctrl, 1), ev(ctrl, 1), ev(w, 1), ev(ctrl, 1), ev(w, 0), ev(ctrl, 0))
+	p.releaseInput()
+	check("one of two fire keys released", [][3]int{{' ', 1, 0}, {altCode, 1, 2}, {altCode, 3, 2}, {' ', 3, 0}},
+		ev(ctrl, 1), ev(ctrl, 1), ev(ctrl, 0))
+	p.spaceUses = true
+	check("Space uses with the flag off", [][3]int{{' ', 1, 0}, {' ', 3, 0}, {altCode, 1, 2}, {altCode, 3, 2}},
+		ev(use, 1), ev(use, 0), ev(ctrl, 1), ev(ctrl, 0))
+	p.spaceUses = false
+
 	check("press in play", [][3]int{{' ', 1, 0}}, ev(ctrl, 1))
 	play.update(GameStats{Known: true, Playing: true, Menu: true})
 	check("release in menu", [][3]int{{' ', 3, 0}}, ev(ctrl, 0))

@@ -105,7 +105,7 @@ func RunSession(ctx context.Context, runner Runner, renderer Renderer, fps int) 
 				cols, rows = w, h
 			}
 		}
-		translator = &inputTranslator{mode: mode, emit: queue.push, free: queue.free, cols: cols, rows: rows, clickToGrab: mode == "terminal"}
+		translator = &inputTranslator{mode: mode, emit: queue.push, free: queue.free, cols: cols, rows: rows, clickToGrab: mode == "terminal", spaceUses: renderer.SpaceUses}
 		if mode == "terminal" {
 			translator.pixel = newPixelMouse()
 			renderer.pixel = translator.pixel

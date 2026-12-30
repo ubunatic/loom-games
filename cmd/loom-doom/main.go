@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -52,6 +53,7 @@ func execute(args []string, out io.Writer) error {
 	var mode, engine, renderMode, colorMode, scaleMode, clearMode, wad, shim string
 	var fps int
 	var debug bool
+	var spaceShoots bool
 	root := &cobra.Command{Use: "loom-doom", Short: "Play Doom in the terminal (goom) or in Chocolate Doom", SilenceUsage: true, SilenceErrors: true, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		ssh, forwarded, modeSet := sshSession(), forwardedDisplay(), cmd.Flags().Changed("mode")
 		engine, mode := resolveEngine(engine, mode, loaded.Runtime.Mode.Default, modeSet, ssh, forwarded)
@@ -98,7 +100,7 @@ func execute(args []string, out io.Writer) error {
 		if mode == "terminal" || mode == "capture" {
 			runner.Env = []string{"SDL_VIDEODRIVER=dummy", "SDL_RENDER_DRIVER=software"}
 		}
-		renderer := doom.Renderer{Out: os.Stdout, Mode: doom.RenderMode(renderMode), Color: doom.ColorMode(colorMode), Scale: doom.ScaleMode(scaleMode), ClearMode: clearMode, Debug: debug}
+		renderer := doom.Renderer{Out: os.Stdout, Mode: doom.RenderMode(renderMode), Color: doom.ColorMode(colorMode), Scale: doom.ScaleMode(scaleMode), ClearMode: clearMode, Debug: debug, SpaceUses: !spaceShoots}
 		applySSH(&renderer, loaded.HUD.InfoBar, mode, modeSet, ssh, forwarded)
 		err = doom.RunSession(ctx, runner, renderer, fps)
 		if err != nil && renderer.Notice != "" && !errors.Is(err, doom.ErrTerminalStalled) {
@@ -113,6 +115,7 @@ func execute(args []string, out io.Writer) error {
 	root.Flags().StringVar(&mode, "mode", "", choiceFlagUsage(loaded.Runtime.Mode)+" (default: capture with goom, terminal with goom over SSH without waypipe, "+loaded.Runtime.Mode.Default+" with chocolate)")
 	root.Flags().StringVar(&engine, "engine", "", "game engine: goom (built in; terminal and capture mode) or chocolate (default: goom, chocolate for window modes)")
 	root.Flags().IntVar(&fps, "fps", loaded.Runtime.FPS.Default, fmt.Sprintf("engine and terminal frame rate (%d..%d)", loaded.Runtime.FPS.Minimum, loaded.Runtime.FPS.Maximum))
+	root.Flags().BoolVar(&spaceShoots, "space-shoots", slices.Contains(loaded.Controls.TerminalPlay.Fire, "Space"), "terminal mode: Space fires during play; =false makes Space use again")
 	root.Flags().BoolVar(&debug, "debug", false, "show the info bar from startup, including capture backend and diagnostics")
 	root.Flags().StringVar(&renderMode, "render-mode", loaded.Runtime.RenderMode.Default, choiceFlagUsage(loaded.Runtime.RenderMode))
 	root.Flags().StringVar(&clearMode, "clear-mode", loaded.Runtime.ClearMode.Default, choiceFlagUsage(loaded.Runtime.ClearMode))
@@ -339,6 +342,7 @@ func doomHelp(config spec.DoomSpec) string {
 
 Game keys:  WASD/arrows move, Space use, Ctrl fire, 1-7 weapons, Esc menu
             In terminal mode during play: %s fire, %s use
+            --space-shoots=false makes Space use again; Ctrl always fires
 Mouse:      %s releases it, %s grabs or releases it
 View:       %s render mode, %s scaling, %s colors, %s HUD, %s info bar
 Quit:       %s (in terminal mode during play: %s, or Esc for the menu first)

@@ -121,6 +121,8 @@ type Renderer struct {
 	// CaptureFallback, if set, replaces capture with terminal mode when the
 	// helper cannot start, and is shown as the notice.
 	CaptureFallback string
+	// SpaceUses keeps Space as the use key even if the spec lists it as fire.
+	SpaceUses bool
 	// SSH marks a session started from an SSH login.
 	SSH bool
 	// Hint is added to the terminal-mode status line when there is room.

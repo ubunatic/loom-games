@@ -89,8 +89,9 @@ runtime:
 controls:
   # Terminal mode, active play only: fire under the thumb, without a modifier.
   # Ctrl still fires. Menus and capture mode keep the engine's own keys.
+  # --space-shoots=false takes Space out of fire, so that it uses again.
   terminal_play:
-    fire: ["Space"]
+    fire: ["Space", "Alt"]
     use: ["e", "E"]
   mouse:
     # Terminal mode only: keep turning while the pointer rests in the outermost

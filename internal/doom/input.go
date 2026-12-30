@@ -440,8 +440,9 @@ type inputTranslator struct {
 	keyboard       *keyboardCheck
 	// playKeys maps a held key to the key sent to the game instead, so that
 	// its release matches even if a menu opened in between.
-	playKeys map[int]int
-	ctrlDown bool // the physical Ctrl key is down
+	playKeys  map[int]int
+	ctrlDown  bool // the physical Ctrl key is down
+	spaceUses bool // Space is not a fire key
 	// beforeRestore runs after the input reader stopped, still in raw mode.
 	beforeRestore func(fd int) error
 }
@@ -504,8 +505,8 @@ func (p *inputTranslator) key(code, action, mods int, kitty bool, now time.Time)
 		if physicalCtrl {
 			p.ctrlDown = action != 3
 		}
-		// Ctrl stays down while either the key or a fire key holds it.
-		if action == 3 && target == ctrlCode && (physicalCtrl && p.fireHeld() || !physicalCtrl && p.ctrlDown) {
+		// Ctrl stays down while the key or any fire key still holds it.
+		if action == 3 && target == ctrlCode && (p.fireHeld() || !physicalCtrl && p.ctrlDown) {
 			return nil
 		}
 		code = target
@@ -582,6 +583,7 @@ func (p *inputTranslator) key(code, action, mods int, kitty bool, now time.Time)
 const (
 	ctrlCode = 57442
 	useCode  = 32
+	altCode  = 57443 // left Alt
 )
 
 // playKey returns the key to send for code. Terminal play rebinds fire and use;
@@ -603,13 +605,16 @@ func (p *inputTranslator) playKey(code, action int) int {
 		return code
 	}
 	name := string(rune(code))
-	if code == ' ' {
+	switch code {
+	case ' ':
 		name = "Space"
+	case altCode:
+		name = "Alt"
 	}
 	keys := doomSpec.Controls.TerminalPlay
 	target := 0
 	switch {
-	case slices.Contains(keys.Fire, name):
+	case slices.Contains(keys.Fire, name) && !(p.spaceUses && code == ' '):
 		target = ctrlCode
 	case slices.Contains(keys.Use, name):
 		target = useCode

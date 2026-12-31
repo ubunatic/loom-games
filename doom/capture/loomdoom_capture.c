@@ -195,7 +195,9 @@ enum {
     SDL_SCANCODE_ESCAPE = 41,
     SDL_SCANCODE_F10 = 67,
     SDL_SCANCODE_F11 = 68,
-    SDL_SCANCODE_F12 = 69
+    SDL_SCANCODE_F12 = 69,
+    SDL_SCANCODE_LGUI = 227,
+    SDL_SCANCODE_RGUI = 231
 };
 
 enum {
@@ -872,6 +874,20 @@ static int run_sdl3_capture(input_ring *ring, void *sdl, int test_mode) {
                 const SDL3_KeyboardEventLayout *key = (const SDL3_KeyboardEventLayout *)(const void *)event.bytes;
                 uint32_t scancode = (uint32_t)key->scancode;
                 uint16_t modifiers = key->modifiers;
+                if (scancode == SDL_SCANCODE_LGUI || scancode == SDL_SCANCODE_RGUI) {
+                    if (event.type == SDL3_EVENT_KEY_DOWN && grab_active) {
+                        release_held_keys(ring);
+                        if (!SetWindowRelativeMouseMode(window, false)) tracef("SDL3 Super relative-mode error: %s", GetError());
+                        if (!HideWindow(window)) tracef("SDL3 Super hide error: %s", GetError());
+                        grab_active = false;
+                        relative_active = false;
+                        focused = false;
+                        status &= ~(STATUS_GRAB_ACTIVE | STATUS_FOCUSED | STATUS_RELATIVE);
+                        set_status(ring, status);
+                        tracef("SDL3 capture released by=Super");
+                    }
+                    continue;
+                }
                 if (event.type == SDL3_EVENT_KEY_DOWN &&
                     ((scancode == SDL_SCANCODE_Q && (modifiers & 0x00c0)) || scancode == SDL_SCANCODE_F10)) {
                     exit_reason = scancode == SDL_SCANCODE_F10 ? "quit-key-F10" : "quit-key-Ctrl-Q";
@@ -1277,6 +1293,20 @@ int main(int argc, char **argv) {
                 uint16_t mods = 0;
                 memcpy(&mods, ev.bytes + SDL_KEY_MODIFIERS_OFFSET, sizeof(mods));
 
+                if (scancode == SDL_SCANCODE_LGUI || scancode == SDL_SCANCODE_RGUI) {
+                    if (ev.type == SDL_KEYDOWN && grab_active) {
+                        release_held_keys(ring);
+                        set_relative_mouse_mode_fn(0);
+                        show_cursor_fn(SDL_ENABLE);
+                        if (set_window_grab_fn) set_window_grab_fn(win, 0);
+                        grab_active = 0;
+                        relative_active = 0;
+                        status &= ~(STATUS_GRAB_ACTIVE | STATUS_RELATIVE);
+                        set_status(ring, status);
+                        tracef("SDL2 capture released by=Super");
+                    }
+                    continue;
+                }
                 if (scancode == SDL_SCANCODE_F11) {
                     if (ev.type == SDL_KEYDOWN) {
                         push_ui_action(ring, (mods & 0x0003) ? UI_ACTION_RENDER_MODE_CYCLE : UI_ACTION_RENDER_TOGGLE);

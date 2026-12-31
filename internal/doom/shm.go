@@ -147,6 +147,15 @@ func (q *inputQueue) push(event sdlEvent) error {
 	return nil
 }
 
+func (q *inputQueue) pushResize(w, h int) error {
+	var ev sdlEvent
+	binary.LittleEndian.PutUint32(ev[0:4], 0x200) // SDL_WINDOWEVENT
+	ev[12] = 5                                    // SDL_WINDOWEVENT_RESIZED
+	binary.LittleEndian.PutUint32(ev[16:20], uint32(int32(w)))
+	binary.LittleEndian.PutUint32(ev[20:24], uint32(int32(h)))
+	return q.push(ev)
+}
+
 func (q *inputQueue) hudToggleCount() uint32 {
 	flags := atomic.LoadUint32((*uint32)(unsafe.Pointer(&q.mapped[inputStatusOffset])))
 	return (flags & inputStatusHUDToggleMask) >> inputStatusHUDToggleShift
@@ -404,14 +413,11 @@ func OpenSHMPath(path string) (*SHMReader, error) {
 		f.Close()
 		return nil, fmt.Errorf("stat doom shared memory: %w", err)
 	}
-	if info.Size() < shmSize {
+	if info.Size() < shmHeaderSize+64 {
 		f.Close()
 		return nil, fmt.Errorf("doom shared memory too small: %d bytes", info.Size())
 	}
-	mapLen := shmSize
-	if info.Size() >= shmFullSize {
-		mapLen = shmFullSize
-	}
+	mapLen := int(info.Size())
 	mapped, err := syscall.Mmap(int(f.Fd()), 0, mapLen, syscall.PROT_READ, syscall.MAP_SHARED)
 	if err != nil {
 		f.Close()
@@ -426,7 +432,7 @@ func (r *SHMReader) ReadFrame() (Frame, error) {
 }
 
 func (r *SHMReader) readFrame(clone func([]byte) []byte) (Frame, error) {
-	if r == nil || len(r.mapped) < shmSize {
+	if r == nil || len(r.mapped) < shmHeaderSize+64 {
 		return Frame{}, ErrUninitialized
 	}
 	seq := atomic.LoadUint64((*uint64)(unsafe.Pointer(&r.mapped[0])))
@@ -440,13 +446,32 @@ func (r *SHMReader) readFrame(clone func([]byte) []byte) (Frame, error) {
 	h := binary.LittleEndian.Uint32(r.mapped[12:16])
 	pitch := binary.LittleEndian.Uint32(r.mapped[16:20])
 	format := binary.LittleEndian.Uint32(r.mapped[20:24])
-	if w != FrameWidth || h != FrameHeight || pitch != FrameWidth*4 || format != 2 {
+	if w == 0 || h == 0 || uint64(pitch) != uint64(w)*4 || format != 2 {
 		if atomic.LoadUint64((*uint64)(unsafe.Pointer(&r.mapped[0]))) != seq {
 			return Frame{}, ErrTornFrame
 		}
 		return Frame{}, fmt.Errorf("invalid doom frame header: %dx%d pitch=%d format=%d", w, h, pitch, format)
 	}
-	frame := Frame{Width: FrameWidth, Height: FrameHeight, Sequence: seq,
+	pixLen := uint64(w) * uint64(h) * 4
+	statsOff := uint64(shmHeaderSize) + pixLen
+	statsEnd := statsOff + 64
+	faceEnd := statsEnd + uint64(shmFaceSize)
+	if statsEnd > uint64(len(r.mapped)) {
+		if atomic.LoadUint64((*uint64)(unsafe.Pointer(&r.mapped[0]))) != seq {
+			return Frame{}, ErrTornFrame
+		}
+		if r.file != nil {
+			if info, err := r.file.Stat(); err == nil && info.Size() >= int64(statsEnd) {
+				if remapped, err := syscall.Mmap(int(r.file.Fd()), 0, int(info.Size()), syscall.PROT_READ, syscall.MAP_SHARED); err == nil {
+					_ = syscall.Munmap(r.mapped)
+					r.mapped = remapped
+					return r.readFrame(clone)
+				}
+			}
+		}
+		return Frame{}, fmt.Errorf("invalid doom frame header: %dx%d exceeds mapping (%d bytes)", w, h, len(r.mapped))
+	}
+	frame := Frame{Width: int(w), Height: int(h), Sequence: seq,
 		TimestampNS:   binary.LittleEndian.Uint64(r.mapped[24:32]),
 		SrcWidth:      int(binary.LittleEndian.Uint32(r.mapped[32:36])),
 		SrcHeight:     int(binary.LittleEndian.Uint32(r.mapped[36:40])),
@@ -458,10 +483,10 @@ func (r *SHMReader) readFrame(clone func([]byte) []byte) (Frame, error) {
 	if frame.SrcWidth == 0 || frame.SrcHeight == 0 {
 		frame.SrcWidth, frame.SrcHeight = frame.Width, frame.Height
 	}
-	frame.Pixels = clone(r.mapped[shmHeaderSize:shmStatsOffset])
-	frame.Stats = parseGameStats(r.mapped[shmStatsOffset:shmSize])
-	if frame.Stats.HasFace && len(r.mapped) >= shmFullSize {
-		frame.FacePixels = clone(r.mapped[shmFaceOffset:shmFullSize])
+	frame.Pixels = clone(r.mapped[shmHeaderSize:statsOff])
+	frame.Stats = parseGameStats(r.mapped[statsOff:statsEnd])
+	if frame.Stats.HasFace && faceEnd <= uint64(len(r.mapped)) {
+		frame.FacePixels = clone(r.mapped[statsEnd:faceEnd])
 	}
 	if atomic.LoadUint64((*uint64)(unsafe.Pointer(&r.mapped[0]))) != seq {
 		return Frame{}, ErrTornFrame

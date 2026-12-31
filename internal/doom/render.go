@@ -127,6 +127,8 @@ type Renderer struct {
 	SpaceShoots bool
 	// SSH marks a session started from an SSH login.
 	SSH bool
+	// NativeResize sends exact terminal subpixel resize events to goom.
+	NativeResize bool
 	// Hint is added to the terminal-mode status line when there is room.
 	Hint      string
 	keyboard  *keyboardCheck
@@ -172,8 +174,11 @@ type viewport struct {
 // renderer's subpixels. With roughly 1:2 terminal cells, 160x50 cells gives the
 // same visual aspect as the 320x200 framebuffer (including Doom's pixel aspect).
 func safeViewport(width, height, cols, rows, x, y int) viewport {
-	// Keep small source images and partial cell blocks from being enlarged
-	// to a full Doom display.
+	// Keep classic 320x200 / 320x240 sizing in safeViewport; widescreen or
+	// scaled frames fit directly to the terminal viewport.
+	if width != FrameWidth || (height != FrameHeight && height != 240) {
+		return viewport{}
+	}
 	if width < 80 || height < 50 {
 		return viewport{}
 	}
@@ -184,6 +189,22 @@ func safeViewport(width, height, cols, rows, x, y int) viewport {
 		}
 	}
 	return viewport{}
+}
+
+// CellSubpixels returns the subpixel grid (width, height) per terminal cell.
+func CellSubpixels(mode RenderMode) (int, int) {
+	switch mode {
+	case RenderHalf:
+		return 1, 2
+	case RenderQuad:
+		return 2, 2
+	default:
+		return 2, 3
+	}
+}
+
+func clampExactSize(w, h int) (int, int) {
+	return min(max(w, 64), 2048), min(max(h, 48), 2048)
 }
 
 func fitViewport(width, height, cols, rows int, mode RenderMode) viewport {
@@ -560,10 +581,21 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 			}
 			renderStarted := monotonicNS()
 			state.updateWarning(time.Now())
+			availRows := rows - state.statusHeight(cols, rows)
+			if r.NativeResize && state.input != nil && cols > 0 && availRows > 0 {
+				sx, sy := CellSubpixels(state.mode)
+				tw, th := clampExactSize(cols*sx, availRows*sy)
+				if tw != frame.Width || th != frame.Height {
+					if state.lastResizeW != tw || state.lastResizeH != th {
+						_ = state.input.pushResize(tw, th)
+						state.lastResizeW, state.lastResizeH = tw, th
+					}
+				}
+			}
 			canvas := state.frameRows(frame, cols, rows, fps, time.Now())
 			state.stats = frame.Stats
 			r.edgeState.update(frame.Stats)
-			v := state.viewport(frame.Width, frame.Height, cols, rows-state.statusHeight(cols, rows))
+			v := state.viewport(frame.Width, frame.Height, cols, availRows)
 			renderDone := monotonicNS()
 			state.updatePipeline(frame, goStarted, renderStarted, renderDone)
 			state.diffPercent = rowDiffPercent(canvas, state.lastRows)
@@ -585,6 +617,8 @@ type renderState struct {
 	stats                 GameStats
 	lastRows              []string
 	lastV                 viewport
+	lastResizeW           int
+	lastResizeH           int
 	nativeHUD             *nativehud.CachedRenderer
 	mode                  RenderMode
 	color                 ColorMode

@@ -17,6 +17,7 @@ import (
 
 	"github.com/spf13/cobra"
 	goomengine "github.com/ubunatic/goom/engine"
+	"golang.org/x/term"
 	"ubunatic.com/loom-games/internal/doom"
 	"ubunatic.com/loom-games/internal/spec"
 )
@@ -91,20 +92,24 @@ func execute(args []string, out io.Writer) error {
 			return fmt.Errorf("invalid --engine %q: expected chocolate or goom", engine)
 		}
 		runner := doom.Runner{Mode: mode, WAD: wad, Shim: shim}
+		var nativeResize bool
 		if engine == doom.EngineGoom {
 			if mode != "terminal" && mode != "capture" {
 				return fmt.Errorf("--engine goom has no window: use --mode terminal or capture")
 			}
 			runner.Engine = engine
+			runner.FullView = nativeHUD
+			nativeResize = true
+			if cols, rows, err := term.GetSize(int(os.Stdout.Fd())); err == nil && cols > 0 && rows > 0 {
+				sx, sy := doom.CellSubpixels(doom.RenderMode(renderMode))
+				runner.Width = min(max(cols*sx, 64), 2048)
+				runner.Height = min(max(rows*sy, 48), 2048)
+			}
 		}
 		if mode == "terminal" || mode == "capture" {
 			runner.Env = []string{"SDL_VIDEODRIVER=dummy", "SDL_RENDER_DRIVER=software"}
 		}
-		if nativeHUD {
-			// goom reads LOOM_DOOM_NATIVE_HUD to enable FullView and face export.
-			_ = os.Setenv("LOOM_DOOM_NATIVE_HUD", "1")
-		}
-		renderer := doom.Renderer{Out: os.Stdout, Mode: doom.RenderMode(renderMode), Color: doom.ColorMode(colorMode), Scale: doom.ScaleMode(scaleMode), ClearMode: clearMode, Debug: debug, NativeHUD: nativeHUD, SpaceShoots: spaceShoots}
+		renderer := doom.Renderer{Out: os.Stdout, Mode: doom.RenderMode(renderMode), Color: doom.ColorMode(colorMode), Scale: doom.ScaleMode(scaleMode), ClearMode: clearMode, Debug: debug, NativeHUD: nativeHUD, NativeResize: nativeResize, SpaceShoots: spaceShoots}
 		applySSH(&renderer, loaded.HUD.InfoBar, mode, modeSet, ssh, forwarded)
 		err = doom.RunSession(ctx, runner, renderer, fps)
 		if err != nil && renderer.Notice != "" && !errors.Is(err, doom.ErrTerminalStalled) {

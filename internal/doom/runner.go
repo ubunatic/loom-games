@@ -37,9 +37,32 @@ type Runner struct {
 	Stderr *os.File
 	// Stdin optionally supplies child input; nil disconnects terminal input.
 	Stdin io.Reader
+	// Goom-only startup viewport configuration (passed as -scale, -aspect, -width, -height, -fullview).
+	Scale    int
+	Aspect   string
+	Width    int
+	Height   int
+	FullView bool
 	// frameLockFile is inherited by the goom engine subprocess so an orphan
 	// still holds the flock until it exits.
 	frameLockFile *os.File
+}
+
+func (r Runner) goomArgs(base []string) []string {
+	args := append([]string(nil), base...)
+	if r.Scale > 1 {
+		args = append(args, "-scale", fmt.Sprintf("%d", r.Scale))
+	}
+	if r.Aspect != "" {
+		args = append(args, "-aspect", r.Aspect)
+	}
+	if r.Width > 0 && r.Height > 0 {
+		args = append(args, "-width", fmt.Sprintf("%d", r.Width), "-height", fmt.Sprintf("%d", r.Height))
+	}
+	if r.FullView {
+		args = append(args, "-fullview")
+	}
+	return args
 }
 
 // Run launches the engine and waits for exit or a termination signal.
@@ -65,6 +88,9 @@ func (r Runner) Run(ctx context.Context) error {
 		return nil
 	}
 	args := append([]string(nil), r.Args...)
+	if goom {
+		args = r.goomArgs(args)
+	}
 	if r.WAD != "" {
 		if _, err := os.Stat(r.WAD); err != nil {
 			return fmt.Errorf("IWAD file: %w", err)

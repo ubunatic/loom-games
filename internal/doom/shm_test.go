@@ -229,3 +229,80 @@ func TestInvalidateSHMSequenceClearsCorruptHeader(t *testing.T) {
 		t.Fatal("header not zeroed")
 	}
 }
+
+func TestReadFrameDynamicSizeAndFace(t *testing.T) {
+	const w, h = 426, 200
+	pixLen := w * h * 4
+	statsOff := shmHeaderSize + pixLen
+	faceOff := statsOff + 64
+	data := make([]byte, faceOff+shmFaceSize)
+	binary.LittleEndian.PutUint64(data[0:8], 6)
+	binary.LittleEndian.PutUint32(data[8:12], w)
+	binary.LittleEndian.PutUint32(data[12:16], h)
+	binary.LittleEndian.PutUint32(data[16:20], w*4)
+	binary.LittleEndian.PutUint32(data[20:24], 2)
+	data[shmHeaderSize], data[shmHeaderSize+1], data[shmHeaderSize+2], data[shmHeaderSize+3] = 1, 2, 3, 255
+	binary.LittleEndian.PutUint32(data[statsOff:statsOff+4], statsKnown|statsPlaying|statsFullView|statsFace)
+	binary.LittleEndian.PutUint32(data[statsOff+4:statsOff+8], 87)
+	data[faceOff], data[faceOff+1], data[faceOff+2], data[faceOff+3] = 9, 8, 7, 255
+
+	path := filepath.Join(t.TempDir(), "shm-wide")
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	r, err := OpenSHMPath(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+
+	frame, err := r.ReadFrame()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if frame.Width != w || frame.Height != h || len(frame.Pixels) != pixLen {
+		t.Fatalf("got %dx%d (%d px bytes), want %dx%d (%d)", frame.Width, frame.Height, len(frame.Pixels), w, h, pixLen)
+	}
+	if !frame.Stats.HasFace || !frame.Stats.FullView || frame.Stats.Health != 87 {
+		t.Fatalf("unexpected stats: %+v", frame.Stats)
+	}
+	if !bytes.Equal(frame.FacePixels[:4], []byte{9, 8, 7, 255}) {
+		t.Fatalf("unexpected face pixels: %v", frame.FacePixels[:4])
+	}
+}
+
+func TestRunnerGoomArgs(t *testing.T) {
+	r := Runner{Engine: EngineGoom, Scale: 2, Aspect: "160:90", Width: 320, Height: 144, FullView: true}
+	got := r.goomArgs([]string{"-nosound"})
+	want := []string{"-nosound", "-scale", "2", "-aspect", "160:90", "-width", "320", "-height", "144", "-fullview"}
+	if len(got) != len(want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("got %v, want %v", got, want)
+		}
+	}
+	// Default scale=0/1 and empty aspect/fullview omit flags.
+	r2 := Runner{Engine: EngineGoom, Scale: 1}
+	if got := r2.goomArgs(nil); len(got) != 0 {
+		t.Fatalf("got %v, want empty", got)
+	}
+}
+
+func TestPushResizeEvent(t *testing.T) {
+	q := &inputQueue{mapped: make([]byte, inputSHMSize)}
+	if err := q.pushResize(320, 144); err != nil {
+		t.Fatal(err)
+	}
+	ev := q.mapped[64 : 64+inputEventSize]
+	if got := binary.LittleEndian.Uint32(ev[0:4]); got != 0x200 {
+		t.Fatalf("event type = %#x, want 0x200", got)
+	}
+	if ev[12] != 5 {
+		t.Fatalf("window event = %d, want 5", ev[12])
+	}
+	if w, h := binary.LittleEndian.Uint32(ev[16:20]), binary.LittleEndian.Uint32(ev[20:24]); w != 320 || h != 144 {
+		t.Fatalf("size = %dx%d, want 320x144", w, h)
+	}
+}

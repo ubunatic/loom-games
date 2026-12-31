@@ -761,6 +761,23 @@ menu:
     item_step: 12
     skull_gap: 6
     skull_y_offset: -5
+  pages:
+    episode: {size: [264, 108], title_y: 14, title_step: 14, items_at: [42, 40], item_step: 18}
+    skill: {size: [264, 144], title_y: 14, title_step: 14, items_at: [42, 50], item_step: 16}
+    options: {size: [264, 132], title_y: 14, title_step: 14, items_at: [50, 36], item_step: 16}
+    sound: {size: [264, 108], title_y: 14, title_step: 14, items_at: [50, 36], item_step: 16}
+  edge_inset: 4
+  toggle_gap: 10
+  slider:
+    size: [132, 9]
+    inset: 3
+    knob_width: 4
+    y_offset: 12
+    frame: '#787672'
+    interior: '#181616'
+    track: '#363432'
+    knob_top: '#d22e24'
+    knob_bottom: '#82120e'
   message_at: [2, 2]
   legacy_item_step: 16
   stcfn_line_step: 11

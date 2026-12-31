@@ -14,9 +14,11 @@ type Overlay struct {
 }
 
 type overlayCell struct {
-	pixels [6]color.RGBA
-	mask   int
-	sprite int
+	pixels      [6]color.RGBA
+	mask        int
+	sprite      int
+	backing     [6]color.RGBA
+	backingMask int
 }
 
 // NewOverlay accepts the terminal renderer's 2×3, 2×2 or 1×2 cell geometry.
@@ -40,6 +42,19 @@ func (o *Overlay) put(x, y int, c color.RGBA, sprite bool) {
 		cell.sprite &^= 1 << i
 	}
 	o.cells[q] = cell
+}
+
+// putBacking adds widget chrome to the underlying scene for this cell.
+func (o *Overlay) putBacking(x, y int, c color.RGBA) {
+	if !image.Pt(x, y).In(o.bounds) {
+		return
+	}
+	p := image.Pt(x/o.cw, y/o.ch)
+	i := y%o.ch*o.cw + x%o.cw
+	cell := o.cells[p]
+	cell.backing[i] = c
+	cell.backingMask |= 1 << i
+	o.cells[p] = cell
 }
 
 // DrawSprite blits a transparent WAD patch, nearest-neighbor when resized.
@@ -78,11 +93,17 @@ func (o *Overlay) Compose(scene *image.RGBA) []Span {
 			all := (1 << n) - 1
 			var bg [6]color.RGBA
 			for i := 0; i < n; i++ {
-				bg[i] = scene.RGBAAt(x*o.cw+i%o.cw, y*o.ch+i/o.cw)
+				if c.backingMask&(1<<i) != 0 {
+					bg[i] = c.backing[i]
+				} else {
+					bg[i] = scene.RGBAAt(x*o.cw+i%o.cw, y*o.ch+i/o.cw)
+				}
 			}
 			back := meanColor(bg, all)
 			var cell Cell
-			if c.sprite != 0 {
+			if c.mask == 0 {
+				cell = o.quantizeSprite(bg)
+			} else if c.sprite != 0 {
 				for i := 0; i < n; i++ {
 					if c.mask&(1<<i) == 0 {
 						c.pixels[i] = back
@@ -128,25 +149,69 @@ func (o *Overlay) glyph(mask int) rune {
 	}
 }
 
-// Match the reference preview's two-cluster luminance split, including its
-// near-flat cutoff. Both colors are RGB means, not luminance colors.
+// quantizeSprite searches the two RGB clusters exactly (at most 31 splits).
+// Luminance alone groups saturated blue with dark gray, losing the logo's rim.
 func (o *Overlay) quantizeSprite(p [6]color.RGBA) Cell {
 	n := o.cw * o.ch
 	all := (1 << n) - 1
-	var luma [6]int
-	lo, hi := 255000, 0
-	for i, c := range p[:n] {
-		luma[i] = 299*int(c.R) + 587*int(c.G) + 114*int(c.B)
-		lo, hi = min(lo, luma[i]), max(hi, luma[i])
-	}
-	if hi-lo < 4000 {
+	if varying := rgbSpread(p[:n]); !varying {
 		return Cell{Glyph: ' ', BG: meanColor(p, all)}
 	}
-	bits := 0
-	for i, l := range luma[:n] {
-		if 2*l >= lo+hi {
-			bits |= 1 << i
+	bestError := int(^uint(0) >> 1)
+	var best Cell
+	// One representative of each pair of complementary masks.
+	for mask := 1; mask <= all/2; mask++ {
+		fg, bg := meanColor(p, mask), meanColor(p, all^mask)
+		err := 0
+		for i, c := range p[:n] {
+			if mask&(1<<i) != 0 {
+				err += rgbDistance(c, fg)
+			} else {
+				err += rgbDistance(c, bg)
+			}
+		}
+		if err < bestError {
+			bestError = err
+			best = Cell{Glyph: o.glyph(mask), FG: fg, BG: bg}
 		}
 	}
-	return Cell{Glyph: o.glyph(bits), FG: meanColor(p, bits), BG: meanColor(p, all^bits)}
+	return best
+}
+
+func rgbSpread(p []color.RGBA) bool {
+	for i, c := range p {
+		for _, other := range p[:i] {
+			if rgbDistance(c, other) >= 4*4 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func rgbDistance(a, b color.RGBA) int {
+	r, g, bl := int(a.R)-int(b.R), int(a.G)-int(b.G), int(a.B)-int(b.B)
+	return r*r + g*g + bl*bl
+}
+
+// blitFit is the small-height fallback for whole-page layouts. Resampling
+// preserves the distinction between scene chrome, font mask and sprite pixels.
+func (o *Overlay) blitFit(src *Overlay, scale float64) {
+	w, h := src.bounds.Dx(), src.bounds.Dy()
+	dw, dh := max(1, int(float64(w)*scale)), max(1, int(float64(h)*scale))
+	x0, y0 := (o.bounds.Dx()-dw)/2, (o.bounds.Dy()-dh)/2
+	for y := 0; y < dh; y++ {
+		for x := 0; x < dw; x++ {
+			sx, sy := x*w/dw, y*h/dh
+			c := src.cells[image.Pt(sx/src.cw, sy/src.ch)]
+			i := sy%src.ch*src.cw + sx%src.cw
+			bit := 1 << i
+			if c.backingMask&bit != 0 {
+				o.putBacking(x+x0, y+y0, c.backing[i])
+			}
+			if c.mask&bit != 0 {
+				o.put(x+x0, y+y0, c.pixels[i], c.sprite&bit != 0)
+			}
+		}
+	}
 }

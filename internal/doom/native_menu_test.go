@@ -3,7 +3,10 @@ package doom
 import (
 	"encoding/binary"
 	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -22,15 +25,20 @@ func testMenuMapping(tag byte, tail []byte) []byte {
 	ov := b[shmFaceOffset+shmFaceSize : shmFullSize]
 	ov[2] = 1
 	copy(ov[88:], "New Game")
-	ov[shmMainMenuTag] = tag
-	le.PutUint16(ov[shmMainMenuTag+2:], uint16(len(tail)))
+	ov[shmMenuOverlayTag] = tag
+	le.PutUint16(ov[shmMenuOverlayTag+2:], uint16(len(tail)))
 	copy(b[shmFullSize:], tail)
 	return b
 }
 
 func TestMainMenuOverlayWireFallbacks(t *testing.T) {
 	patch := []byte{1, 0, 1, 0, 81, 31, 12, 255}
-	tail := append(slices.Clone(patch), patch...)
+	meta := []byte(`{"page":"main","items":[{"label":"New Game"}],"selected":0}`)
+	tail := binary.LittleEndian.AppendUint16(nil, uint16(len(meta)))
+	tail = append(tail, meta...)
+	start := len(tail)
+	tail = append(tail, patch...)
+	tail = append(tail, patch...)
 	for _, tc := range []struct {
 		name    string
 		tag     byte
@@ -44,7 +52,7 @@ func TestMainMenuOverlayWireFallbacks(t *testing.T) {
 		{"truncated mapping", 1, tail, 1, false},
 		{"truncated patch", 1, tail[:len(tail)-1], 0, false},
 		{"extra bytes", 1, append(slices.Clone(tail), 0), 0, false},
-		{"oversized dimensions", 1, append([]byte{255, 255}, tail[2:]...), 0, false},
+		{"oversized dimensions", 1, append(append(slices.Clone(tail[:start]), 255, 255), tail[start+2:]...), 0, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := testMenuMapping(tc.tag, tc.payload)
@@ -56,12 +64,12 @@ func TestMainMenuOverlayWireFallbacks(t *testing.T) {
 			if !slices.Equal(f.Overlay.MenuLabels, []string{"New Game"}) {
 				t.Fatalf("legacy fields lost: %+v", f.Overlay)
 			}
-			if (f.Overlay.MenuLogo != nil) != tc.want || (f.Overlay.MenuCursor != nil) != tc.want {
+			if (f.Overlay.Native != nil) != tc.want {
 				t.Fatalf("unexpected payload: %+v", f.Overlay)
 			}
 			if tc.want {
-				m[shmFullSize+4]++
-				if !slices.Equal(f.Overlay.MenuLogo.Pix, patch[4:]) {
+				m[shmFullSize+start+4]++
+				if !slices.Equal(f.Overlay.Native.Logo.Pix, patch[4:]) {
 					t.Fatal("sprite should be copied within seqlock")
 				}
 			}
@@ -69,57 +77,77 @@ func TestMainMenuOverlayWireFallbacks(t *testing.T) {
 	}
 }
 
-// TestDumpNativeMainMenuANSI renders a real frame captured by goom's
-// TestNativeMainMenuFrame. It is also an opt-in cross-repo integration check.
-func TestDumpNativeMainMenuANSI(t *testing.T) {
-	path := os.Getenv("LOOM_DOOM_MENU_FRAME_IN")
-	if path == "" {
-		t.Skip("set LOOM_DOOM_MENU_FRAME_IN to a goom main-menu capture")
-	}
-	r, err := OpenSHMPath(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer r.Close()
-	f, err := r.ReadFrame()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if f.Overlay.MenuLogo == nil || f.Overlay.MenuCursor == nil {
-		t.Fatal("missing main menu payload")
+// TestDumpNativeMenuANSI runs the actual loom renderer on frames captured by
+// goom's TestNativeMenuFrames, with no terminal or /dev/shm dependency.
+func TestDumpNativeMenuANSI(t *testing.T) {
+	dir := os.Getenv("LOOM_DOOM_MENU_CAPTURE_DIR")
+	if dir == "" {
+		t.Skip("set LOOM_DOOM_MENU_CAPTURE_DIR to goom's capture directory")
 	}
 	font, err := newNativeFontRenderer()
 	if err != nil {
 		t.Fatal(err)
 	}
 	s := renderState{mode: RenderSix, color: ColorTrueColor, nativeFonts: font}
-	cols, rows := f.Width/2, f.Height/3
-	// frameRows reserves one trailing status row for known game stats.
-	out := s.frameRows(f, cols, rows+1, 35, time.Time{})[:rows]
-	plain := renderRows(f, cols, rows, s.mode, s.viewport(f.Width, f.Height, cols, rows), s.color)
-	if out[0] != plain[0] {
-		t.Fatal("overlay disturbed untouched scene row")
-	}
-	for _, region := range []struct{ first, last int }{{3, 22}, {24, 50}} {
-		if slices.Equal(out[region.first:region.last], plain[region.first:region.last]) {
-			t.Fatalf("unchanged menu rows: %+v", region)
-		}
-	}
-	// The skull has its own rendered cells, separate from the logo and labels.
-	withoutSkull := f
-	withoutSkull.Overlay.MenuItem = -1
-	unselected := s.frameRows(withoutSkull, cols, rows+1, 35, time.Time{})[:rows]
-	if slices.Equal(out[24:30], unselected[24:30]) {
-		t.Fatal("rendered menu did not reflect the skull or current selection")
-	}
-	for _, row := range out {
-		if loom.StringWidth(row) != cols {
-			t.Fatalf("unexpected ANSI width: %d != %d", loom.StringWidth(row), cols)
-		}
-	}
-	if dst := os.Getenv("LOOM_DOOM_MENU_ANSI_OUT"); dst != "" {
-		if err := os.WriteFile(dst, []byte(strings.Join(out, "\n")+"\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+	for _, name := range []string{"main", "episode", "skill", "options", "sound", "prompt", "episode-narrow", "load", "save"} {
+		t.Run(name, func(t *testing.T) {
+			r, err := OpenSHMPath(filepath.Join(dir, name+".frame"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer r.Close()
+			f, err := r.ReadFrame()
+			if err != nil {
+				t.Fatal(err)
+			}
+			page := strings.TrimSuffix(name, "-narrow")
+			if f.Overlay.Native == nil || f.Overlay.Native.Page != page {
+				t.Fatal("bad decoded page")
+			}
+			cols, rows := f.Width/2, (f.Height+2)/3
+			out := s.frameRows(f, cols, rows+1, 35, time.Time{})[:rows]
+			v := s.viewport(f.Width, f.Height, cols, rows)
+			plain := renderRows(f, cols, rows, s.mode, v, s.color)
+			baked := page == "load" || page == "save"
+			if slices.Equal(out, plain) != baked {
+				t.Fatalf("unexpected overlay replacement; baked=%t", baked)
+			}
+			for _, row := range out {
+				if loom.StringWidth(row) != cols {
+					t.Fatalf("ANSI width=%d want %d", loom.StringWidth(row), cols)
+				}
+			}
+			if page == "main" {
+				// The WAD's unusually bright blue rim occupies one subpixel row in the
+				// real logo. Count cells where a bright blue color is confined to that row.
+				rim := f.Overlay.Native.Logo
+				y := 8
+				x := (f.Width - rim.Rect.Dx()) / 2
+				var count int
+				row := out[y/3]
+				encoded := row[ansiColumnOffset(row, (x+1)/2):ansiColumnOffset(row, (x+rim.Rect.Dx())/2)]
+				// EncodeHUDRow can share one color command across many cells.
+				tokens := regexp.MustCompile(`\x1b\[[0-9;]*m|.`)
+				blueBG := false
+				for _, token := range tokens.FindAllString(encoded, -1) {
+					switch {
+					case token == "\x1b[0m":
+						blueBG = false
+					case strings.Contains(token, "48;2;"):
+						blueBG = strings.Contains(token, "48;2;0;0;255m")
+					case token == "🬎" && blueBG:
+						count++ // only the two bottom subpixels use BG
+					}
+				}
+				// Require a broad run of single-subpixel blue, not isolated blue flecks.
+				if count < rim.Rect.Dx()/4 {
+					t.Fatalf("only %d logo cells kept the thin bright blue rim", count)
+				}
+			}
+			if err := os.WriteFile(filepath.Join(dir, name+".ansi"), []byte(strings.Join(out, "\n")+"\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			t.Log(strconv.Itoa(cols) + "x" + strconv.Itoa(rows))
+		})
 	}
 }

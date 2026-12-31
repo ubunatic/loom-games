@@ -3,6 +3,7 @@ package doom
 import (
 	"bytes"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
@@ -15,25 +16,26 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/unix"
+	"ubunatic.com/loom-games/internal/doom/nativehud"
 )
 
 const (
-	FrameWidth         = 320
-	FrameHeight        = 200
-	FaceWidth          = 32
-	FaceHeight         = 32
-	shmHeaderSize      = 64
-	shmPixelSize       = FrameWidth * FrameHeight * 4
-	shmStatsOffset     = shmHeaderSize + shmPixelSize
-	shmSize            = shmStatsOffset + 64
-	shmFaceOffset      = shmSize
-	shmFaceSize        = FaceWidth * FaceHeight * 4
-	shmOverlaySize     = 512
-	shmMainMenuTag     = 472
-	shmMainMenuVersion = 1
-	shmMainMenuMax     = 32 * 1024
-	shmFullSize        = shmSize + shmFaceSize + shmOverlaySize
-	defaultSHMPath     = "/dev/shm/loom_doom_shm"
+	FrameWidth            = 320
+	FrameHeight           = 200
+	FaceWidth             = 32
+	FaceHeight            = 32
+	shmHeaderSize         = 64
+	shmPixelSize          = FrameWidth * FrameHeight * 4
+	shmStatsOffset        = shmHeaderSize + shmPixelSize
+	shmSize               = shmStatsOffset + 64
+	shmFaceOffset         = shmSize
+	shmFaceSize           = FaceWidth * FaceHeight * 4
+	shmOverlaySize        = 512
+	shmMenuOverlayTag     = 472
+	shmMenuOverlayVersion = 1
+	shmMenuOverlayMax     = 32 * 1024
+	shmFullSize           = shmSize + shmFaceSize + shmOverlaySize
+	defaultSHMPath        = "/dev/shm/loom_doom_shm"
 	// FrameSHMEnv passes each session's private framebuffer file path to the engine.
 	FrameSHMEnv = "LOOM_DOOM_FRAME_SHM"
 	// ParentFDEnv passes the read end of a pipe whose write end only the parent holds.
@@ -229,13 +231,13 @@ var (
 
 // Overlay holds optional text/menu overlay metadata exported by goom in FullView mode.
 type Overlay struct {
-	Message              string
-	MenuX                int
-	MenuY                int
-	MenuItem             int
-	MenuSkull            int
-	MenuLabels           []string
-	MenuLogo, MenuCursor *image.RGBA
+	Message    string
+	MenuX      int
+	MenuY      int
+	MenuItem   int
+	MenuSkull  int
+	MenuLabels []string
+	Native     *nativehud.Menu
 }
 
 // Frame is one RGBA framebuffer captured from Chocolate Doom.
@@ -503,15 +505,15 @@ func (r *SHMReader) readFrame(clone func([]byte) []byte) (Frame, error) {
 	if frame.Stats.HasOverlay && overlayEnd <= uint64(len(r.mapped)) {
 		raw := r.mapped[faceEnd:overlayEnd]
 		frame.Overlay = parseOverlay(raw)
-		if raw[shmMainMenuTag] == shmMainMenuVersion && len(frame.Overlay.MenuLabels) > 0 {
-			size := uint64(binary.LittleEndian.Uint16(raw[shmMainMenuTag+2:]))
-			if size >= 8 && size <= shmMainMenuMax {
+		if raw[shmMenuOverlayTag] == shmMenuOverlayVersion {
+			size := uint64(binary.LittleEndian.Uint16(raw[shmMenuOverlayTag+2:]))
+			if size >= 10 && size <= shmMenuOverlayMax {
 				end := overlayEnd + size
 				if end > uint64(len(r.mapped)) && r.growMapping(end) {
 					return r.readFrame(clone)
 				}
 				if end <= uint64(len(r.mapped)) {
-					frame.Overlay.MenuLogo, frame.Overlay.MenuCursor = parseMainMenu(r.mapped[overlayEnd:end], clone)
+					frame.Overlay.Native = parseNativeMenu(r.mapped[overlayEnd:end], clone)
 				}
 			}
 		}
@@ -540,26 +542,58 @@ func (r *SHMReader) growMapping(need uint64) bool {
 	return true
 }
 
-func parseMainMenu(b []byte, clone func([]byte) []byte) (logo, cursor *image.RGBA) {
-	read := func() *image.RGBA {
+func parseNativeMenu(b []byte, clone func([]byte) []byte) *nativehud.Menu {
+	if len(b) < 10 {
+		return nil
+	}
+	n := int(binary.LittleEndian.Uint16(b))
+	if n == 0 || n > len(b)-10 {
+		return nil
+	}
+	var m nativehud.Menu
+	if json.Unmarshal(b[2:2+n], &m) != nil {
+		return nil
+	}
+	b = b[2+n:]
+	read := func() (*image.RGBA, bool) {
 		if len(b) < 4 {
-			return nil
+			return nil, false
 		}
-		w := int(binary.LittleEndian.Uint16(b))
-		h := int(binary.LittleEndian.Uint16(b[2:]))
-		if w == 0 || h == 0 || w > (len(b)-4)/4/h {
-			return nil
+		w, h := int(binary.LittleEndian.Uint16(b)), int(binary.LittleEndian.Uint16(b[2:]))
+		b = b[4:]
+		if w == 0 && h == 0 {
+			return nil, true
+		}
+		if w == 0 || h == 0 || w > len(b)/4/h {
+			return nil, false
 		}
 		n := w * h * 4
-		p := &image.RGBA{Pix: clone(b[4 : 4+n]), Stride: w * 4, Rect: image.Rect(0, 0, w, h)}
-		b = b[4+n:]
-		return p
+		p := &image.RGBA{Pix: clone(b[:n]), Stride: w * 4, Rect: image.Rect(0, 0, w, h)}
+		b = b[n:]
+		return p, true
 	}
-	logo, cursor = read(), read()
-	if logo == nil || cursor == nil || len(b) != 0 {
-		return nil, nil
+	var ok bool
+	if m.Logo, ok = read(); !ok {
+		return nil
 	}
-	return logo, cursor
+	if m.Cursor, ok = read(); !ok || len(b) != 0 {
+		return nil
+	}
+	switch m.Page {
+	case "main":
+		if m.Logo == nil || m.Cursor == nil {
+			return nil
+		}
+	case "episode", "skill", "options", "sound":
+		if m.Cursor == nil || len(m.Items) == 0 {
+			return nil
+		}
+	case "prompt":
+		if m.Prompt == "" {
+			return nil
+		}
+	}
+	return &m
 }
 
 func parseOverlay(b []byte) Overlay {

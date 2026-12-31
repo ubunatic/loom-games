@@ -54,9 +54,9 @@ func (s renderState) applyNativeOverlays(canvas []string, scene *image.RGBA, fra
 	if ov.Message != "" {
 		f.DrawMessage(overlay, ov.Message)
 	}
-	if ov.MenuLogo != nil && ov.MenuCursor != nil {
-		f.DrawMainMenu(overlay, ov.MenuLabels, ov.MenuItem, ov.MenuLogo, ov.MenuCursor)
-	} else if len(ov.MenuLabels) > 0 {
+	// Native pages replace the legacy labels, never both.
+	nativePage := ov.Native != nil && f.DrawPage(overlay, ov.Native)
+	if !nativePage && len(ov.MenuLabels) > 0 {
 		// Old writers and menu pages still using the virtual Doom coordinates.
 		scale := max(1, frame.Height/FrameHeight)
 		xoff := (frame.Width - FrameWidth*scale) / 2

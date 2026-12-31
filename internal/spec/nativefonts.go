@@ -35,19 +35,43 @@ type DoomNativeFontsSpec struct {
 
 // NativeMenuStyle defines overlay geometry and menu-specific bevel styling.
 type NativeMenuStyle struct {
-	Main               NativeMainMenu `yaml:"main"`
-	MessageAt          [2]int         `yaml:"message_at"`
-	LegacyItemStep     int            `yaml:"legacy_item_step"`
-	STCFNLineStep      int            `yaml:"stcfn_line_step"`
-	STCFNOutlineMaxRed int            `yaml:"stcfn_outline_max_red"`
-	BevelSeed          int64          `yaml:"bevel_seed"`
-	BevelNoise         int            `yaml:"bevel_noise"`
+	Pages              map[string]NativeMenuPage `yaml:"pages"`
+	EdgeInset          int                       `yaml:"edge_inset"`
+	ToggleGap          int                       `yaml:"toggle_gap"`
+	Slider             NativeMenuSlider          `yaml:"slider"`
+	Main               NativeMainMenu            `yaml:"main"`
+	MessageAt          [2]int                    `yaml:"message_at"`
+	LegacyItemStep     int                       `yaml:"legacy_item_step"`
+	STCFNLineStep      int                       `yaml:"stcfn_line_step"`
+	STCFNOutlineMaxRed int                       `yaml:"stcfn_outline_max_red"`
+	BevelSeed          int64                     `yaml:"bevel_seed"`
+	BevelNoise         int                       `yaml:"bevel_noise"`
 	Selected           struct {
 		Base  int `yaml:"base"`
 		High  int `yaml:"high"`
 		Green int `yaml:"green"`
 		Blue  int `yaml:"blue"`
 	} `yaml:"selected"`
+}
+
+type NativeMenuPage struct {
+	Size      [2]int `yaml:"size"`
+	TitleY    int    `yaml:"title_y"`
+	TitleStep int    `yaml:"title_step"`
+	ItemsAt   [2]int `yaml:"items_at"`
+	ItemStep  int    `yaml:"item_step"`
+}
+
+type NativeMenuSlider struct {
+	Size       [2]int `yaml:"size"`
+	Inset      int    `yaml:"inset"`
+	KnobWidth  int    `yaml:"knob_width"`
+	YOffset    int    `yaml:"y_offset"`
+	Frame      string `yaml:"frame"`
+	Interior   string `yaml:"interior"`
+	Track      string `yaml:"track"`
+	KnobTop    string `yaml:"knob_top"`
+	KnobBottom string `yaml:"knob_bottom"`
 }
 
 // NativeMainMenu is the centered reference layout in sextant subpixels.
@@ -136,6 +160,21 @@ func (s DoomNativeFontsSpec) Validate() error {
 	for _, c := range []int{m.STCFNOutlineMaxRed, m.Selected.Base, m.Selected.High, m.Selected.Green, m.Selected.Blue} {
 		if c < 0 || c > 255 {
 			return fmt.Errorf("spec: native menu color channel outside 0..255")
+		}
+	}
+	for _, id := range []string{"episode", "skill", "options", "sound"} {
+		p := m.Pages[id]
+		if p.Size[0] <= 0 || p.Size[1] <= 0 || p.TitleY < 0 || p.TitleStep <= 0 || p.ItemStep <= 0 || p.ItemsAt[0] < 0 || p.ItemsAt[1] <= p.TitleY || p.ItemsAt[0] >= p.Size[0] || p.ItemsAt[1] >= p.Size[1] {
+			return fmt.Errorf("spec: invalid native menu page %s", id)
+		}
+	}
+	sl := m.Slider
+	if m.EdgeInset < 0 || m.ToggleGap < 0 || sl.Inset < 1 || sl.KnobWidth < 1 || sl.Size[0] <= 2*sl.Inset+sl.KnobWidth || sl.Size[1] <= 2*sl.Inset || sl.YOffset < 1 {
+		return fmt.Errorf("spec: invalid native slider geometry")
+	}
+	for _, c := range []string{sl.Frame, sl.Interior, sl.Track, sl.KnobTop, sl.KnobBottom} {
+		if _, err := parseHexRGB(c); err != nil {
+			return err
 		}
 	}
 	return nil

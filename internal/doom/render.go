@@ -116,6 +116,7 @@ type Renderer struct {
 	Scale     ScaleMode
 	ClearMode string
 	Debug     bool
+	NativeHUD bool
 	Capture   *CaptureDiagnostics
 	// Notice is a short line kept on its own status row while the game runs.
 	Notice string
@@ -466,7 +467,7 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 		}
 	}
 	state := renderState{mode: r.Mode, color: r.Color, scale: r.Scale, clearMode: r.ClearMode, debug: r.Debug, info: r.Debug, capture: r.Capture, input: r.input, notice: r.Notice, hint: r.Hint, keyboard: r.keyboard, terminalMouse: r.InputMode == "terminal" && r.input != nil, started: time.Now(), updateMode: RowUpdateFullIncremental, incremental: true, pipeline: [3]float64{-1, -1, -1}}
-	if nativeHUDEnabled() {
+	if r.NativeHUD || nativeHUDEnabled() {
 		if nh, err := newNativeHUDRenderer(); err == nil {
 			state.nativeHUD = nh
 		}

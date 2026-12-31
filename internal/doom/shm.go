@@ -27,7 +27,8 @@ const (
 	shmSize        = shmStatsOffset + 64
 	shmFaceOffset  = shmSize
 	shmFaceSize    = FaceWidth * FaceHeight * 4
-	shmFullSize    = shmSize + shmFaceSize
+	shmOverlaySize = 512
+	shmFullSize    = shmSize + shmFaceSize + shmOverlaySize
 	defaultSHMPath = "/dev/shm/loom_doom_shm"
 	// FrameSHMEnv passes each session's private framebuffer file path to the engine.
 	FrameSHMEnv = "LOOM_DOOM_FRAME_SHM"
@@ -222,6 +223,16 @@ var (
 	ErrTornFrame     = errors.New("doom shared memory frame changed while reading")
 )
 
+// Overlay holds optional text/menu overlay metadata exported by goom in FullView mode.
+type Overlay struct {
+	Message    string
+	MenuX      int
+	MenuY      int
+	MenuItem   int
+	MenuSkull  int
+	MenuLabels []string
+}
+
 // Frame is one RGBA framebuffer captured from Chocolate Doom.
 type Frame struct {
 	Width               int
@@ -234,6 +245,7 @@ type Frame struct {
 	WinWidth, WinHeight int
 	CaptureSource       CaptureSource
 	Stats               GameStats
+	Overlay             Overlay
 }
 
 // CaptureSource identifies the SDL capture path used for a frame.
@@ -488,10 +500,50 @@ func (r *SHMReader) readFrame(clone func([]byte) []byte) (Frame, error) {
 	if frame.Stats.HasFace && faceEnd <= uint64(len(r.mapped)) {
 		frame.FacePixels = clone(r.mapped[statsEnd:faceEnd])
 	}
+	overlayEnd := faceEnd + uint64(shmOverlaySize)
+	if frame.Stats.HasOverlay && overlayEnd <= uint64(len(r.mapped)) {
+		frame.Overlay = parseOverlay(r.mapped[faceEnd:overlayEnd])
+	}
 	if atomic.LoadUint64((*uint64)(unsafe.Pointer(&r.mapped[0]))) != seq {
 		return Frame{}, ErrTornFrame
 	}
 	return frame, nil
+}
+
+func parseOverlay(b []byte) Overlay {
+	var ov Overlay
+	ov.MenuItem = -1
+	if len(b) < shmOverlaySize {
+		return ov
+	}
+	msgLen := int(b[0])
+	if msgLen > 80 {
+		msgLen = 80
+	}
+	if msgLen > 0 {
+		ov.Message = string(b[8 : 8+msgLen])
+	}
+	menuCount := int(b[2])
+	if menuCount > 0 {
+		if menuCount > 16 {
+			menuCount = 16
+		}
+		if b[1] != 0xff && int(b[1]) < menuCount {
+			ov.MenuItem = int(b[1])
+		}
+		ov.MenuSkull = int(b[3] & 1)
+		ov.MenuX = int(binary.LittleEndian.Uint16(b[4:6]))
+		ov.MenuY = int(binary.LittleEndian.Uint16(b[6:8]))
+		raw := string(bytes.TrimRight(b[88:472], "\x00"))
+		if raw != "" {
+			parts := strings.Split(raw, "\n")
+			if len(parts) > menuCount {
+				parts = parts[:menuCount]
+			}
+			ov.MenuLabels = parts
+		}
+	}
+	return ov
 }
 
 // Close unmaps and closes the shared-memory file.

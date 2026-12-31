@@ -121,3 +121,61 @@ func TestNativeHUDPreservesSidesAndConvertsFace(t *testing.T) {
 		t.Fatalf("live face color missing inside native HUD face panel (rows=%d, v=%dx%d)", len(rows), v.cols, v.rows)
 	}
 }
+
+func TestParseOverlayAndApplyNativeFonts(t *testing.T) {
+	nf, err := newNativeFontRenderer()
+	if err != nil {
+		t.Fatalf("newNativeFontRenderer: %v", err)
+	}
+	raw := make([]byte, shmOverlaySize)
+	msg := "Picked up a medikit."
+	raw[0] = byte(len(msg))
+	copy(raw[8:8+len(msg)], msg)
+	raw[1] = 1
+	raw[2] = 2
+	raw[3] = 1
+	raw[4], raw[5] = 97, 0
+	raw[6], raw[7] = 64, 0
+	copy(raw[88:], "New Game\nOptions")
+
+	ov := parseOverlay(raw)
+	if ov.Message != msg || ov.MenuItem != 1 || ov.MenuSkull != 1 || ov.MenuX != 97 || ov.MenuY != 64 || len(ov.MenuLabels) != 2 {
+		t.Fatalf("unexpected parseOverlay: %+v", ov)
+	}
+
+	pix := make([]byte, 320*200*4)
+	for i := 0; i < len(pix); i += 4 {
+		pix[i], pix[i+1], pix[i+2], pix[i+3] = 30, 30, 30, 255
+	}
+	frame := Frame{
+		Width: 320, Height: 200, Pixels: pix,
+		Stats:   GameStats{Known: true, FullView: true, HasOverlay: true},
+		Overlay: ov,
+	}
+	s := renderState{nativeFonts: nf}
+	s.applyNativeFonts(&frame)
+
+	hasTopMsg, hasMenuRed := false, false
+	for y := 0; y < 12; y++ {
+		for x := 0; x < 100; x++ {
+			off := (y*320 + x) * 4
+			if pix[off] != 30 || pix[off+1] != 30 || pix[off+2] != 30 {
+				hasTopMsg = true
+			}
+		}
+	}
+	for y := 64; y < 96; y++ {
+		for x := 97; x < 200; x++ {
+			off := (y*320 + x) * 4
+			if pix[off] >= 112 && pix[off+1] == 0 && pix[off+2] == 0 {
+				hasMenuRed = true
+			}
+		}
+	}
+	if !hasTopMsg {
+		t.Fatalf("applyNativeFonts did not render STCFN HUD message")
+	}
+	if !hasMenuRed {
+		t.Fatalf("applyNativeFonts did not render beveled menu items")
+	}
+}

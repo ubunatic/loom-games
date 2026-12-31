@@ -28,6 +28,39 @@ func newNativeHUDRenderer() (*nativehud.CachedRenderer, error) {
 	return nativehud.NewCached(rnd, 64), nil
 }
 
+func newNativeFontRenderer() (*nativehud.FontRenderer, error) {
+	fonts, err := spec.LoadDoomNativeFontsSpec()
+	if err != nil {
+		return nil, err
+	}
+	hud, err := spec.LoadDoomNativeHUDSpec()
+	if err != nil {
+		return nil, err
+	}
+	return nativehud.NewFontRenderer(fonts, hud.Big)
+}
+
+func (s renderState) applyNativeFonts(frame *Frame) {
+	if s.nativeFonts == nil || !frame.Stats.HasOverlay || len(frame.Pixels) < frame.Width*frame.Height*4 {
+		return
+	}
+	if frame.Overlay.Message != "" {
+		s.nativeFonts.DrawSTCFNRGBA(frame.Pixels, frame.Width, frame.Height, 2, 2, frame.Overlay.Message)
+	}
+	if len(frame.Overlay.MenuLabels) > 0 {
+		scale := max(1, frame.Height/200)
+		xoff := (frame.Width - 320*scale) / 2
+		for i, lbl := range frame.Overlay.MenuLabels {
+			if lbl == "" {
+				continue
+			}
+			px := xoff + frame.Overlay.MenuX*scale
+			py := (frame.Overlay.MenuY + i*16) * scale
+			s.nativeFonts.DrawMenuRGBA(frame.Pixels, frame.Width, frame.Height, px, py, lbl, nativehud.MenuTextTitle)
+		}
+	}
+}
+
 func (s renderState) nativeHUDEligible(frame Frame, v viewport) bool {
 	if s.nativeHUD == nil {
 		return false

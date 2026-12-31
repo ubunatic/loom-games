@@ -492,6 +492,9 @@ func (r Renderer) Run(ctxDone <-chan struct{}, reader *SHMReader, fps int) (resu
 		if nh, err := newNativeHUDRenderer(); err == nil {
 			state.nativeHUD = nh
 		}
+		if nf, err := newNativeFontRenderer(); err == nil {
+			state.nativeFonts = nf
+		}
 	}
 	if state.mode == "" {
 		state.mode = defaultRenderMode()
@@ -620,6 +623,7 @@ type renderState struct {
 	lastResizeW           int
 	lastResizeH           int
 	nativeHUD             *nativehud.CachedRenderer
+	nativeFonts           *nativehud.FontRenderer
 	mode                  RenderMode
 	color                 ColorMode
 	clearMode             string
@@ -948,6 +952,7 @@ func (s renderState) frameRows(frame Frame, cols, height, target int, now time.T
 	s.stats = frame.Stats
 	rows := height - s.statusHeight(cols, height)
 	v := s.viewport(frame.Width, frame.Height, cols, rows)
+	s.applyNativeFonts(&frame)
 	canvas := renderRows(frame, cols, rows, s.mode, v, s.color)
 	if rows > 0 && len(canvas) == 0 {
 		return nil

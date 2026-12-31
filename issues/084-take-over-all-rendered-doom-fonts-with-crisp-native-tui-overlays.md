@@ -1,6 +1,6 @@
 # 084 — Take over all rendered Doom fonts with crisp native TUI overlays
 
-**Status**: In Progress — implemented locally; needs goom push, go.mod bump and an owner check
+**Status**: In Progress — needs 80×24 layout fixes and live review
 **Priority**: P2 (Medium)
 **Severity**: Major
 **Category**: Enhancement
@@ -40,27 +40,8 @@ In-game testing after `e3657fb` showed four font defects (owner screenshots #6�
 
 ## 4. Status & Resume Point (2026-12-31)
 
-Implemented for 084 and 085 together, but **not finished**: nothing is pushed, `go.mod` still pins the old `goom`, and the owner has not checked it live.
+Implemented for 084 and 085 together. Goom `54bfbf6` is published on `ubunatic/goom` and pinned in `go.mod`; no local Go workspace is needed.
 
-**Done**
-- All menu pages, prompts, save slots, HUD messages, automap title and finale text are native overlays drawn after `renderRows`. The protocol is described in `docs/LoomDoom.md` §2 ("Native Menu Overlay").
-- The host installed with the local Goom workspace and `make test-q1` passed with `GOWORK=off`, including the menu goldens. That suite does not verify the unpublished Goom revision. The local Goom M3 patch is still uncommitted on `master` at `7ca1468`; preserve and review it before publishing. The Loom Games snapshot is a local handoff, not a finished integration.
-
-**Remaining**
-1. Improve two pages at 80×24: the main menu logo is squashed until it is unreadable (hide it when it does not fit), and the skill page shows only the selected skill because its two titles take three lines.
-2. Verify and commit the pending `goom` changes, push its `master`, then bump `github.com/ubunatic/goom` in `go.mod`.
-3. Run plain `make install && make test-q1` against the published `goom`.
-4. Owner checks the menus live in `loom-doom --native-hud`, then 084 and 085 can close.
-
-**Until step 2**, plain `make install` builds with the old `goom` and brings back the baked menus. To build with the local one, create a `go.work` outside the repos and run `GOWORK=<file> make install`:
-
-```
-go 1.27.5
-
-use (
-	/home/uwej/projects/goom
-	/home/uwej/projects/loom-games
-)
-```
-
-The implementing child session `menu-implement` is stopped and can be resumed.
+- All menu pages, prompts, save slots, HUD messages, automap title and finale text use native overlays after `renderRows`. See `docs/LoomDoom.md` §2 ("Native Menu Overlay").
+- At 80×24, hide the main menu logo when it cannot fit legibly, and free space on the skill page so the titles do not crowd out the choices.
+- Run `make install && make test-q1` after the layout fixes, then check the menus live with `loom-doom --native-hud` before closing either ticket.

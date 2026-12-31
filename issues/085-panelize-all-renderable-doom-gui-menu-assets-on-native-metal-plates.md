@@ -1,6 +1,6 @@
 # 085 — Panelize all renderable Doom GUI menu assets on native metal plates
 
-**Status**: In Progress — implemented locally; needs goom push, go.mod bump and an owner check
+**Status**: In Progress — needs 80×24 layout fixes and live review
 **Priority**: P2 (Medium)
 **Severity**: Minor
 **Category**: Enhancement

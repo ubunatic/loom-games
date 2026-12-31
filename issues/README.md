@@ -40,4 +40,7 @@
 | 081 | [081-loom-doom-terminal-mode-space-fires-and-e-uses.md](081-loom-doom-terminal-mode-space-fires-and-e-uses.md) | loom-doom terminal mode: comfortable fire and use keys | In Progress — implemented; needs an owner play check |
 | 082 | [082-render-the-native-loom-doom-hud-with-sextant-cells-from-the-v21-mockup.md](082-render-the-native-loom-doom-hud-with-sextant-cells-from-the-v21-mockup.md) | Render the native loom-doom HUD with sextant cells from the v21 mockup | Open |
 | 083 | [083-pass-terminal-resolution-and-aspect-ratio-to-goom-over-variable-size-shm.md](083-pass-terminal-resolution-and-aspect-ratio-to-goom-over-variable-size-shm.md) | Pass terminal resolution and aspect ratio to goom over variable-size SHM | Open |
+| 084 | [084-take-over-all-rendered-doom-fonts-with-crisp-native-tui-overlays.md](084-take-over-all-rendered-doom-fonts-with-crisp-native-tui-overlays.md) | Take over all rendered Doom fonts with crisp native TUI overlays | Open |
+| 085 | [085-panelize-all-renderable-doom-gui-menu-assets-on-native-metal-plates.md](085-panelize-all-renderable-doom-gui-menu-assets-on-native-metal-plates.md) | Panelize all renderable Doom GUI menu assets on native metal plates | Open |
+| 086 | [086-panelize-non-menu-doom-screens-and-catalog-tui-asset-coverage.md](086-panelize-non-menu-doom-screens-and-catalog-tui-asset-coverage.md) | Panelize non-menu Doom screens and catalog TUI asset coverage | Open |
 <!-- harnez:end issues-active-index -->

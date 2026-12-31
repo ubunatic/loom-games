@@ -2,7 +2,7 @@
 """Generate Doom native menu font ANSI plates matching the HUD font_big bevel style.
 
 Outputs:
-    docs/design/loom-doom-native-hud-menu-font-alpha.ansi  (Big + Small-caps A-Z)
+    docs/design/loom-doom-native-hud-menu-font-alpha.ansi  (Big + Small-caps A-Z and ?)
     docs/design/loom-doom-native-hud-menu-font-demo.ansi   (Main menu title-case demo)
 """
 import random
@@ -375,6 +375,18 @@ FONT_BIG = {
         "......",
         "......",
     ],
+    "?": [
+        ".#####.",
+        "#######",
+        "##...##",
+        "....###",
+        "...###.",
+        "..###..",
+        "..##...",
+        ".......",
+        "..##...",
+        "..##...",
+    ],
     " ": [
         ".....",
     ] * 10,
@@ -683,6 +695,16 @@ FONT_SMALL = {
         "......",
         "......",
     ],
+    "?": [
+        ".####.",
+        "######",
+        "##..##",
+        "...##.",
+        "..##..",
+        "......",
+        "..##..",
+        "..##..",
+    ],
     " ": [
         "...",
     ] * 8,
@@ -749,7 +771,7 @@ def draw_beveled_text(cv, x0, y0, text, mode="title", gap=2, seed=11):
             g = FONT_SMALL.get(ch.upper(), FONT_SMALL[" "])
             oy = y0 + 2
         else:
-            if ch.isupper() or ch in "!:.-":
+            if ch.isupper() or ch in "!?:.-":
                 g = FONT_BIG.get(ch, FONT_BIG[" "])
                 oy = y0
             else:
@@ -850,17 +872,17 @@ def write_alpha_plate():
     w, h = 216, 84  # 108 x 28 cells
     cv = make_metal(w, h, seed=7)
     draw_beveled_text(cv, 6, 4, "ABCDEFGHIJKLM", mode="big", gap=2, seed=1)
-    draw_beveled_text(cv, 6, 18, "NOPQRSTUVWXYZ", mode="big", gap=2, seed=2)
+    draw_beveled_text(cv, 6, 18, "NOPQRSTUVWXYZ  ?", mode="big", gap=2, seed=2)
     draw_beveled_text(cv, 6, 36, "ABCDEFGHIJKLM", mode="small", gap=2, seed=3)
-    draw_beveled_text(cv, 6, 48, "NOPQRSTUVWXYZ", mode="small", gap=2, seed=4)
-    draw_beveled_text(cv, 6, 66, "New Game  Options", mode="title", gap=2, seed=5)
+    draw_beveled_text(cv, 6, 48, "NOPQRSTUVWXYZ  ?", mode="small", gap=2, seed=4)
+    draw_beveled_text(cv, 6, 66, "New Game  Options?", mode="title", gap=2, seed=5)
     with open(OUT_ALPHA, "w", encoding="utf-8") as f:
         f.write(encode_sextants(cv))
     print(f"wrote {OUT_ALPHA} ({w//2}x{h//3} cells, {w}x{h} px)")
 
 
 def write_demo_plate():
-    w, h = 216, 114  # 108 x 38 cells
+    w, h = 216, 132  # 108 x 44 cells
     cv = make_scene_bg(w, h)
     items = [
         "New Game",
@@ -869,6 +891,7 @@ def write_demo_plate():
         "Save Game",
         "Read This!",
         "Quit Game",
+        "Quit Game?",
     ]
     y = 6
     for i, label in enumerate(items):

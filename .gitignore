@@ -11,3 +11,6 @@
 # harnez issue-index lock files
 /issues/README.md.lock
 /issues/.reserve.lock
+
+# Python cache
+__pycache__/

@@ -25,6 +25,7 @@ In-game testing after `e3657fb` showed four font defects (owner screenshots #6â€
   - All `menuPatchLabels` including titles (`M_OPTTTL`, `M_EPISOD`, `M_NEWG`, `M_SKILL`, `M_SVOL`, `M_LOADG`, `M_SGTTL`, `M_LGTTL`), toggles (`M_MSGON`, `M_MSGOFF`), `M_EPI1..4`, custom `Fullscreen:` / `Detail` labels, and `prompt` / centered confirmation messages.
   - Save/load slot descriptions (`EMPTY SLOT` and user-typed names) rendered natively aligned to slot row boundaries with no cross-row bleed.
   - `stbar.msg`, level titles (`g.levelTitle()`), automap title, and `finale.go` text in RAW `STCFN*`.
+  - **No drop shadows** on fonts or skulls rendered over live game content (shadows only on static backgrounds like metal plates or save-menu boxes).
   - Handle clipping/wrapping so long episode/skill labels fit inside the viewport.
 
 ## 3. Goal & Verification

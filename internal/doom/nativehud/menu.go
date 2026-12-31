@@ -4,22 +4,23 @@ import (
 	"image"
 	"math"
 	"strings"
+
 	"ubunatic.com/loom-games/internal/spec"
 )
 
-// Menu is the engine's semantic overlay snapshot. Load/save and other
-// exported text remain baked until their native treatment is implemented.
+// Menu is the engine's semantic overlay snapshot.
 type Menu struct {
-	Page              string      `json:"page"`
-	Titles            []string    `json:"titles"`
-	Items             []MenuItem  `json:"items"`
-	Selected          int         `json:"selected"`
-	Prompt            string      `json:"prompt"`
-	LevelTitle        string      `json:"level_title"`
-	AutomapTitle      string      `json:"automap_title"`
-	IntermissionTitle string      `json:"intermission_title"`
-	Finale            string      `json:"finale"`
-	Logo, Cursor      *image.RGBA `json:"-"`
+	Page              string         `json:"page"`
+	Titles            []string       `json:"titles"`
+	Items             []MenuItem     `json:"items"`
+	Selected          int            `json:"selected"`
+	Prompt            string         `json:"prompt"`
+	AutomapTitle      string         `json:"automap_title"`
+	IntermissionTitle string         `json:"intermission_title"`
+	FinaleStory       string         `json:"finale_story"`
+	Finale            string         `json:"finale"`
+	Logo, Cursor      *image.RGBA    `json:"-"`
+	SlotTiles         [3]*image.RGBA `json:"-"`
 }
 
 type MenuItem struct {
@@ -27,6 +28,7 @@ type MenuItem struct {
 	Toggle  string `json:"toggle"`
 	Value   int    `json:"value"`
 	Max     int    `json:"max"`
+	Cursor  bool   `json:"cursor"`
 	Editing bool   `json:"editing"`
 }
 
@@ -34,11 +36,18 @@ type MenuItem struct {
 func (f *FontRenderer) DrawPage(o *Overlay, m *Menu) bool {
 	switch m.Page {
 	case "main":
+		layout := f.menuStyle.Main
+		if o.bounds.Dx() < layout.Size[0] || o.bounds.Dy() < layout.Size[1] {
+			f.compactTextPage(o, m, spec.NativeMenuPage{ItemsAt: layout.ItemsAt})
+			break
+		}
 		labels := make([]string, len(m.Items))
 		for i, it := range m.Items {
 			labels[i] = it.Label
 		}
 		f.DrawMainMenu(o, labels, m.Selected, m.Logo, m.Cursor)
+	case "load", "save":
+		f.drawSlots(o, m)
 	case "prompt":
 		f.drawPrompt(o, m.Prompt)
 	default:
@@ -51,42 +60,33 @@ func (f *FontRenderer) DrawPage(o *Overlay, m *Menu) bool {
 	return true
 }
 
-// DrawMainMenu uses the reference layout at 1:1 when it fits. On small
-// viewports, fit the authored layout as a unit rather than clipping the logo
-// or menu items at the original 320×200 framebuffer coordinates.
+// DrawMainMenu draws the reference layout when it fits at 1:1.
 func (f *FontRenderer) DrawMainMenu(o *Overlay, labels []string, selected int, logo, skull *image.RGBA) {
 	m := f.menuStyle.Main
 	w, h := o.bounds.Dx(), o.bounds.Dy()
-	scale := min(1.0, float64(w)/float64(m.Size[0]), float64(h)/float64(m.Size[1]))
-	s := func(n int) int { return int(math.Round(float64(n) * scale)) }
-	x0, y0 := (w-s(m.Size[0]))/2, (h-s(m.Size[1]))/2
+	x0, y0 := (w-m.Size[0])/2, (h-m.Size[1])/2
 	if logo != nil {
 		b := logo.Bounds()
 		// Default to exact patch pixels, but fit larger replacement artwork
 		// within the title region (preserving aspect ratio).
 		fit := min(1.0, float64(m.Size[0])/float64(b.Dx()), float64(m.ItemsAt[1]+m.SkullYOffset-m.LogoY)/float64(b.Dy()))
-		lw := s(int(math.Round(fit * float64(b.Dx()))))
-		lh := s(int(math.Round(fit * float64(b.Dy()))))
-		x, y := (w-lw)/2, y0+s(m.LogoY)
+		lw := int(math.Round(fit * float64(b.Dx())))
+		lh := int(math.Round(fit * float64(b.Dy())))
+		x, y := (w-lw)/2, y0+m.LogoY
 		o.DrawSprite(image.Rect(x, y, x+lw, y+lh), logo)
 	}
 	for i, label := range labels {
-		x, y := x0+s(m.ItemsAt[0]), y0+s(m.ItemsAt[1]+i*m.ItemStep)
+		x, y := x0+m.ItemsAt[0], y0+m.ItemsAt[1]+i*m.ItemStep
 		if i == selected && skull != nil {
 			b := skull.Bounds()
-			xs, ys := x-s(b.Dx()+m.SkullGap), y0+s(m.ItemsAt[1]+i*m.ItemStep+m.SkullYOffset)
-			o.DrawSprite(image.Rect(xs, ys, xs+s(b.Dx()), ys+s(b.Dy())), skull)
+			xs, ys := x-b.Dx()-m.SkullGap, y+m.SkullYOffset
+			o.DrawSprite(image.Rect(xs, ys, xs+b.Dx(), ys+b.Dy()), skull)
 		}
-		if scale == 1 {
-			f.DrawMenu(o, x, y, label, MenuTextTitle, i == selected)
-		} else {
-			f.drawMenuScaled(o, x, y, scale, label, i == selected)
-		}
+		f.DrawMenu(o, x, y, label, MenuTextTitle, i == selected)
 	}
 }
 
-// drawTextPage keeps 10/8px glyphs on narrow screens by wrapping before
-// falling back to scaling the whole layout on vertically constrained terminals.
+// drawTextPage preserves the preview layout when it fits, then uses compact rows.
 func (f *FontRenderer) drawTextPage(o *Overlay, m *Menu, p spec.NativeMenuPage) {
 	w, h := o.bounds.Dx(), o.bounds.Dy()
 	edge := min(f.menuStyle.EdgeInset, w/4)
@@ -147,16 +147,12 @@ func (f *FontRenderer) drawTextPage(o *Overlay, m *Menu, p spec.NativeMenuPage) 
 		}
 	}
 	designH := max(p.Size[1], y+edge)
-	scale := min(1.0, float64(h)/float64(designH))
-	// The final fallback scales the same masks and slider/skull shapes together.
+	if designH > h {
+		f.compactTextPage(o, m, p)
+		return
+	}
 	dst := o
-	if scale < 1 {
-		dst = NewOverlay(image.Rect(0, 0, cw, designH), o.cw, o.ch)
-	}
-	x0, y0 := 0, 0
-	if dst == o {
-		x0, y0 = (w-cw)/2, (h-designH)/2
-	}
+	x0, y0 := (w-cw)/2, (h-designH)/2
 	for _, l := range lines {
 		f.DrawMenu(dst, x0+l.x, y0+l.y, l.text, l.mode, l.bright)
 	}
@@ -168,29 +164,21 @@ func (f *FontRenderer) drawTextPage(o *Overlay, m *Menu, p spec.NativeMenuPage) 
 		sy := ((y0 + s.y + o.ch - 1) / o.ch) * o.ch
 		f.drawSlider(dst, x0+s.x, sy, min(cw-s.x-edge, f.menuStyle.Slider.Size[0]), s.val, s.max)
 	}
-	if dst != o {
-		o.blitFit(dst, scale)
-	}
 }
 
 func (f *FontRenderer) drawPrompt(o *Overlay, text string) {
 	w, h := o.bounds.Dx(), o.bounds.Dy()
 	edge := min(f.menuStyle.EdgeInset, w/4)
 	lines := wrapText(text, max(1, w-2*edge), func(s string) int { w, _ := f.MeasureSTCFN(s); return w })
-	step := f.menuStyle.STCFNLineStep
-	height := len(lines) * step
-	dst := o
-	if height > h {
-		dst = NewOverlay(image.Rect(0, 0, w, height), o.cw, o.ch)
+	if len(lines)*f.menuStyle.STCFNLineStep > h {
+		f.drawStory(o, text, text, 0, 0, true)
+		return
 	}
-	y := (dst.bounds.Dy() - height) / 2
+	y := (h - len(lines)*f.menuStyle.STCFNLineStep) / 2
 	for _, l := range lines {
 		tw, _ := f.MeasureSTCFN(l)
-		f.DrawSTCFN(dst, (w-tw)/2, y, l)
-		y += step
-	}
-	if dst != o {
-		o.blitFit(dst, float64(h)/float64(height))
+		f.DrawSTCFN(o, (w-tw)/2, y, l)
+		y += f.menuStyle.STCFNLineStep
 	}
 }
 
@@ -252,27 +240,10 @@ func (f *FontRenderer) drawSlider(o *Overlay, x, y, w, value, maximum int) {
 	}
 }
 
-func (f *FontRenderer) drawMenuScaled(o *Overlay, x, y int, scale float64, text string, selected bool) {
-	w, h := f.MeasureMenu(text, MenuTextTitle)
-	if w == 0 || h == 0 {
-		return
-	}
-	// Use the original glyphs for bevel edges and sample only their mask.
-	src := image.NewRGBA(image.Rect(0, 0, w, h))
-	f.menuStrokes(0, 0, text, MenuTextTitle, selected, src.SetRGBA)
-	dw := max(1, int(math.Round(float64(w)*scale)))
-	dh := max(1, int(math.Round(float64(h)*scale)))
-	for dy := 0; dy < dh; dy++ {
-		for dx := 0; dx < dw; dx++ {
-			o.put(x+dx, y+dy, src.RGBAAt(dx*w/dw, dy*h/dh), false)
-		}
-	}
-}
-
 // DrawMessage puts a HUD message at the native spec's viewport-relative origin.
 func (f *FontRenderer) DrawMessage(o *Overlay, text string) {
 	p := f.menuStyle.MessageAt
-	f.DrawSTCFN(o, p[0], p[1], text)
+	f.drawStory(o, text, text, p[0], p[1], false)
 }
 
 // LegacyItemStep is the virtual row step of menu metadata from older engines.

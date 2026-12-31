@@ -35,23 +35,43 @@ type DoomNativeFontsSpec struct {
 
 // NativeMenuStyle defines overlay geometry and menu-specific bevel styling.
 type NativeMenuStyle struct {
-	Pages              map[string]NativeMenuPage `yaml:"pages"`
-	EdgeInset          int                       `yaml:"edge_inset"`
-	ToggleGap          int                       `yaml:"toggle_gap"`
-	Slider             NativeMenuSlider          `yaml:"slider"`
-	Main               NativeMainMenu            `yaml:"main"`
-	MessageAt          [2]int                    `yaml:"message_at"`
-	LegacyItemStep     int                       `yaml:"legacy_item_step"`
-	STCFNLineStep      int                       `yaml:"stcfn_line_step"`
-	STCFNOutlineMaxRed int                       `yaml:"stcfn_outline_max_red"`
-	BevelSeed          int64                     `yaml:"bevel_seed"`
-	BevelNoise         int                       `yaml:"bevel_noise"`
-	Selected           struct {
+	Pages               map[string]NativeMenuPage `yaml:"pages"`
+	EdgeInset           int                       `yaml:"edge_inset"`
+	CompactLogoMin      int                       `yaml:"compact_logo_min"`
+	ToggleGap           int                       `yaml:"toggle_gap"`
+	Slider              NativeMenuSlider          `yaml:"slider"`
+	Main                NativeMainMenu            `yaml:"main"`
+	Slots               NativeSlots               `yaml:"slots"`
+	AutomapCanvasHeight int                       `yaml:"automap_canvas_height"`
+	AutomapTitleY       int                       `yaml:"automap_title_y"`
+	FinaleAt            [2]int                    `yaml:"finale_at"`
+	MessageAt           [2]int                    `yaml:"message_at"`
+	LegacyItemStep      int                       `yaml:"legacy_item_step"`
+	STCFNLineStep       int                       `yaml:"stcfn_line_step"`
+	STCFNOutlineMaxRed  int                       `yaml:"stcfn_outline_max_red"`
+	BevelSeed           int64                     `yaml:"bevel_seed"`
+	BevelNoise          int                       `yaml:"bevel_noise"`
+	Selected            struct {
 		Base  int `yaml:"base"`
 		High  int `yaml:"high"`
 		Green int `yaml:"green"`
 		Blue  int `yaml:"blue"`
 	} `yaml:"selected"`
+}
+
+type NativeSlots struct {
+	Size         [2]int `yaml:"size"`
+	TitleY       int    `yaml:"title_y"`
+	BarsAt       [2]int `yaml:"bars_at"`
+	BarWidth     int    `yaml:"bar_width"`
+	RowStep      int    `yaml:"row_step"`
+	PatchOffset  int    `yaml:"patch_offset"`
+	TextInset    int    `yaml:"text_inset"`
+	TextAt       int    `yaml:"text_at"`
+	Trough       [2]int `yaml:"trough"`
+	SkullYOffset int    `yaml:"skull_y_offset"`
+	FocusLift    [3]int `yaml:"focus_lift"`
+	CursorColor  string `yaml:"cursor_color"`
 }
 
 type NativeMenuPage struct {
@@ -169,13 +189,28 @@ func (s DoomNativeFontsSpec) Validate() error {
 		}
 	}
 	sl := m.Slider
-	if m.EdgeInset < 0 || m.ToggleGap < 0 || sl.Inset < 1 || sl.KnobWidth < 1 || sl.Size[0] <= 2*sl.Inset+sl.KnobWidth || sl.Size[1] <= 2*sl.Inset || sl.YOffset < 1 {
+	if m.CompactLogoMin < 1 || m.EdgeInset < 0 || m.ToggleGap < 0 || sl.Inset < 1 || sl.KnobWidth < 1 || sl.Size[0] <= 2*sl.Inset+sl.KnobWidth || sl.Size[1] <= 2*sl.Inset || sl.YOffset < 1 {
 		return fmt.Errorf("spec: invalid native slider geometry")
 	}
 	for _, c := range []string{sl.Frame, sl.Interior, sl.Track, sl.KnobTop, sl.KnobBottom} {
 		if _, err := parseHexRGB(c); err != nil {
 			return err
 		}
+	}
+	st := m.Slots
+	if st.Size[0] <= 0 || st.Size[1] <= 0 || st.TitleY < 0 || st.BarsAt[0] < 0 || st.BarsAt[1] <= st.TitleY || st.BarsAt[1] >= st.Size[1] || st.BarWidth <= 2*st.TextInset || st.TextInset < 0 || st.BarsAt[0]+st.BarWidth > st.Size[0] || st.RowStep < st.Trough[1] || st.PatchOffset < 0 || st.TextAt < st.Trough[0] || st.TextAt >= st.Trough[1] || st.Trough[0] < 0 || st.Trough[1] <= st.Trough[0] {
+		return fmt.Errorf("spec: invalid native save slot layout")
+	}
+	if _, err := parseHexRGB(st.CursorColor); err != nil {
+		return err
+	}
+	for _, lift := range st.FocusLift {
+		if lift < 0 || lift > 255 {
+			return fmt.Errorf("spec: invalid save slot focus lift")
+		}
+	}
+	if m.AutomapTitleY < 0 || m.AutomapCanvasHeight <= m.AutomapTitleY || m.FinaleAt[0] < 0 || m.FinaleAt[1] < 0 {
+		return fmt.Errorf("spec: invalid text overlay position")
 	}
 	return nil
 }

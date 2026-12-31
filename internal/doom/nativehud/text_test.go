@@ -75,3 +75,29 @@ func TestMenuTextBevelWithoutShadow(t *testing.T) {
 		t.Fatalf("strokes %d/%d and %d tones", count, want, len(tones))
 	}
 }
+
+func TestSTCFNPunctuationUsesPatchTop(t *testing.T) {
+	f := loadTestFontRenderer(t)
+	for _, r := range ".,-_" {
+		g, ok := f.lookupSTCFN(r)
+		if !ok || g.top >= 0 {
+			t.Fatalf("bad punctuation fixture for %q", r)
+		}
+		o := NewOverlay(image.Rect(0, 0, 30, 18), 2, 3)
+		f.DrawSTCFN(o, 0, 0, string(r))
+		w, h := f.MeasureSTCFN(string(r))
+		if w != g.w || h != g.h-g.top {
+			t.Fatalf("%q measured %dx%d", r, w, h)
+		}
+		for i, ci := range g.pix {
+			if ci == 0 || f.palette[ci-1].R <= 80 {
+				continue
+			}
+			x, y := i%g.w, i/g.w-g.top
+			c := o.cells[image.Pt(x/2, y/3)]
+			if c.mask&(1<<(y%3*2+x%2)) == 0 {
+				t.Fatalf("%q missing stroke at %d,%d", r, x, y)
+			}
+		}
+	}
+}

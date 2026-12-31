@@ -767,6 +767,7 @@ menu:
     options: {size: [264, 132], title_y: 14, title_step: 14, items_at: [50, 36], item_step: 16}
     sound: {size: [264, 108], title_y: 14, title_step: 14, items_at: [50, 36], item_step: 16}
   edge_inset: 4
+  compact_logo_min: 18
   toggle_gap: 10
   slider:
     size: [132, 9]
@@ -778,6 +779,22 @@ menu:
     track: '#363432'
     knob_top: '#d22e24'
     knob_bottom: '#82120e'
+  slots:
+    size: [264, 150]
+    title_y: 12
+    bars_at: [52, 36]
+    bar_width: 176
+    row_step: 18
+    patch_offset: 1
+    text_inset: 8
+    text_at: 4
+    trough: [3, 12] # exclusive end
+    skull_y_offset: -2
+    focus_lift: [10, 10, 5]
+    cursor_color: '#e6dcbe'
+  automap_title_y: 157
+  automap_canvas_height: 200
+  finale_at: [10, 10]
   message_at: [2, 2]
   legacy_item_step: 16
   stcfn_line_step: 11
@@ -786,6 +803,39 @@ menu:
   bevel_noise: 8
   selected: {base: 170, high: 240, green: 18, blue: 12}
 font_menu_big:
+  '''':
+    - '.##'
+    - '###'
+    - '.##'
+    - '.##'
+    - '##.'
+    - '...'
+    - '...'
+    - '...'
+    - '...'
+    - '...'
+  ',':
+    - '...'
+    - '...'
+    - '...'
+    - '...'
+    - '...'
+    - '...'
+    - '...'
+    - '.##'
+    - '.##'
+    - '##.'
+  '?':
+    - '.#####.'
+    - '#######'
+    - '##...##'
+    - '....###'
+    - '...###.'
+    - '..###..'
+    - '..##...'
+    - '.......'
+    - '..##...'
+    - '..##...'
   ' ':
     - '.....'
     - '.....'
@@ -1128,6 +1178,33 @@ font_menu_big:
     - '##########'
     - '##########'
 font_menu_small:
+  '''':
+    - '.##'
+    - '###'
+    - '.##'
+    - '##.'
+    - '...'
+    - '...'
+    - '...'
+    - '...'
+  ',':
+    - '...'
+    - '...'
+    - '...'
+    - '...'
+    - '...'
+    - '.##'
+    - '.##'
+    - '##.'
+  '?':
+    - '.####.'
+    - '######'
+    - '##..##'
+    - '...##.'
+    - '..##..'
+    - '......'
+    - '..##..'
+    - '..##..'
   ' ':
     - '...'
     - '...'

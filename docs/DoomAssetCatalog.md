@@ -29,12 +29,12 @@ Tracks every non-world Doom graphic, font, and screen asset from `doom1.wad` and
 
 | Asset / Lump pattern | `goom` source | Screen / Context | Current | Target | Issue |
 |---|---|---|---|---|---|
-| `STCFN033..096` (63 glyphs exported) | `video.go:27`, `stbar.go:214` | HUD pickup/status messages (`stbar.msg`) | `native-partial` | Post-`renderRows` RAW `STCFN*` overlay (no 3-color scene clash; skip `R<=80` dark outline inside `ui_mask` so counters stay open) | 084 |
-| `STCFN*` (level title) | `game.go:332` | Level title on automap / HUD | `goom` | Native RAW `STCFN*` overlay (strip dark outline in `ui_mask`, no drop shadow on live scene) | 084 |
-| `STCFN*` (`textCentered`) | `menu.go:461` | Menu prompts, confirmation & error dialogs | `goom` | Native RAW `STCFN*` inside clean framed box or over BG-only scene cells | 084, 085 |
-| `STCFN*` (`textLarge`) | `menu.go:451`, `inter.go:131` | Fallback menu labels & intermission titles | `goom` | Native beveled menu font (`FONT_BIG` 10 px / `FONT_SMALL` 8 px, post-`renderRows`) | 084, 086 |
-| `STCFN*` (save slot strings) | `menu_save.go:125` | `EMPTY SLOT` and typed save descriptions | `goom` | RAW `STCFN*` (`R>80` strokes only, 5 px tall) centered inside `M_LS*` trough rows `y0+3..11` (no bevel collision, no cross-row bleed) | 084, 085 |
-| `STCFN*` (finale text) | `finale.go:212` | End-of-episode story crawl | `goom` | Native RAW `STCFN*` on clean dark/metal backdrop plate | 084, 086 |
+| `STCFN033..096` (63 glyphs exported) | `video.go:27`, `stbar.go:214` | HUD pickup/status messages (`stbar.msg`) | `native` | Post-`renderRows` RAW `STCFN*` overlay (no 3-color scene clash; skip `R<=80` dark outline inside `ui_mask` so counters stay open) | 084 |
+| `STCFN*` (level title) | `game.go:332` | Level title on automap | `native` | Native RAW `STCFN*` overlay (strip dark outline in `ui_mask`, no drop shadow on live scene) | 084 |
+| `STCFN*` (`textCentered`) | `menu.go:461` | Menu prompts, confirmation & error dialogs | `native` | Native RAW `STCFN*` inside clean framed box or over BG-only scene cells | 084, 085 |
+| `STCFN*` (`textLarge`) | `menu.go:451`, `inter.go:131` | Fallback menu labels & intermission titles | `native` menus; `goom` intermission | Native beveled menu font (`FONT_BIG` 10 px / `FONT_SMALL` 8 px, post-`renderRows`) | 084, 086 |
+| `STCFN*` (save slot strings) | `menu_save.go:125` | `EMPTY SLOT` and typed save descriptions | `native` | RAW `STCFN*` (`R>80` strokes only, with original glyph top offsets) centered inside `M_LS*` trough rows `y0+3..11` (no bevel collision, no cross-row bleed) | 084, 085 |
+| `STCFN*` (finale text) | `finale.go:212` | End-of-episode story crawl | `native` | Native RAW `STCFN*` over the original finale backdrop (scene reduced only under strokes) | 084, 086 |
 
 ---
 
@@ -44,43 +44,43 @@ Tracks every non-world Doom graphic, font, and screen asset from `doom1.wad` and
 
 | Asset / Lump | `goom` source | Screen / Context | Current | Target | Issue |
 |---|---|---|---|---|---|
-| `M_DOOM` | `menu.go:60` | Main menu title logo (`123×60` px WAD patch) | `goom` | Keep original multi-color WAD patch via 2-color per-cell sextants (`sprite_mask`); render 1:1 or scale cleanly to fit, collapse only transparent pixels to reduced scene BG; no shadows | 085 |
-| `M_EPISOD` | `menu.go:73` | "Which Episode" header | `goom` | Beveled red menu title (`title` casing: `FONT_BIG` initials, `FONT_SMALL` rest) over BG-only scene cells; no drop shadow | 084, 085 |
-| `M_NEWG` | `menu.go:83` | "New Game" header | `goom` | Beveled red menu title (`FONT_BIG` / `FONT_SMALL`) over BG-only scene cells; no drop shadow | 084, 085 |
-| `M_SKILL` | `menu.go:84` | "Choose Skill Level" header | `goom` | Beveled red menu title (`FONT_BIG` / `FONT_SMALL`) over BG-only scene cells; no drop shadow | 084, 085 |
-| `M_OPTTTL` | `menu.go:91` | "Options" header (`OPTIONS`) | `goom` | Beveled red `FONT_BIG` header centered over BG-only scene cells; no drop shadow | 084, 085 |
-| `M_SVOL` | `menu.go:110` | "Sound Volume" header | `goom` | Beveled red menu title (`FONT_BIG` / `FONT_SMALL`) over BG-only scene cells; no drop shadow | 084, 085 |
-| `M_LOADG`, `M_LGTTL` | `menu.go:121` | "Load Game" header (`<big>L</big>OAD GAME`) | `goom` | Beveled red title-case menu font: `L` in `FONT_BIG` (10 px), `OAD GAME` in `FONT_SMALL` (8 px), centered over BG-only scene cells; no drop shadow | 084, 085 |
-| `M_SAVEG`, `M_SGTTL` | `menu.go:122` | "Save Game" header (`<big>S</big>AVE GAME`) | `goom` | Beveled red title-case menu font: `S` in `FONT_BIG` (10 px), `AVE GAME` in `FONT_SMALL` (8 px), centered over BG-only scene cells; no drop shadow | 084, 085 |
+| `M_DOOM` | `menu.go:60` | Main menu title logo (`123×60` px WAD patch) | `native` | Keep original multi-color WAD patch via 2-color per-cell sextants (`sprite_mask`); render 1:1 or scale cleanly to fit, collapse only transparent pixels to reduced scene BG; no shadows | 085 |
+| `M_EPISOD` | `menu.go:73` | "Which Episode" header | `native` | Beveled red menu title (`title` casing: `FONT_BIG` initials, `FONT_SMALL` rest) over BG-only scene cells; no drop shadow | 084, 085 |
+| `M_NEWG` | `menu.go:83` | "New Game" header | `native` | Beveled red menu title (`FONT_BIG` / `FONT_SMALL`) over BG-only scene cells; no drop shadow | 084, 085 |
+| `M_SKILL` | `menu.go:84` | "Choose Skill Level" header | `native` | Beveled red menu title (`FONT_BIG` / `FONT_SMALL`) over BG-only scene cells; no drop shadow | 084, 085 |
+| `M_OPTTTL` | `menu.go:91` | "Options" header (`OPTIONS`) | `native` | Beveled red `FONT_BIG` header centered over BG-only scene cells; no drop shadow | 084, 085 |
+| `M_SVOL` | `menu.go:110` | "Sound Volume" header | `native` | Beveled red menu title (`FONT_BIG` / `FONT_SMALL`) over BG-only scene cells; no drop shadow | 084, 085 |
+| `M_LOADG`, `M_LGTTL` | `menu.go:121` | "Load Game" header (`<big>L</big>OAD GAME`) | `native` | Beveled red title-case menu font: `L` in `FONT_BIG` (10 px), `OAD GAME` in `FONT_SMALL` (8 px), centered over BG-only scene cells; no drop shadow | 084, 085 |
+| `M_SAVEG`, `M_SGTTL` | `menu.go:122` | "Save Game" header (`<big>S</big>AVE GAME`) | `native` | Beveled red title-case menu font: `S` in `FONT_BIG` (10 px), `AVE GAME` in `FONT_SMALL` (8 px), centered over BG-only scene cells; no drop shadow | 084, 085 |
 
 ### 3b. Menu Items
 
 | Asset / Lump | `goom` source | Screen / Context | Current | Target | Issue |
 |---|---|---|---|---|---|
-| `M_NGAME` | `menu.go:61` | "New Game" | `native-partial` | Post-`renderRows` beveled font over BG-only scene cells | 084, 085 |
-| `M_OPTION` | `menu.go:62` | "Options" | `native-partial` | Post-`renderRows` beveled font over BG-only scene cells | 084, 085 |
-| `M_LOADG` | `menu.go:63` | "Load Game" | `native-partial` | Post-`renderRows` beveled font over BG-only scene cells | 084, 085 |
-| `M_SAVEG` | `menu.go:64` | "Save Game" | `native-partial` | Post-`renderRows` beveled font over BG-only scene cells | 084, 085 |
-| `M_RDTHIS` | `menu.go:65` | "Read This!" | `native-partial` | Post-`renderRows` beveled font over BG-only scene cells | 084, 085 |
-| `M_QUITG` | `menu.go:66` | "Quit Game" | `native-partial` | Post-`renderRows` beveled font over BG-only scene cells | 084, 085 |
-| `M_EPI1`, `M_EPI2`, `M_EPI3` | `menu.go:75` | Episode names (Knee-Deep / Shores / Inferno) | `goom` | Native beveled font over BG-only scene cells (viewport-safe) | 084, 085 |
-| `M_JKILL`, `M_ROUGH`, `M_HURT`, `M_ULTRA`, `M_NMARE` | `menu.go:85` | Skill difficulty labels | `native-partial` | Post-`renderRows` beveled font over BG-only scene cells | 084, 085 |
-| `M_ENDGAM` | `menu.go:92` | "End Game" | `native-partial` | Post-`renderRows` beveled font over BG-only scene cells | 084, 085 |
-| `M_MESSG` | `menu.go:93` | "Messages" | `native-partial` | Post-`renderRows` beveled font over BG-only scene cells | 084, 085 |
-| Custom `Fullscreen:` | `menu.go` (options) | Fullscreen toggle row | `goom` | Native beveled font + toggle over BG-only scene cells | 084, 085 |
-| `M_MSENS` | `menu.go:101` | "Mouse Sensitivity" | `native-partial` | Post-`renderRows` beveled font over BG-only scene cells | 084, 085 |
-| `M_SVOL` | `menu.go:103` | "Sound Volume" | `native-partial` | Post-`renderRows` beveled font over BG-only scene cells | 084, 085 |
-| `M_SFXVOL`, `M_MUSVOL` | `menu.go:111,113` | SFX & Music volume labels | `native-partial` | Post-`renderRows` beveled font over BG-only scene cells | 084, 085 |
+| `M_NGAME` | `menu.go:61` | "New Game" | `native` | Post-`renderRows` beveled font over BG-only scene cells | 084, 085 |
+| `M_OPTION` | `menu.go:62` | "Options" | `native` | Post-`renderRows` beveled font over BG-only scene cells | 084, 085 |
+| `M_LOADG` | `menu.go:63` | "Load Game" | `native` | Post-`renderRows` beveled font over BG-only scene cells | 084, 085 |
+| `M_SAVEG` | `menu.go:64` | "Save Game" | `native` | Post-`renderRows` beveled font over BG-only scene cells | 084, 085 |
+| `M_RDTHIS` | `menu.go:65` | "Read This!" | `native` | Post-`renderRows` beveled font over BG-only scene cells | 084, 085 |
+| `M_QUITG` | `menu.go:66` | "Quit Game" | `native` | Post-`renderRows` beveled font over BG-only scene cells | 084, 085 |
+| `M_EPI1`–`M_EPI4` | `menu.go:75` | Episode names (Knee-Deep / Shores / Inferno / Thy Flesh Consumed) | `native` | Native beveled font over BG-only scene cells (viewport-safe) | 084, 085 |
+| `M_JKILL`, `M_ROUGH`, `M_HURT`, `M_ULTRA`, `M_NMARE` | `menu.go:85` | Skill difficulty labels | `native` | Post-`renderRows` beveled font over BG-only scene cells | 084, 085 |
+| `M_ENDGAM` | `menu.go:92` | "End Game" | `native` | Post-`renderRows` beveled font over BG-only scene cells | 084, 085 |
+| `M_MESSG` | `menu.go:93` | "Messages" | `native` | Post-`renderRows` beveled font over BG-only scene cells | 084, 085 |
+| Custom `Fullscreen:` | `menu.go` (options) | Fullscreen toggle row | `native` | Native beveled font + toggle over BG-only scene cells | 084, 085 |
+| `M_MSENS` | `menu.go:101` | "Mouse Sensitivity" | `native` | Post-`renderRows` beveled font over BG-only scene cells | 084, 085 |
+| `M_SVOL` | `menu.go:103` | "Sound Volume" | `native` | Post-`renderRows` beveled font over BG-only scene cells | 084, 085 |
+| `M_SFXVOL`, `M_MUSVOL` | `menu.go:111,113` | SFX & Music volume labels | `native` | Post-`renderRows` beveled font over BG-only scene cells | 084, 085 |
 | `M_DETAIL`, `M_DISOPT`, `M_GDHIGH`, `M_GDLOW`, `M_DISP`, `M_SCRNSZ` | *(not used by `goom`)* | Legacy detail / screen-size options | `unused` | Skip | — |
 
 ### 3c. Menu Controls & Chrome
 
 | Asset / Lump | `goom` source | Screen / Context | Current | Target | Issue |
 |---|---|---|---|---|---|
-| `M_SKULL1`, `M_SKULL2` | `menu.go:397-399` | Animated menu cursor (`20×19` px WAD patches, `left=0, top=-1`) | `keep` | Keep original multi-color WAD patches via 2-color per-cell sextants (`sprite_mask`) to preserve bone shading & red eyes; collapse only transparent pixels to true reduced scene BG; no shadow halo | 085 |
-| `M_MSGON`, `M_MSGOFF` | `menu.go:357-359` | `ON` / `OFF` toggle badges | `goom` | Native beveled `FONT_BIG` / `FONT_SMALL` `ON` (bright) / `OFF` (dim) over BG-only scene cells; no drop shadow | 084, 085 |
-| `M_THERML`, `M_THERMM`, `M_THERMR`, `M_THERMO` | `menu.go:365-370` | Thermometer slider widgets | `goom` | Frame & dark track live on `scene`/`cv`; only red knob uses `ui_mask` FG slot (no dark/bright averaging) | 085 |
-| `M_LSLEFT`, `M_LSCNTR`, `M_LSRGHT` | `menu_save.go:111-115` | Save/load slot input bars (`8×14` px tiled WAD patches: olive-green bevel frame + speckled warm brown trough) | `goom` | Exact tiled WAD patches placed at `y0+1` across 5 cell rows (15 px): row 0 top olive bevel, rows 1–3 (`y0+3..11`) brown trough interior, row 4 bottom olive bevel. Patch stays on `scene`/`cv`; only `R>80` RAW `STCFN*` strokes + cursor use `ui_mask`. No metal plates, no drop shadows; focused slot lifts trough `+10`. | 084, 085 |
+| `M_SKULL1`, `M_SKULL2` | `menu.go:397-399` | Animated menu cursor (`20×19` px WAD patches, `left=0, top=-1`) | `native` | Keep original multi-color WAD patches via 2-color per-cell sextants (`sprite_mask`) to preserve bone shading & red eyes; collapse only transparent pixels to true reduced scene BG; no shadow halo | 085 |
+| `M_MSGON`, `M_MSGOFF` | `menu.go:357-359` | `ON` / `OFF` toggle badges | `native` | Native beveled `FONT_BIG` / `FONT_SMALL` `ON` (bright) / `OFF` (dim) over BG-only scene cells; no drop shadow | 084, 085 |
+| `M_THERML`, `M_THERMM`, `M_THERMR`, `M_THERMO` | `menu.go:365-370` | Thermometer slider widgets | `native` | Frame & dark track live on `scene`/`cv`; only red knob uses `ui_mask` FG slot (no dark/bright averaging) | 085 |
+| `M_LSLEFT`, `M_LSCNTR`, `M_LSRGHT` | `menu_save.go:111-115` | Save/load slot input bars (`8×14` px tiled WAD patches: olive-green bevel frame + speckled warm brown trough) | `native` | Exact tiled WAD patches placed at `y0+1` across 5 cell rows (15 px): row 0 top olive bevel, rows 1–3 (`y0+3..11`) brown trough interior, row 4 bottom olive bevel. Patch stays on `scene`/`cv`; only `R>80` RAW `STCFN*` strokes + cursor use `ui_mask`. No metal plates, no drop shadows; focused slot lifts trough `+10`. | 084, 085 |
 
 ---
 
@@ -95,8 +95,8 @@ Tracks every non-world Doom graphic, font, and screen asset from `doom1.wad` and
 | `TITLEPIC` | `game.go:323` | Title screen artwork | `keep` | Full-screen `goom` artwork via sextants | 086 |
 | `CREDIT` | `game.go:323` | Credits screen artwork | `keep` | Full-screen `goom` artwork via sextants | 086 |
 | `HELP1`, `HELP2` | `menu.go:431` | "Read This!" help pages | `goom` | Keep artwork or native readable help panel | 086 |
-| Finale flats & pictures (`finale.go`) | `finale.go:203,209` | End-of-episode text backdrop | `goom` | Clean dark/metal plate under RAW `STCFN*` crawl | 086 |
-| Automap overlay | `automap.go`, `game.go:332` | Vector automap + level title | `goom` | Keep crisp vector lines; native level title + HUD bar | 084, 086 |
+| Finale flats & pictures (`finale.go`) | `finale.go:203,209` | End-of-episode text backdrop | `keep` | Clean dark/metal plate under RAW `STCFN*` crawl | 086 |
+| Automap overlay | `automap.go`, `game.go:332` | Vector automap + level title | `keep` map/HUD artwork; `native` title | Keep crisp vector lines; native level title + HUD bar | 084, 086 |
 
 ---
 

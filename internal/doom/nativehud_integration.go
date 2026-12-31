@@ -54,6 +54,9 @@ func (s renderState) applyNativeOverlays(canvas []string, scene *image.RGBA, fra
 	if ov.Message != "" {
 		f.DrawMessage(overlay, ov.Message)
 	}
+	if ov.Native != nil {
+		f.DrawSceneText(overlay, ov.Native)
+	}
 	// Native pages replace the legacy labels, never both.
 	nativePage := ov.Native != nil && f.DrawPage(overlay, ov.Native)
 	if !nativePage && len(ov.MenuLabels) > 0 {

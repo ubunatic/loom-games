@@ -118,9 +118,9 @@ func (r Runner) Run(ctx context.Context) error {
 	cmd.Stdin = r.Stdin
 	cmd.Env = os.Environ()
 	// Capability opt-in: old readers never request a framebuffer with the
-	// original main-menu sprites removed. Old writers ignore this setting.
+	// original menu and text removed. Old writers ignore this setting.
 	if goom && (r.FullView || nativeHUDEnabled()) {
-		cmd.Env = replaceEnv(cmd.Env, "LOOM_DOOM_MENU_OVERLAY", "2")
+		cmd.Env = replaceEnv(cmd.Env, "LOOM_DOOM_MENU_OVERLAY", "3")
 	}
 	if !goom {
 		cmd.Env = replaceEnv(cmd.Env, "LD_PRELOAD", shim)

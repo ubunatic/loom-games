@@ -1,6 +1,6 @@
 # 085 — Panelize all renderable Doom GUI menu assets on native metal plates
 
-**Status**: Open
+**Status**: In Progress — implemented locally; needs goom push, go.mod bump and an owner check
 **Priority**: P2 (Medium)
 **Severity**: Minor
 **Category**: Enhancement
@@ -42,3 +42,7 @@ Supersedes the metal-plate approach below after reviewing the first ANSI preview
 - `internal/doom/nativehud/` unit + golden tests verify scene BG-reduction under UI cells, crisp beveled text, toggles, sliders, and slot rows aligned cleanly to `2×3` sextant cells with no cross-row bleed.
 - `make install && make test-q1` passes.
 - Owner visually approves menus live in `loom-doom --native-hud`.
+
+## 5. Status & Resume Point (2026-12-31)
+
+Implemented together with 084 but not finished. Remaining steps and the resume point are in [084 §4](084-take-over-all-rendered-doom-fonts-with-crisp-native-tui-overlays.md).

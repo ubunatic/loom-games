@@ -122,6 +122,13 @@ The default mode clears the screen and fills the background when the layout chan
 * **Texture Tap (Source 0)**: Intercepts `SDL_UpdateTexture` when Doom writes its internal $320\times 200$ software surface. Captures the raw raster before any window or renderer scaling.
 * **Aspect Ratio Preservation**: In dummy video mode, Chocolate Doom's `aspect_ratio_correct` is disabled (`aspect_ratio_correct 0`) so the game engine does not pillarbox 266px inside the 320px buffer.
 
+### Native Menu Overlay (`LOOM_DOOM_MENU_OVERLAY`)
+* With `--native-hud`, `loom-doom` sets `LOOM_DOOM_MENU_OVERLAY=3`. A `goom` that knows this value (and runs in FullView) stops baking menus, prompts, messages and finale text into the frame and exports them as data. Any other value, or an older `goom`, keeps the baked menus.
+* The data follows the fixed overlay block: a version tag at overlay byte 472 and a 16-bit size at byte 474 (32 KiB maximum), then length-prefixed JSON, the logo and cursor RGBA patches, and three slot tiles on the load and save pages.
+* `internal/doom/nativehud` draws it after `renderRows`. Each covered cell keeps one scene background color; there are no shadows on the live scene. Text is always drawn 1:1. Small terminals lose spacing and logo size first, then the page scrolls (`compact.go`).
+* Fonts, positions and spacing live in `spec/doom-native-fonts.yaml`. `TestNativeMenuGoldens` guards every page; after viewing the images, update it with `LOOM_UPDATE_MENU_GOLDENS=1`.
+* The producer is in the `goom` module, so a change to the value or layout needs a `goom` push and a `go.mod` bump. `make test` uses the pinned `goom` (`GOWORK=off`) and does not exercise an unpublished one.
+
 ### Input Ring Buffer (`LOOM_DOOM_INPUT_SHM`)
 * Lock-free atomic ring buffer holding up to 256 `SDL_Event` structs (56 bytes each).
 * Translates terminal stdin escape sequences into SDL scancodes with real key-up via the Kitty keyboard protocol where supported; otherwise each press is a bounded 75 ms tap. Legacy terminal reports cannot safely distinguish autorepeat from a separate press or indicate physical release. Use `--mode capture` for continuous held-key input.

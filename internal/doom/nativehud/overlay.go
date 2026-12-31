@@ -193,25 +193,3 @@ func rgbDistance(a, b color.RGBA) int {
 	r, g, bl := int(a.R)-int(b.R), int(a.G)-int(b.G), int(a.B)-int(b.B)
 	return r*r + g*g + bl*bl
 }
-
-// blitFit is the small-height fallback for whole-page layouts. Resampling
-// preserves the distinction between scene chrome, font mask and sprite pixels.
-func (o *Overlay) blitFit(src *Overlay, scale float64) {
-	w, h := src.bounds.Dx(), src.bounds.Dy()
-	dw, dh := max(1, int(float64(w)*scale)), max(1, int(float64(h)*scale))
-	x0, y0 := (o.bounds.Dx()-dw)/2, (o.bounds.Dy()-dh)/2
-	for y := 0; y < dh; y++ {
-		for x := 0; x < dw; x++ {
-			sx, sy := x*w/dw, y*h/dh
-			c := src.cells[image.Pt(sx/src.cw, sy/src.ch)]
-			i := sy%src.ch*src.cw + sx%src.cw
-			bit := 1 << i
-			if c.backingMask&bit != 0 {
-				o.putBacking(x+x0, y+y0, c.backing[i])
-			}
-			if c.mask&bit != 0 {
-				o.put(x+x0, y+y0, c.pixels[i], c.sprite&bit != 0)
-			}
-		}
-	}
-}

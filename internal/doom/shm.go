@@ -576,7 +576,7 @@ func parseNativeMenu(b []byte, clone func([]byte) []byte) *nativehud.Menu {
 	if m.Logo, ok = read(); !ok {
 		return nil
 	}
-	if m.Cursor, ok = read(); !ok || len(b) != 0 {
+	if m.Cursor, ok = read(); !ok {
 		return nil
 	}
 	switch m.Page {
@@ -588,10 +588,22 @@ func parseNativeMenu(b []byte, clone func([]byte) []byte) *nativehud.Menu {
 		if m.Cursor == nil || len(m.Items) == 0 {
 			return nil
 		}
+	case "load", "save":
+		if m.Cursor == nil || len(m.Items) == 0 || len(m.Titles) != 1 {
+			return nil
+		}
+		for i := range m.SlotTiles {
+			if m.SlotTiles[i], ok = read(); !ok || m.SlotTiles[i] == nil || m.SlotTiles[i].Rect.Dy() != m.SlotTiles[0].Rect.Dy() {
+				return nil
+			}
+		}
 	case "prompt":
 		if m.Prompt == "" {
 			return nil
 		}
+	}
+	if len(b) != 0 {
+		return nil
 	}
 	return &m
 }

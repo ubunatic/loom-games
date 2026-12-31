@@ -108,25 +108,34 @@ func (f *FontRenderer) lookupSTCFN(r rune) (stcfnCompiled, bool) {
 	return g, ok
 }
 
-// MeasureSTCFN returns the pixel width and max height of text in STCFN* font units.
+// MeasureSTCFN returns the width and bottom extent from the line origin,
+// including WAD top offsets and the baseline step between lines.
 func (f *FontRenderer) MeasureSTCFN(text string) (int, int) {
-	w, h := 0, 0
+	width, lineW, y, height := 0, 0, 0, 0
 	for _, r := range text {
-		g, ok := f.lookupSTCFN(r)
-		if !ok {
-			w += f.stcfnSpace
+		if r == '\n' {
+			width = max(width, lineW)
+			lineW = 0
+			y += f.menuStyle.STCFNLineStep
 			continue
 		}
-		w += g.w
-		if g.h > h {
-			h = g.h
+		g, ok := f.lookupSTCFN(r)
+		if !ok {
+			lineW += f.stcfnSpace
+			continue
 		}
+		lineW += g.w
+		height = max(height, y+g.h-g.top)
 	}
-	return w, h
+	return max(width, lineW), height
 }
 
 // DrawSTCFN adds raw glyph strokes, excluding the WAD's baked dark outlines.
 func (f *FontRenderer) DrawSTCFN(o *Overlay, x, y int, text string) {
+	f.stcfnStrokes(x, y, text, func(x, y int, c color.RGBA) { o.put(x, y, c, false) })
+}
+
+func (f *FontRenderer) stcfnStrokes(x, y int, text string, put func(int, int, color.RGBA)) {
 	pen := x
 	for _, r := range text {
 		if r == '\n' {
@@ -145,14 +154,27 @@ func (f *FontRenderer) DrawSTCFN(o *Overlay, x, y int, text string) {
 			}
 			c := f.palette[ci-1]
 			if int(c.R) > f.menuStyle.STCFNOutlineMaxRed {
-				o.put(pen+i%g.w, y+i/g.w, c, false)
+				put(pen+i%g.w, y-g.top+i/g.w, c)
 			}
 		}
 		pen += g.w
 	}
 }
 
+// HasMenuGlyph reports whether a rune has a glyph of the selected size.
+func (f *FontRenderer) HasMenuGlyph(r rune, mode MenuTextMode) bool {
+	g, _ := f.lookupMenuGlyph(r, mode)
+	return len(g) != 0
+}
+
 func (f *FontRenderer) menuGlyph(r rune, mode MenuTextMode) ([]string, int) {
+	if g, y := f.lookupMenuGlyph(r, mode); g != nil {
+		return g, y
+	}
+	return f.menuBig['?'], 0
+}
+
+func (f *FontRenderer) lookupMenuGlyph(r rune, mode MenuTextMode) ([]string, int) {
 	switch mode {
 	case MenuTextBig:
 		if g, ok := f.menuBig[unicode.ToUpper(r)]; ok {
@@ -163,7 +185,7 @@ func (f *FontRenderer) menuGlyph(r rune, mode MenuTextMode) ([]string, int) {
 			return g, f.menuSmallOff
 		}
 	default:
-		if unicode.IsUpper(r) || strings.ContainsRune("!:.-", r) {
+		if unicode.IsUpper(r) || strings.ContainsRune("!:.-'?,", r) {
 			if g, ok := f.menuBig[r]; ok {
 				return g, 0
 			}
@@ -172,9 +194,6 @@ func (f *FontRenderer) menuGlyph(r rune, mode MenuTextMode) ([]string, int) {
 				return g, f.menuSmallOff
 			}
 		}
-	}
-	if sp, ok := f.menuBig[' ']; ok {
-		return sp, 0
 	}
 	return nil, 0
 }

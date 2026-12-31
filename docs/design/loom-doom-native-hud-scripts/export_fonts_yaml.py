@@ -57,10 +57,12 @@ def main():
     lines.append("menu_gap: 2")
     lines.append("menu_small_y_offset: 2")
     with open(OUT_SPEC, encoding="utf-8") as f:
-        menu = f.read().split("\nmenu:\n", 1)[1].split("\nfont_menu_big:", 1)[0]
+        authored = f.read()
+        menu = authored.split("\nmenu:\n", 1)[1].split("\nfont_menu_big:", 1)[0]
     lines.extend(["menu:", menu])
 
     lines.append("font_menu_big:")
+    lines.extend(authored.split("\nfont_menu_big:\n", 1)[1].split("  ' ':", 1)[0].splitlines())
     for ch in sorted(menu_font_lab.FONT_BIG.keys()):
         rows = menu_font_lab.FONT_BIG[ch]
         lines.append(f"  {yaml_quote(ch)}:")
@@ -68,6 +70,7 @@ def main():
             lines.append(f"    - {yaml_quote(r)}")
 
     lines.append("font_menu_small:")
+    lines.extend(authored.split("\nfont_menu_small:\n", 1)[1].split("  ' ':", 1)[0].splitlines())
     for ch in sorted(menu_font_lab.FONT_SMALL.keys()):
         rows = menu_font_lab.FONT_SMALL[ch]
         lines.append(f"  {yaml_quote(ch)}:")

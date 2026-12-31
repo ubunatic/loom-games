@@ -32,7 +32,7 @@ Tracks every non-world Doom graphic, font, and screen asset from `doom1.wad` and
 | `STCFN033..096` (63 glyphs exported) | `video.go:27`, `stbar.go:214` | HUD pickup/status messages (`stbar.msg`) | `native-partial` | Post-`renderRows` RAW `STCFN*` overlay (no 3-color scene clash; skip `R<=80` dark outline inside `ui_mask` so counters stay open) | 084 |
 | `STCFN*` (level title) | `game.go:332` | Level title on automap / HUD | `goom` | Native RAW `STCFN*` overlay (strip dark outline in `ui_mask`, no drop shadow on live scene) | 084 |
 | `STCFN*` (`textCentered`) | `menu.go:461` | Menu prompts, confirmation & error dialogs | `goom` | Native RAW `STCFN*` inside clean framed box or over BG-only scene cells | 084, 085 |
-| `STCFN*` (`textLarge`) | `menu.go:451`, `inter.go:131` | Fallback menu labels & intermission titles | `goom` | Native beveled menu font (`FONT_BIG` 7 px / `FONT_SMALL` 5 px, post-`renderRows`) | 084, 086 |
+| `STCFN*` (`textLarge`) | `menu.go:451`, `inter.go:131` | Fallback menu labels & intermission titles | `goom` | Native beveled menu font (`FONT_BIG` 10 px / `FONT_SMALL` 8 px, post-`renderRows`) | 084, 086 |
 | `STCFN*` (save slot strings) | `menu_save.go:125` | `EMPTY SLOT` and typed save descriptions | `goom` | RAW `STCFN*` (`R>80` strokes only, 5 px tall) centered inside `M_LS*` trough rows `y0+3..11` (no bevel collision, no cross-row bleed) | 084, 085 |
 | `STCFN*` (finale text) | `finale.go:212` | End-of-episode story crawl | `goom` | Native RAW `STCFN*` on clean dark/metal backdrop plate | 084, 086 |
 
@@ -50,8 +50,8 @@ Tracks every non-world Doom graphic, font, and screen asset from `doom1.wad` and
 | `M_SKILL` | `menu.go:84` | "Choose Skill Level" header | `goom` | Beveled red menu title (`FONT_BIG` / `FONT_SMALL`) over BG-only scene cells; no drop shadow | 084, 085 |
 | `M_OPTTTL` | `menu.go:91` | "Options" header (`OPTIONS`) | `goom` | Beveled red `FONT_BIG` header centered over BG-only scene cells; no drop shadow | 084, 085 |
 | `M_SVOL` | `menu.go:110` | "Sound Volume" header | `goom` | Beveled red menu title (`FONT_BIG` / `FONT_SMALL`) over BG-only scene cells; no drop shadow | 084, 085 |
-| `M_LOADG`, `M_LGTTL` | `menu.go:121` | "Load Game" header (`<big>L</big>OAD GAME`) | `goom` | Beveled red title-case menu font: `L` in `FONT_BIG` (7 px), `OAD GAME` in `FONT_SMALL` (5 px), centered over BG-only scene cells; no drop shadow | 084, 085 |
-| `M_SAVEG`, `M_SGTTL` | `menu.go:122` | "Save Game" header (`<big>S</big>AVE GAME`) | `goom` | Beveled red title-case menu font: `S` in `FONT_BIG` (7 px), `AVE GAME` in `FONT_SMALL` (5 px), centered over BG-only scene cells; no drop shadow | 084, 085 |
+| `M_LOADG`, `M_LGTTL` | `menu.go:121` | "Load Game" header (`<big>L</big>OAD GAME`) | `goom` | Beveled red title-case menu font: `L` in `FONT_BIG` (10 px), `OAD GAME` in `FONT_SMALL` (8 px), centered over BG-only scene cells; no drop shadow | 084, 085 |
+| `M_SAVEG`, `M_SGTTL` | `menu.go:122` | "Save Game" header (`<big>S</big>AVE GAME`) | `goom` | Beveled red title-case menu font: `S` in `FONT_BIG` (10 px), `AVE GAME` in `FONT_SMALL` (8 px), centered over BG-only scene cells; no drop shadow | 084, 085 |
 
 ### 3b. Menu Items
 

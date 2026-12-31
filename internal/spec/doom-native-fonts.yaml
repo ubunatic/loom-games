@@ -753,7 +753,21 @@ font_stcfn:
       - 'ffffffff'
 menu_gap: 2
 menu_small_y_offset: 2
-menu_shadow_drop: 38
+menu:
+  main:
+    size: [240, 156]
+    logo_y: 8
+    items_at: [74, 76]
+    item_step: 12
+    skull_gap: 6
+    skull_y_offset: -5
+  message_at: [2, 2]
+  legacy_item_step: 16
+  stcfn_line_step: 11
+  stcfn_outline_max_red: 80
+  bevel_seed: 11
+  bevel_noise: 8
+  selected: {base: 170, high: 240, green: 18, blue: 12}
 font_menu_big:
   ' ':
     - '.....'

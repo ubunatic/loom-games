@@ -1,7 +1,9 @@
 package doom
 
 import (
+	"image"
 	"image/color"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -152,30 +154,24 @@ func TestParseOverlayAndApplyNativeFonts(t *testing.T) {
 		Stats:   GameStats{Known: true, FullView: true, HasOverlay: true},
 		Overlay: ov,
 	}
-	s := renderState{nativeFonts: nf}
-	s.applyNativeFonts(&frame)
-
-	hasTopMsg, hasMenuRed := false, false
-	for y := 0; y < 12; y++ {
-		for x := 0; x < 100; x++ {
-			off := (y*320 + x) * 4
-			if pix[off] != 30 || pix[off+1] != 30 || pix[off+2] != 30 {
-				hasTopMsg = true
-			}
+	s := renderState{nativeFonts: nf, mode: RenderSix}
+	v := fitViewport(320, 200, 160, 67, RenderSix)
+	var scene *image.RGBA
+	orig := renderRowsWithScene(frame, 160, 67, s.mode, v, s.color, &scene)
+	canvas := s.applyNativeOverlays(slices.Clone(orig), scene, frame, v)
+	if slices.Equal(orig[v.top:v.top+4], canvas[v.top:v.top+4]) {
+		t.Fatal("HUD message missing from the centered viewport")
+	}
+	menuRow := v.top + ov.MenuY*v.height/frame.Height/3
+	if slices.Equal(orig[menuRow:menuRow+8], canvas[menuRow:menuRow+8]) {
+		t.Fatal("legacy labels missing from the centered viewport")
+	}
+	if canvas[v.top+5] != orig[v.top+5] {
+		t.Fatal("untouched row changed")
+	}
+	for i := 0; i < len(pix); i += 4 {
+		if pix[i] != 30 || pix[i+1] != 30 || pix[i+2] != 30 || pix[i+3] != 255 {
+			t.Fatal("overlay mutated frame pixels")
 		}
-	}
-	for y := 64; y < 96; y++ {
-		for x := 97; x < 200; x++ {
-			off := (y*320 + x) * 4
-			if pix[off] >= 112 && pix[off+1] == 0 && pix[off+2] == 0 {
-				hasMenuRed = true
-			}
-		}
-	}
-	if !hasTopMsg {
-		t.Fatalf("applyNativeFonts did not render STCFN HUD message")
-	}
-	if !hasMenuRed {
-		t.Fatalf("applyNativeFonts did not render beveled menu items")
 	}
 }

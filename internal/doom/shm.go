@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"image"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,19 +18,22 @@ import (
 )
 
 const (
-	FrameWidth     = 320
-	FrameHeight    = 200
-	FaceWidth      = 32
-	FaceHeight     = 32
-	shmHeaderSize  = 64
-	shmPixelSize   = FrameWidth * FrameHeight * 4
-	shmStatsOffset = shmHeaderSize + shmPixelSize
-	shmSize        = shmStatsOffset + 64
-	shmFaceOffset  = shmSize
-	shmFaceSize    = FaceWidth * FaceHeight * 4
-	shmOverlaySize = 512
-	shmFullSize    = shmSize + shmFaceSize + shmOverlaySize
-	defaultSHMPath = "/dev/shm/loom_doom_shm"
+	FrameWidth         = 320
+	FrameHeight        = 200
+	FaceWidth          = 32
+	FaceHeight         = 32
+	shmHeaderSize      = 64
+	shmPixelSize       = FrameWidth * FrameHeight * 4
+	shmStatsOffset     = shmHeaderSize + shmPixelSize
+	shmSize            = shmStatsOffset + 64
+	shmFaceOffset      = shmSize
+	shmFaceSize        = FaceWidth * FaceHeight * 4
+	shmOverlaySize     = 512
+	shmMainMenuTag     = 472
+	shmMainMenuVersion = 1
+	shmMainMenuMax     = 32 * 1024
+	shmFullSize        = shmSize + shmFaceSize + shmOverlaySize
+	defaultSHMPath     = "/dev/shm/loom_doom_shm"
 	// FrameSHMEnv passes each session's private framebuffer file path to the engine.
 	FrameSHMEnv = "LOOM_DOOM_FRAME_SHM"
 	// ParentFDEnv passes the read end of a pipe whose write end only the parent holds.
@@ -225,12 +229,13 @@ var (
 
 // Overlay holds optional text/menu overlay metadata exported by goom in FullView mode.
 type Overlay struct {
-	Message    string
-	MenuX      int
-	MenuY      int
-	MenuItem   int
-	MenuSkull  int
-	MenuLabels []string
+	Message              string
+	MenuX                int
+	MenuY                int
+	MenuItem             int
+	MenuSkull            int
+	MenuLabels           []string
+	MenuLogo, MenuCursor *image.RGBA
 }
 
 // Frame is one RGBA framebuffer captured from Chocolate Doom.
@@ -472,14 +477,8 @@ func (r *SHMReader) readFrame(clone func([]byte) []byte) (Frame, error) {
 		if atomic.LoadUint64((*uint64)(unsafe.Pointer(&r.mapped[0]))) != seq {
 			return Frame{}, ErrTornFrame
 		}
-		if r.file != nil {
-			if info, err := r.file.Stat(); err == nil && info.Size() >= int64(statsEnd) {
-				if remapped, err := syscall.Mmap(int(r.file.Fd()), 0, int(info.Size()), syscall.PROT_READ, syscall.MAP_SHARED); err == nil {
-					_ = syscall.Munmap(r.mapped)
-					r.mapped = remapped
-					return r.readFrame(clone)
-				}
-			}
+		if r.growMapping(statsEnd) {
+			return r.readFrame(clone)
 		}
 		return Frame{}, fmt.Errorf("invalid doom frame header: %dx%d exceeds mapping (%d bytes)", w, h, len(r.mapped))
 	}
@@ -502,12 +501,65 @@ func (r *SHMReader) readFrame(clone func([]byte) []byte) (Frame, error) {
 	}
 	overlayEnd := faceEnd + uint64(shmOverlaySize)
 	if frame.Stats.HasOverlay && overlayEnd <= uint64(len(r.mapped)) {
-		frame.Overlay = parseOverlay(r.mapped[faceEnd:overlayEnd])
+		raw := r.mapped[faceEnd:overlayEnd]
+		frame.Overlay = parseOverlay(raw)
+		if raw[shmMainMenuTag] == shmMainMenuVersion && len(frame.Overlay.MenuLabels) > 0 {
+			size := uint64(binary.LittleEndian.Uint16(raw[shmMainMenuTag+2:]))
+			if size >= 8 && size <= shmMainMenuMax {
+				end := overlayEnd + size
+				if end > uint64(len(r.mapped)) && r.growMapping(end) {
+					return r.readFrame(clone)
+				}
+				if end <= uint64(len(r.mapped)) {
+					frame.Overlay.MenuLogo, frame.Overlay.MenuCursor = parseMainMenu(r.mapped[overlayEnd:end], clone)
+				}
+			}
+		}
 	}
 	if atomic.LoadUint64((*uint64)(unsafe.Pointer(&r.mapped[0]))) != seq {
 		return Frame{}, ErrTornFrame
 	}
 	return frame, nil
+}
+
+// growMapping refreshes a reader opened before a dynamic frame resize.
+func (r *SHMReader) growMapping(need uint64) bool {
+	if r.file == nil {
+		return false
+	}
+	info, err := r.file.Stat()
+	if err != nil || uint64(info.Size()) < need {
+		return false
+	}
+	remapped, err := syscall.Mmap(int(r.file.Fd()), 0, int(info.Size()), syscall.PROT_READ, syscall.MAP_SHARED)
+	if err != nil {
+		return false
+	}
+	_ = syscall.Munmap(r.mapped)
+	r.mapped = remapped
+	return true
+}
+
+func parseMainMenu(b []byte, clone func([]byte) []byte) (logo, cursor *image.RGBA) {
+	read := func() *image.RGBA {
+		if len(b) < 4 {
+			return nil
+		}
+		w := int(binary.LittleEndian.Uint16(b))
+		h := int(binary.LittleEndian.Uint16(b[2:]))
+		if w == 0 || h == 0 || w > (len(b)-4)/4/h {
+			return nil
+		}
+		n := w * h * 4
+		p := &image.RGBA{Pix: clone(b[4 : 4+n]), Stride: w * 4, Rect: image.Rect(0, 0, w, h)}
+		b = b[4+n:]
+		return p
+	}
+	logo, cursor = read(), read()
+	if logo == nil || cursor == nil || len(b) != 0 {
+		return nil, nil
+	}
+	return logo, cursor
 }
 
 func parseOverlay(b []byte) Overlay {

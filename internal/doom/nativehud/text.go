@@ -30,7 +30,7 @@ type stcfnCompiled struct {
 }
 
 // FontRenderer draws RAW STCFN* HUD text and beveled red menu text directly
-// into an RGBA subpixel buffer using spec/doom-native-fonts.yaml and the
+// into an overlay using spec/doom-native-fonts.yaml and the
 // bevel lighting parameters from spec/doom-native-hud.yaml.
 type FontRenderer struct {
 	palette      []color.RGBA
@@ -38,7 +38,7 @@ type FontRenderer struct {
 	stcfn        map[rune]stcfnCompiled
 	menuGap      int
 	menuSmallOff int
-	menuShadow   int
+	menuStyle    spec.NativeMenuStyle
 	menuBig      map[rune][]string
 	menuSmall    map[rune][]string
 	bevel        spec.NativeHUDBig
@@ -82,7 +82,7 @@ func NewFontRenderer(fonts spec.DoomNativeFontsSpec, bevel spec.NativeHUDBig) (*
 		stcfn:        stcfn,
 		menuGap:      fonts.MenuGap,
 		menuSmallOff: fonts.MenuSmallYOffset,
-		menuShadow:   fonts.MenuShadowDrop,
+		menuStyle:    fonts.Menu,
 		menuBig:      compileRuneRows(fonts.FontMenuBig),
 		menuSmall:    compileRuneRows(fonts.FontMenuSmall),
 		bevel:        bevel,
@@ -125,41 +125,31 @@ func (f *FontRenderer) MeasureSTCFN(text string) (int, int) {
 	return w, h
 }
 
-// DrawSTCFNRGBA composites RAW STCFN* glyphs onto a tightly packed RGBA byte slice
-// (4 bytes per pixel) with transparent cutout over existing scene pixels.
-func (f *FontRenderer) DrawSTCFNRGBA(buf []byte, strideW, strideH, x0, y0 int, text string) int {
-	pen := x0
+// DrawSTCFN adds raw glyph strokes, excluding the WAD's baked dark outlines.
+func (f *FontRenderer) DrawSTCFN(o *Overlay, x, y int, text string) {
+	pen := x
 	for _, r := range text {
+		if r == '\n' {
+			pen = x
+			y += f.menuStyle.STCFNLineStep
+			continue
+		}
 		g, ok := f.lookupSTCFN(r)
 		if !ok {
 			pen += f.stcfnSpace
 			continue
 		}
-		for gy := 0; gy < g.h; gy++ {
-			py := y0 + gy
-			if py < 0 || py >= strideH {
+		for i, ci := range g.pix {
+			if ci == 0 {
 				continue
 			}
-			for gx := 0; gx < g.w; gx++ {
-				px := pen + gx
-				if px < 0 || px >= strideW {
-					continue
-				}
-				ci := g.pix[gy*g.w+gx]
-				if ci == 0 {
-					continue
-				}
-				c := f.palette[ci-1]
-				off := (py*strideW + px) * 4
-				buf[off] = c.R
-				buf[off+1] = c.G
-				buf[off+2] = c.B
-				buf[off+3] = 255
+			c := f.palette[ci-1]
+			if int(c.R) > f.menuStyle.STCFNOutlineMaxRed {
+				o.put(pen+i%g.w, y+i/g.w, c, false)
 			}
 		}
 		pen += g.w
 	}
-	return pen
 }
 
 func (f *FontRenderer) menuGlyph(r rune, mode MenuTextMode) ([]string, int) {
@@ -189,78 +179,59 @@ func (f *FontRenderer) menuGlyph(r rune, mode MenuTextMode) ([]string, int) {
 	return nil, 0
 }
 
-// MeasureMenu returns the subpixel width and height of text rendered with DrawMenuRGBA.
+// MeasureMenu returns the subpixel width and height of a menu label.
 func (f *FontRenderer) MeasureMenu(text string, mode MenuTextMode) (int, int) {
-	w := 0
-	for i, r := range text {
-		g, _ := f.menuGlyph(r, mode)
-		if len(g) == 0 {
-			continue
-		}
-		w += len(g[0])
-		if i < len(text)-1 {
-			w += f.menuGap
-		}
-	}
-	return w, 10
-}
-
-// DrawMenuRGBA renders beveled red Big + Small-caps menu text onto a tightly
-// packed RGBA byte slice using the exact font_big bevel rules and partial-cell
-// averaging so 2x3 sextants stay smooth.
-func (f *FontRenderer) DrawMenuRGBA(buf []byte, strideW, strideH, x0, y0 int, text string, mode MenuTextMode) int {
-	type glyphCoord struct{ ix, iy int }
-	fill := make(map[point]glyphCoord)
-	pen := x0
+	w, h := 0, 0
 	for _, r := range text {
 		g, oy := f.menuGlyph(r, mode)
 		if len(g) == 0 {
 			continue
 		}
-		gw := len(g[0])
+		w += len(g[0]) + f.menuGap
+		h = max(h, oy+len(g))
+	}
+	return max(0, w-f.menuGap), h
+}
+
+// DrawMenu adds beveled text to the UI mask. Only glyph strokes (no shadow) are
+// emitted; cells average these colors independently of the scene.
+func (f *FontRenderer) DrawMenu(o *Overlay, x, y int, text string, mode MenuTextMode, selected bool) {
+	f.menuStrokes(x, y, text, mode, selected, func(x, y int, c color.RGBA) { o.put(x, y, c, false) })
+}
+
+func (f *FontRenderer) menuStrokes(x, y int, text string, mode MenuTextMode, selected bool, put func(int, int, color.RGBA)) {
+	fill := make(map[point]int)
+	var order []point
+	for _, r := range text {
+		g, oy := f.menuGlyph(r, mode)
+		if len(g) == 0 {
+			continue
+		}
 		for iy, row := range g {
-			for ix := 0; ix < gw; ix++ {
-				if row[ix] != '#' {
-					continue
-				}
-				px, py := pen+ix, y0+oy+iy
-				if px >= 0 && px < strideW && py >= 0 && py < strideH {
-					fill[point{px, py}] = glyphCoord{ix, iy}
+			for ix, bit := range row {
+				if bit == '#' {
+					p := point{x + ix, y + oy + iy}
+					fill[p] = iy
+					order = append(order, p)
 				}
 			}
 		}
-		pen += gw + f.menuGap
+		x += len(g[0]) + f.menuGap
 	}
-
-	// Tight bottom-right drop shadow darkened relative to background.
-	if f.menuShadow > 0 {
-		shadow := make(map[point]struct{}, len(fill))
-		for p := range fill {
-			np := point{p.x + 1, p.y + 1}
-			if _, ok := fill[np]; ok {
-				continue
-			}
-			if np.x >= 0 && np.x < strideW && np.y >= 0 && np.y < strideH {
-				shadow[np] = struct{}{}
-			}
-		}
-		for p := range shadow {
-			off := (p.y*strideW + p.x) * 4
-			buf[off] = clampSub(buf[off], f.menuShadow)
-			buf[off+1] = clampSub(buf[off+1], f.menuShadow)
-			buf[off+2] = clampSub(buf[off+2], f.menuShadow)
-		}
+	base, high := f.bevel.RedBase, f.bevel.RedHigh
+	var green, blue uint8
+	if selected {
+		style := f.menuStyle.Selected
+		base, high = style.Base, style.High
+		green, blue = uint8(style.Green), uint8(style.Blue)
 	}
-
-	// Deterministic bevel shading matching Renderer.drawBigDigits.
-	rnd := newMT19937(11)
-	rg := make(map[point]int, len(fill))
-	for p, ij := range fill {
+	rnd := newMT19937(f.menuStyle.BevelSeed)
+	for _, p := range order {
 		_, hasUp := fill[point{p.x, p.y - 1}]
 		_, hasLeft := fill[point{p.x - 1, p.y}]
 		_, hasDown := fill[point{p.x, p.y + 1}]
 		_, hasRight := fill[point{p.x + 1, p.y}]
-		v := f.bevel.RedBase - f.bevel.RedRow*ij.iy
+		v := base - f.bevel.RedRow*fill[p]
 		if !hasUp {
 			v += f.bevel.RedTop
 		} else if !hasLeft {
@@ -271,50 +242,9 @@ func (f *FontRenderer) DrawMenuRGBA(buf []byte, strideW, strideH, x0, y0 int, te
 		} else if !hasRight {
 			v -= f.bevel.RedRight
 		}
-		if f.bevel.RedNoise > 0 {
-			v += rnd.randint(-f.bevel.RedNoise, f.bevel.RedNoise)
-		}
-		if v < f.bevel.RedLow {
-			v = f.bevel.RedLow
-		} else if v > f.bevel.RedHigh {
-			v = f.bevel.RedHigh
-		}
-		rg[p] = v
+		v += rnd.randint(-f.menuStyle.BevelNoise, f.menuStyle.BevelNoise)
+		put(p.x, p.y, color.RGBA{R: uint8(min(high, max(v, f.bevel.RedLow))), G: green, B: blue, A: 255})
 	}
-
-	// Partial-cell averaging matching Renderer.drawBigDigits.
-	for cy := 0; cy < strideH; cy += 3 {
-		for cx := 0; cx < strideW; cx += 2 {
-			var red []point
-			for b := 0; b < 3; b++ {
-				for a := 0; a < 2; a++ {
-					p := point{cx + a, cy + b}
-					if _, ok := rg[p]; ok {
-						red = append(red, p)
-					}
-				}
-			}
-			if len(red) > 0 && len(red) < 6 {
-				sum := 0
-				for _, p := range red {
-					sum += rg[p]
-				}
-				avg := pyRound(float64(sum) / float64(len(red)))
-				for _, p := range red {
-					rg[p] = avg
-				}
-			}
-		}
-	}
-
-	for p, v := range rg {
-		off := (p.y*strideW + p.x) * 4
-		buf[off] = clampByte(v)
-		buf[off+1] = 0
-		buf[off+2] = 0
-		buf[off+3] = 255
-	}
-	return pen
 }
 
 func parseHexRGBA(s string) (color.RGBA, error) {
@@ -326,12 +256,4 @@ func parseHexRGBA(s string) (color.RGBA, error) {
 		return color.RGBA{}, fmt.Errorf("invalid hex color %q: %w", s, err)
 	}
 	return color.RGBA{R: uint8(v >> 16), G: uint8(v >> 8), B: uint8(v), A: 255}, nil
-}
-
-func clampSub(v uint8, d int) uint8 {
-	out := int(v) - d
-	if out < 0 {
-		return 0
-	}
-	return uint8(out)
 }

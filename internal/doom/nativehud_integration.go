@@ -40,25 +40,57 @@ func newNativeFontRenderer() (*nativehud.FontRenderer, error) {
 	return nativehud.NewFontRenderer(fonts, hud.Big)
 }
 
-func (s renderState) applyNativeFonts(frame *Frame) {
-	if s.nativeFonts == nil || !frame.Stats.HasOverlay || len(frame.Pixels) < frame.Width*frame.Height*4 {
-		return
+func (s renderState) applyNativeOverlays(canvas []string, scene *image.RGBA, frame Frame, v viewport) []string {
+	f, ov := s.nativeFonts, frame.Overlay
+	if f == nil || scene == nil || !frame.Stats.HasOverlay || len(canvas) == 0 {
+		return canvas
 	}
-	if frame.Overlay.Message != "" {
-		s.nativeFonts.DrawSTCFNRGBA(frame.Pixels, frame.Width, frame.Height, 2, 2, frame.Overlay.Message)
+	mode := s.mode
+	if mode == "" {
+		mode = defaultRenderMode()
 	}
-	if len(frame.Overlay.MenuLabels) > 0 {
-		scale := max(1, frame.Height/200)
-		xoff := (frame.Width - 320*scale) / 2
-		for i, lbl := range frame.Overlay.MenuLabels {
+	cw, ch := CellSubpixels(mode)
+	overlay := nativehud.NewOverlay(image.Rect(0, 0, v.width, v.height), cw, ch)
+	if ov.Message != "" {
+		f.DrawMessage(overlay, ov.Message)
+	}
+	if ov.MenuLogo != nil && ov.MenuCursor != nil {
+		f.DrawMainMenu(overlay, ov.MenuLabels, ov.MenuItem, ov.MenuLogo, ov.MenuCursor)
+	} else if len(ov.MenuLabels) > 0 {
+		// Old writers and menu pages still using the virtual Doom coordinates.
+		scale := max(1, frame.Height/FrameHeight)
+		xoff := (frame.Width - FrameWidth*scale) / 2
+		for i, lbl := range ov.MenuLabels {
 			if lbl == "" {
 				continue
 			}
-			px := xoff + frame.Overlay.MenuX*scale
-			py := (frame.Overlay.MenuY + i*16) * scale
-			s.nativeFonts.DrawMenuRGBA(frame.Pixels, frame.Width, frame.Height, px, py, lbl, nativehud.MenuTextTitle)
+			px := (xoff + ov.MenuX*scale) * v.width / frame.Width
+			py := (ov.MenuY + i*f.LegacyItemStep()) * scale * v.height / frame.Height
+			f.DrawMenu(overlay, px, py, lbl, nativehud.MenuTextTitle, false)
 		}
 	}
+	spans := overlay.Compose(scene)
+	// Right-to-left per row: offsets into the original ANSI scene stay valid.
+	for i := len(spans) - 1; i >= 0; i-- {
+		sp := spans[i]
+		if s.color != "" && s.color != ColorTrueColor {
+			for j := range sp.Cells {
+				c := &sp.Cells[j]
+				x, y := (sp.Col+j)*cw, sp.Row*ch
+				c.FG.R, c.FG.G, c.FG.B = paletteRGB(c.FG.R, c.FG.G, c.FG.B, s.color, x, y)
+				c.BG.R, c.BG.G, c.BG.B = paletteRGB(c.BG.R, c.BG.G, c.BG.B, s.color, x, y)
+			}
+		}
+		y := v.top + sp.Row
+		canvas[y] = spliceNativeCells(canvas[y], v.left+sp.Col, sp.Cells)
+	}
+	return canvas
+}
+
+func spliceNativeCells(line string, col int, cells []nativehud.Cell) string {
+	left := ansiColumnOffset(line, col)
+	right := ansiColumnOffset(line, col+len(cells))
+	return line[:left] + encodeHUDRow(cells) + activeSGRBefore(line, right) + line[right:]
 }
 
 func (s renderState) nativeHUDEligible(frame Frame, v viewport) bool {
@@ -183,7 +215,7 @@ func activeSGRBefore(row string, offset int) string {
 				if row[j] == 'm' {
 					params := row[i+2 : j]
 					if params == "" || params == "0" {
-						active = nil
+						active = active[:0]
 					} else {
 						active = append(active, row[i:j+1])
 					}
@@ -207,11 +239,7 @@ func overlayNativeHUD(canvas []string, v viewport, grid nativehud.Grid) []string
 		if rowIdx < 0 || rowIdx >= len(canvas) {
 			continue
 		}
-		line := canvas[rowIdx]
-		leftEnd := ansiColumnOffset(line, hudX)
-		rightStart := ansiColumnOffset(line, hudX+grid.Width)
-		rightSGR := activeSGRBefore(line, rightStart)
-		canvas[rowIdx] = line[:leftEnd] + encodeHUDRow(grid.Cells[hr]) + rightSGR + line[rightStart:]
+		canvas[rowIdx] = spliceNativeCells(canvas[rowIdx], hudX, grid.Cells[hr])
 	}
 	return canvas
 }

@@ -28,9 +28,36 @@ type DoomNativeFontsSpec struct {
 	FontSTCFN        map[string]STCFNGlyph `yaml:"font_stcfn"`
 	MenuGap          int                   `yaml:"menu_gap"`
 	MenuSmallYOffset int                   `yaml:"menu_small_y_offset"`
-	MenuShadowDrop   int                   `yaml:"menu_shadow_drop"`
+	Menu             NativeMenuStyle       `yaml:"menu"`
 	FontMenuBig      map[string][]string   `yaml:"font_menu_big"`
 	FontMenuSmall    map[string][]string   `yaml:"font_menu_small"`
+}
+
+// NativeMenuStyle defines overlay geometry and menu-specific bevel styling.
+type NativeMenuStyle struct {
+	Main               NativeMainMenu `yaml:"main"`
+	MessageAt          [2]int         `yaml:"message_at"`
+	LegacyItemStep     int            `yaml:"legacy_item_step"`
+	STCFNLineStep      int            `yaml:"stcfn_line_step"`
+	STCFNOutlineMaxRed int            `yaml:"stcfn_outline_max_red"`
+	BevelSeed          int64          `yaml:"bevel_seed"`
+	BevelNoise         int            `yaml:"bevel_noise"`
+	Selected           struct {
+		Base  int `yaml:"base"`
+		High  int `yaml:"high"`
+		Green int `yaml:"green"`
+		Blue  int `yaml:"blue"`
+	} `yaml:"selected"`
+}
+
+// NativeMainMenu is the centered reference layout in sextant subpixels.
+type NativeMainMenu struct {
+	Size         [2]int `yaml:"size"`
+	LogoY        int    `yaml:"logo_y"`
+	ItemsAt      [2]int `yaml:"items_at"`
+	ItemStep     int    `yaml:"item_step"`
+	SkullGap     int    `yaml:"skull_gap"`
+	SkullYOffset int    `yaml:"skull_y_offset"`
 }
 
 // LoadDoomNativeFontsSpec parses and validates the embedded native fonts spec.
@@ -96,6 +123,20 @@ func (s DoomNativeFontsSpec) Validate() error {
 	}
 	if err := validateMonoFont("font_menu_small", s.FontMenuSmall, 8); err != nil {
 		return err
+	}
+	m := s.Menu
+	if m.Main.Size[0] <= 0 || m.Main.Size[1] <= 0 || m.Main.LogoY < 0 ||
+		m.Main.ItemsAt[0] < 0 || m.Main.ItemsAt[0] >= m.Main.Size[0] ||
+		m.Main.ItemsAt[1] <= m.Main.LogoY || m.Main.ItemsAt[1] >= m.Main.Size[1] ||
+		m.Main.ItemStep <= 0 || m.Main.SkullGap < 0 || m.LegacyItemStep <= 0 ||
+		m.MessageAt[0] < 0 || m.MessageAt[1] < 0 || m.STCFNLineStep <= 0 ||
+		m.BevelNoise < 0 || m.BevelNoise > 255 || m.Selected.Base > m.Selected.High {
+		return fmt.Errorf("spec: invalid native menu layout or bevel")
+	}
+	for _, c := range []int{m.STCFNOutlineMaxRed, m.Selected.Base, m.Selected.High, m.Selected.Green, m.Selected.Blue} {
+		if c < 0 || c > 255 {
+			return fmt.Errorf("spec: native menu color channel outside 0..255")
+		}
 	}
 	return nil
 }

@@ -1,6 +1,8 @@
 package nativehud
 
 import (
+	"image"
+	"strings"
 	"testing"
 
 	"ubunatic.com/loom-games/internal/spec"
@@ -23,60 +25,53 @@ func loadTestFontRenderer(t *testing.T) *FontRenderer {
 	return fr
 }
 
-func TestSTCFNDrawsRawWithTransparency(t *testing.T) {
+func TestSTCFNDrawsRawWithoutOutline(t *testing.T) {
 	fr := loadTestFontRenderer(t)
-	w, h := 120, 16
-	buf := make([]byte, w*h*4)
-	// Fill with sentinel background color.
-	for i := 0; i < len(buf); i += 4 {
-		buf[i], buf[i+1], buf[i+2], buf[i+3] = 10, 20, 30, 255
-	}
-	tw, th := fr.MeasureSTCFN("Picked up a medikit.")
-	if tw <= 0 || th <= 0 {
-		t.Fatalf("unexpected MeasureSTCFN: %dx%d", tw, th)
-	}
-	fr.DrawSTCFNRGBA(buf, w, h, 2, 2, "A")
-	changed, unchanged := 0, 0
-	for i := 0; i < len(buf); i += 4 {
-		if buf[i] == 10 && buf[i+1] == 20 && buf[i+2] == 30 {
-			unchanged++
-		} else {
-			changed++
+	o := NewOverlay(image.Rect(0, 0, 120, 18), 2, 3)
+	fr.DrawSTCFN(o, 0, 0, "A")
+	g, _ := fr.lookupSTCFN('A')
+	for i, ci := range g.pix {
+		x, y := i%g.w, i/g.w
+		c := o.cells[image.Pt(x/2, y/3)]
+		bit := 1 << (y%3*2 + x%2)
+		want := ci != 0 && fr.palette[ci-1].R > 80
+		if got := c.mask&bit != 0; got != want {
+			t.Fatalf("stroke at %d,%d = %t want %t", x, y, got, want)
 		}
-	}
-	if changed == 0 {
-		t.Fatalf("DrawSTCFNRGBA did not modify any pixels")
-	}
-	if unchanged == 0 {
-		t.Fatalf("DrawSTCFNRGBA did not leave transparent background pixels intact")
 	}
 }
 
-func TestMenuTextBevelAndShadow(t *testing.T) {
+func TestMenuTextBevelWithoutShadow(t *testing.T) {
 	fr := loadTestFontRenderer(t)
-	w, h := 120, 20
-	buf := make([]byte, w*h*4)
-	for i := 0; i < len(buf); i += 4 {
-		buf[i], buf[i+1], buf[i+2], buf[i+3] = 60, 60, 60, 255
+	w, h := fr.MeasureMenu("A", MenuTextTitle)
+	if w <= 0 || h != 10 {
+		t.Fatalf("unexpected MeasureMenu: %dx%d", w, h)
 	}
-	tw, th := fr.MeasureMenu("New Game", MenuTextTitle)
-	if tw <= 0 || th != 10 {
-		t.Fatalf("unexpected MeasureMenu: %dx%d", tw, th)
-	}
-	fr.DrawMenuRGBA(buf, w, h, 4, 4, "New Game", MenuTextTitle)
-	reds, shadows := 0, 0
-	for i := 0; i < len(buf); i += 4 {
-		r, g, b := buf[i], buf[i+1], buf[i+2]
-		if r >= 112 && g == 0 && b == 0 {
-			reds++
-		} else if r == 22 && g == 22 && b == 22 {
-			shadows++
+	o := NewOverlay(image.Rect(0, 0, 24, 18), 2, 3)
+	fr.DrawMenu(o, 2, 3, "A", MenuTextTitle, true)
+	var count int
+	tones := make(map[uint8]bool)
+	for p, c := range o.cells {
+		for i, rgb := range c.pixels {
+			if c.mask&(1<<i) == 0 {
+				continue
+			}
+			x, y := p.X*2+i%2-2, p.Y*3+i/2-3
+			if x < 0 || y < 0 || x >= w || y >= h || fr.menuBig['A'][y][x] != '#' {
+				t.Fatalf("extra pixels outside glyph: %d,%d", x, y)
+			}
+			if rgb.G != 18 || rgb.B != 12 || rgb.R < 112 {
+				t.Fatalf("unexpected selected color: %v", rgb)
+			}
+			tones[rgb.R] = true
+			count++
 		}
 	}
-	if reds == 0 {
-		t.Fatalf("DrawMenuRGBA produced no beveled red pixels")
+	var want int
+	for _, row := range fr.menuBig['A'] {
+		want += strings.Count(row, "#")
 	}
-	if shadows == 0 {
-		t.Fatalf("DrawMenuRGBA produced no relative drop-shadow pixels")
+	if count != want || len(tones) < 2 {
+		t.Fatalf("strokes %d/%d and %d tones", count, want, len(tones))
 	}
 }

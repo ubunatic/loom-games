@@ -56,7 +56,9 @@ def main():
 
     lines.append("menu_gap: 2")
     lines.append("menu_small_y_offset: 2")
-    lines.append("menu_shadow_drop: 38")
+    with open(OUT_SPEC, encoding="utf-8") as f:
+        menu = f.read().split("\nmenu:\n", 1)[1].split("\nfont_menu_big:", 1)[0]
+    lines.extend(["menu:", menu])
 
     lines.append("font_menu_big:")
     for ch in sorted(menu_font_lab.FONT_BIG.keys()):

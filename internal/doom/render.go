@@ -372,6 +372,11 @@ func RenderRows(frame Frame, cols, rows int, mode RenderMode) []string {
 }
 
 func renderRows(frame Frame, cols, rows int, mode RenderMode, v viewport, palette ColorMode) []string {
+	return renderRowsWithScene(frame, cols, rows, mode, v, palette, nil)
+}
+
+// renderRowsWithScene can retain the scaled scene for post-render overlays.
+func renderRowsWithScene(frame Frame, cols, rows int, mode RenderMode, v viewport, palette ColorMode, scene **image.RGBA) []string {
 	if mode == "" {
 		mode = defaultRenderMode()
 	}
@@ -392,6 +397,9 @@ func renderRows(frame Frame, cols, rows int, mode RenderMode, v viewport, palett
 				p[0], p[1], p[2] = paletteRGB(p[0], p[1], p[2], palette, x, y)
 			}
 		}
+	}
+	if scene != nil {
+		*scene = img
 	}
 	var grid *core.Grid
 	var err error
@@ -952,11 +960,12 @@ func (s renderState) frameRows(frame Frame, cols, height, target int, now time.T
 	s.stats = frame.Stats
 	rows := height - s.statusHeight(cols, height)
 	v := s.viewport(frame.Width, frame.Height, cols, rows)
-	s.applyNativeFonts(&frame)
-	canvas := renderRows(frame, cols, rows, s.mode, v, s.color)
+	var scene *image.RGBA
+	canvas := renderRowsWithScene(frame, cols, rows, s.mode, v, s.color, &scene)
 	if rows > 0 && len(canvas) == 0 {
 		return nil
 	}
+	canvas = s.applyNativeOverlays(canvas, scene, frame, v)
 	canvas = s.applyNativeHUD(canvas, frame, v)
 	var lines []string
 	if s.infoVisible() && height > 0 && cols > 0 {

@@ -39,4 +39,5 @@
 | 080 | [080-loom-doom-terminal-mode-leaks-kitty-key-releases-into-the-shell-on-quit.md](080-loom-doom-terminal-mode-leaks-kitty-key-releases-into-the-shell-on-quit.md) | loom-doom terminal mode leaks Kitty key releases into the shell on quit | In Progress — fixed; needs an owner check in Alacritty |
 | 081 | [081-loom-doom-terminal-mode-space-fires-and-e-uses.md](081-loom-doom-terminal-mode-space-fires-and-e-uses.md) | loom-doom terminal mode: comfortable fire and use keys | In Progress — implemented; needs an owner play check |
 | 082 | [082-render-the-native-loom-doom-hud-with-sextant-cells-from-the-v21-mockup.md](082-render-the-native-loom-doom-hud-with-sextant-cells-from-the-v21-mockup.md) | Render the native loom-doom HUD with sextant cells from the v21 mockup | Open |
+| 083 | [083-pass-terminal-resolution-and-aspect-ratio-to-goom-over-variable-size-shm.md](083-pass-terminal-resolution-and-aspect-ratio-to-goom-over-variable-size-shm.md) | Pass terminal resolution and aspect ratio to goom over variable-size SHM | Open |
 <!-- harnez:end issues-active-index -->

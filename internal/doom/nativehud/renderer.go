@@ -237,27 +237,44 @@ func (r *Renderer) shade(pix []color.RGBA, x, y, d int) {
 }
 
 func (r *Renderer) drawLabel(pix []color.RGBA, cx, y int, text string) {
-	x := cx - (len(text)*6-1)/2
+	totalW := 0
+	for i, ch := range text {
+		rows := r.fontLabels[ch]
+		if len(rows) > 0 {
+			totalW += len(rows[0])
+		}
+		if i > 0 {
+			totalW++
+		}
+	}
+	x := cx - totalW/2
+	var pts [][3]int
+	fillSeen := make(map[[2]int]struct{})
+	shadowSeen := make(map[[2]int]struct{})
 	for _, ch := range text {
 		rows := r.fontLabels[ch]
-		var pts [][3]int
-		shadowSeen := make(map[[2]int]struct{})
+		if len(rows) == 0 {
+			continue
+		}
 		for j, row := range rows {
 			for i, p := range row {
 				if p == '#' {
 					pts = append(pts, [3]int{x + i, y + j, j})
+					fillSeen[[2]int{x + i, y + j}] = struct{}{}
 					shadowSeen[[2]int{x + i + 1, y + j + 1}] = struct{}{}
 				}
 			}
 		}
-		for sp := range shadowSeen {
+		x += len(rows[0]) + 1
+	}
+	for sp := range shadowSeen {
+		if _, ok := fillSeen[sp]; !ok {
 			r.shade(pix, sp[0], sp[1], -r.spec.LabelShadow)
 		}
-		for _, pt := range pts {
-			tone := clampByte(r.spec.LabelTones[pt[2]])
-			r.setPx(pix, pt[0], pt[1], color.RGBA{R: tone, G: tone, B: tone, A: 255})
-		}
-		x += 6
+	}
+	for _, pt := range pts {
+		tone := clampByte(r.spec.LabelTones[pt[2]])
+		r.setPx(pix, pt[0], pt[1], color.RGBA{R: tone, G: tone, B: tone, A: 255})
 	}
 }
 

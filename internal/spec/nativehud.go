@@ -29,7 +29,7 @@ type DoomNativeHUDSpec struct {
 	FontBig     map[string]string         `yaml:"font_big"`
 	FontLabels  map[string]string         `yaml:"font_labels"`
 	FontSmall   map[string]string         `yaml:"font_small"`
-	LabelTones  [6]int                    `yaml:"label_tones"`
+	LabelTones  []int                     `yaml:"label_tones"`
 	LabelShadow int                       `yaml:"label_shadow"`
 	Arms        NativeHUDArms             `yaml:"arms"`
 	Keys        []NativeHUDKey            `yaml:"keys"`
@@ -284,14 +284,21 @@ func (s DoomNativeHUDSpec) Validate() error {
 			}
 		}
 	}
+	if len(s.LabelTones) < 5 || len(s.LabelTones) > 6 {
+		return fmt.Errorf("spec: label_tones has %d entries, want 5 or 6", len(s.LabelTones))
+	}
 	for ch, rows := range s.FontLabels {
 		parts := strings.Fields(rows)
-		if len(parts) != 6 {
-			return fmt.Errorf("spec: font_labels[%q] has %d rows, want 6", ch, len(parts))
+		if len(parts) != len(s.LabelTones) {
+			return fmt.Errorf("spec: font_labels[%q] has %d rows, want %d (matching label_tones)", ch, len(parts), len(s.LabelTones))
+		}
+		w := len(parts[0])
+		if w == 0 {
+			return fmt.Errorf("spec: font_labels[%q] has empty row", ch)
 		}
 		for _, r := range parts {
-			if len(r) != 5 {
-				return fmt.Errorf("spec: font_labels[%q] row %q has width %d, want 5", ch, r, len(r))
+			if len(r) != w {
+				return fmt.Errorf("spec: font_labels[%q] row %q has width %d, want %d", ch, r, len(r), w)
 			}
 		}
 	}

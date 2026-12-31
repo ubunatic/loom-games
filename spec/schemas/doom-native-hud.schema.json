@@ -161,7 +161,7 @@
     "label_tones": {
       "type": "array",
       "items": {"type": "integer", "minimum": 0, "maximum": 255},
-      "minItems": 6,
+      "minItems": 5,
       "maxItems": 6
     },
     "label_shadow": {"type": "integer", "minimum": 0, "maximum": 255},
